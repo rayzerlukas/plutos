@@ -155,7 +155,10 @@ is passed over. A figure reported under none of the accepted tags says "Not
 available", and so does the whole "Key figures" card for a fund or for a company that
 files no tagged quarterly figures. Figures are shown for single quarters in the
 currency the company reports in; a company's size is its market value in dollars
-(share price times shares outstanding).
+(share price times shares outstanding). The price is the one of the company's main
+listing in dollars, wherever the owner's own line is held: shares bought on Xetra in
+euros get the same size as shares bought in New York. A company without a main listing
+in dollars at EODHD, or without a share count at EDGAR, has no size ("Not available").
 
 A company's sector and country come from two codes SEC EDGAR names for it: its industry
 code (SIC) and the state or country of its business address. The two tables in

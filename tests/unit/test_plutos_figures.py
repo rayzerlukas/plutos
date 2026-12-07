@@ -510,3 +510,24 @@ def test_sizes_by_market_value():
     book.closes["E.XETRA"] = [(dt.date(2026, 12, 4), 100.0)]
     book.shares_outstanding["E"] = 1.0e10
     assert book.size("E") is None  # the thresholds are in dollars
+
+
+def test_the_size_comes_from_the_main_listing_wherever_the_line_is_held():
+    book = portfolio.Portfolio(
+        now=dt.datetime(2026, 12, 7, tzinfo=dt.UTC), tz=portfolio.ZoneInfo("UTC")
+    )
+    # held on Xetra in euros at 90 a share; the main listing stands at 100 dollars
+    book.papers["A"] = portfolio.Paper("A", "A", Kind.COMPANY, "A.US", "USD")
+    book.lines.append(portfolio.Line("A", "IBIS", "A1", "EUR", 10.0, "A1.XETRA"))
+    book.closes["A1.XETRA"] = [(dt.date(2026, 12, 4), 90.0)]
+    book.closes["A.US"] = [(dt.date(2026, 12, 4), 100.0)]
+    book.shares_outstanding["A"] = 2.0e9
+    assert book.value(book.lines[0]) == 900.0
+    assert book.market_value("A") == 2.0e11  # 100 dollars, not 90 euros, times the shares
+    assert book.size("A") == "$200bn to $1tn"
+    # no main listing in dollars: no size, whatever the line itself costs
+    book.papers["B"] = portfolio.Paper("B", "B", Kind.COMPANY, None, None)
+    book.lines.append(portfolio.Line("B", "IBIS", "B1", "EUR", 10.0, "B1.XETRA"))
+    book.closes["B1.XETRA"] = [(dt.date(2026, 12, 4), 90.0)]
+    book.shares_outstanding["B"] = 2.0e9
+    assert book.size("B") is None

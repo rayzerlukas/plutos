@@ -110,6 +110,9 @@ class _Sample:
     """Days back and shares of each buy."""
     codes: tuple[str, str] | None = None
     """The industry code and the address code EDGAR would name for the company."""
+    abroad: tuple[str, str, str] | None = None
+    """Where the shares are held, if not on the US exchange: IBKR's exchange, the
+    ticker there and the listing at EODHD. Such a line is held and paid in euros."""
 
 
 _C, _F = Kind.COMPANY, Kind.FUND
@@ -131,7 +134,8 @@ _SAMPLES: tuple[_Sample, ...] = (
     _Sample("US69608A1088", "Palantir", "PLTR", "NASDAQ", _C, 2300, (61, 0.03, 0.05, -0.053),
             _SOFTWARE, ((520, 10), (260, 10), (70, 5)), ("7372", "CO")),
     _Sample("US22788C1053", "CrowdStrike", "CRWD", "NASDAQ", _C, 2100, (67, 0.02, 0.04, 0),
-            _SOFTWARE, ((640, 2), (300, 2), (120, 2)), ("7372", "TX")),
+            _SOFTWARE, ((640, 2), (300, 2), (120, 2)), ("7372", "TX"),
+            ("IBIS", "45C", "45C.XETRA")),
     _Sample("US8740391003", "TSMC", "TSM", "NYSE", _C, 1900, (73, 0.02, 0.03, 0),
             _CHIPS, ((800, 4), (380, 3), (130, 3)), ("3674", "F5")),
     _Sample("US92189F1066", "Gold miners ETF", "GDX", "ARCA", _F, 1200, (79, 0.008, 0.03, 0),
@@ -164,8 +168,10 @@ def _day(index: int) -> dt.date:
 @cache
 def portfolio() -> Portfolio:
     """The sample portfolio, in the shape the collectors would have stored it: every
-    position is one line in dollars on its US exchange, bought as the mockup says, with
-    daily closes up to yesterday and a quote from a quarter of an hour ago."""
+    position is one line, bought as the mockup says, with daily closes up to yesterday
+    and a quote from a quarter of an hour ago. All lines but one are held in dollars on
+    their US exchange; that one is held in euros on Xetra, and like every company it
+    has its main (US) listing for the chart and the company's size."""
     last = _DAYS - 1
     # euros for one dollar, from the mockup's EUR / USD walk
     rate = [1 / (x * _DOLLARS_PER_EURO) for x in _walk(137, 0.012, 0.006, 1)]
@@ -186,6 +192,11 @@ def portfolio() -> Portfolio:
         dollars = [e / r for e, r in zip(euros, rate, strict=True)]
         symbol = f"{sample.ticker}.US"
         line = Line(sample.isin, sample.exchange, sample.ticker, "USD", shares, symbol)
+        if sample.abroad:
+            exchange, ticker, listing = sample.abroad
+            line = Line(sample.isin, exchange, ticker, "EUR", shares, listing)
+            out.closes[listing] = [(_day(i), euros[i]) for i in range(last)]
+            out.quotes[listing] = (NOW - dt.timedelta(minutes=15), euros[last])
         out.papers[sample.isin] = Paper(
             sample.isin, sample.name, sample.kind, symbol, "USD", *(sample.codes or (None, None))
         )
@@ -196,13 +207,14 @@ def portfolio() -> Portfolio:
             seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002
         )
         out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
+        if sample.abroad:
+            out.today[line.price_symbol or ""] = list(zip(times, path, strict=True))
         held = 0
         for back, n in sorted(sample.buys, reverse=True):
             index = last - back
             first_buy = min(first_buy, index)
-            out.trades.append(
-                rules.Trade(line.key, _day(index), n, -n * dollars[index], rate[index])
-            )
+            paid = (-n * euros[index], 1.0) if sample.abroad else (-n * dollars[index], rate[index])
+            out.trades.append(rules.Trade(line.key, _day(index), n, *paid))
         books = _BOOKS.get(sample.isin)
         if books:  # as many shares as give the mockup's market value at today's price
             out.shares_outstanding[sample.isin] = books.market_value * 1e9 / dollars[last]

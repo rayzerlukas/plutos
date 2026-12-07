@@ -88,7 +88,11 @@ def test_the_positions_are_the_mockups_without_bitcoin():
         ("Companies", 17_900),
         ("Funds", 1200),
     ]
-    assert [(p.label, round(p.share_pct)) for p in out.by_currency] == [("US dollar", 100)]
+    # one line is held on Xetra in euros
+    assert [(p.label, round(p.share_pct), p.members) for p in out.by_currency][1:] == [
+        ("Euro", 11, ["CrowdStrike"])
+    ]
+    assert out.by_currency[0].label == "US dollar"
     assert out.concentration is not None
     assert out.concentration.three_largest == ["Nvidia", "Alphabet", "AMD"]
     assert out.concentration.equal_positions == pytest.approx(7.286, abs=0.001)
@@ -350,6 +354,29 @@ def test_company_sizes_follow_the_sample_market_values():
         "Not a company",
     ]
     assert out.by_size[2].members == ["TSMC", "Anthropic"]
+
+
+def test_a_line_held_outside_the_us_has_its_size_from_the_main_listing_in_dollars():
+    book = demo.portfolio()
+    isin = "US22788C1053"
+    (line,) = book.lines_of(isin)
+    assert (line.where, line.currency, line.price_symbol) == ("Xetra", "EUR", "45C.XETRA")
+    paper = book.papers[isin]
+    assert (paper.main_symbol, paper.main_currency) == ("CRWD.US", "USD")
+    dollars = book.prices("CRWD.US")[-1][1]
+    euros = book.prices("45C.XETRA")[-1][1]
+    assert dollars != pytest.approx(euros)
+    # the sample market value of 90 billion dollars: shares out times the dollar price
+    assert book.market_value(isin) == pytest.approx(book.shares_outstanding[isin] * dollars)
+    assert book.market_value(isin) == pytest.approx(90e9)
+    assert book.size(isin) == "Below $200bn"
+    page = demo.position(isin, "6M")
+    assert page is not None
+    assert (page.size, page.priced_from) == ("Below $200bn", "CRWD.US")
+    assert [(held.symbol, held.where, held.currency) for held in page.lines] == [
+        ("45C", "Xetra", "EUR")
+    ]
+    assert page.value == pytest.approx(2100)
 
 
 def test_sectors_and_countries_come_from_the_codes_through_the_one_table():
