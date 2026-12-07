@@ -45,6 +45,10 @@ class Settings(BaseAppSettings):
     flex_time: dt.time = dt.time(5, 30)
     """Local time from which the day's IBKR Flex report is fetched."""
 
+    edgar_time: dt.time = dt.time(5, 40)
+    """Local time from which SEC EDGAR is asked for filings and figures, once a day:
+    after the broker's report, so a company bought the day before is already known."""
+
     statistics_time: dt.time = dt.time(16, 30)
     """Local time from which the statistics offices are asked, once a day: after the
     day's releases in Europe and the morning ones in the US."""
@@ -57,3 +61,6 @@ class Settings(BaseAppSettings):
 
     statistics_base_url: str | None = None
     """One server that stands in for every statistics office. Only set for tests."""
+
+    edgar_base_url: str | None = None
+    """One server that stands in for SEC EDGAR. Only set for tests."""

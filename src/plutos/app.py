@@ -39,6 +39,7 @@ async def _backup(settings: Settings) -> None:
 COLLECTORS = {
     "ibkr-flex": jobs.IBKR_FLEX_REPORT,
     "prices": jobs.PRICE_REFRESH,
+    "filings": jobs.FILINGS_CHECK,
     "us-rate": jobs.NY_FED,
     "us-prices-and-unemployment": jobs.BLS,
     "consumer-mood": jobs.UMICH,

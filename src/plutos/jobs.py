@@ -8,6 +8,8 @@
   (`plutos.schedule`) or once by hand (`python -m plutos collect ...`).
 - Step 3: `price_refresh` also takes the Market board and the sectors, and five
   collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
+- Step 4: `filings_check` asks SEC EDGAR once a day for the filings and the tagged
+  figures of every company held. It needs the contact address EDGAR asks for.
 """
 
 import asyncio
@@ -21,7 +23,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos import backup, runs
 from plutos.claude.client import ClaudeClient
-from plutos.collectors import bls, ecb, eodhd, eurostat, flex, nyfed, overrides, stats, umich
+from plutos.collectors import (
+    bls,
+    ecb,
+    edgar,
+    eodhd,
+    eurostat,
+    flex,
+    nyfed,
+    overrides,
+    stats,
+    umich,
+)
 from plutos.config import Settings
 from plutos.errors import JobError
 from plutos.runs import RunHandle
@@ -31,6 +44,7 @@ CLAUDE_CONNECTION_TEST = "claude_connection_test"
 BACKUP = "backup"
 IBKR_FLEX_REPORT = "ibkr_flex_report"
 PRICE_REFRESH = "price_refresh"
+FILINGS_CHECK = "filings_check"
 NY_FED = "statistics_ny_fed"
 BLS = "statistics_bls"
 UMICH = "statistics_umich"
@@ -68,6 +82,7 @@ JOB_INFO: dict[str, JobInfo] = {
         "IBKR Flex report", "ibkr_flex", ("ibkr_flex_token", "ibkr_flex_query_id")
     ),
     PRICE_REFRESH: JobInfo("Price refresh", "eodhd", ("eodhd_api_key",)),
+    FILINGS_CHECK: JobInfo("Filings check", edgar.SOURCE, ("sec_contact",)),
     NY_FED: JobInfo("US rate (New York Fed)", stats.SOURCE),
     BLS: JobInfo("US prices and unemployment (labour statistics office)", stats.SOURCE),
     UMICH: JobInfo("Consumer mood (University of Michigan)", stats.SOURCE),
@@ -158,6 +173,21 @@ async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     run.warning = bool(outcome.no_price or outcome.no_data or market.nothing)
 
 
+async def filings_check(ctx: JobContext, run: RunHandle) -> None:
+    (contact,) = ctx.need(FILINGS_CHECK)
+    async with ctx.http() as http:
+        client = edgar.Client(
+            http,
+            contact,
+            count=lambda: run.count(requests=1),
+            pause=ctx.pause,
+            base=ctx.settings.edgar_base_url,
+        )
+        outcome = await edgar.collect(ctx.sessions, client)
+    run.result = edgar.summary(outcome)
+    run.warning = bool(outcome.failed)
+
+
 def _statistics(collector: stats.Collector) -> Job:
     """The job of one statistics office: ask, store what it published, say the newest."""
 
@@ -179,5 +209,6 @@ JOBS: dict[str, Job] = {
     BACKUP: backup_job,
     IBKR_FLEX_REPORT: ibkr_flex_report,
     PRICE_REFRESH: price_refresh,
+    FILINGS_CHECK: filings_check,
     **{name: _statistics(collector) for name, collector in STATISTICS.items()},
 }
