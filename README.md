@@ -132,6 +132,12 @@ held on. Where EODHD lists it under another code there,
 use. There is no automatic fallback: a line without a price shows "no price" and a
 warning on the System page.
 
+Every price fetch also keeps the price it brought as a point of its day, for a week.
+The range "1D" is drawn from these points: the close of the day before, then every
+price fetched during the latest day that has any, for net worth, a position, a watched
+listing and the tiles of the Market board. With the refresh set to once a day, or for
+a value that has no quote, "1D" is the last close against the one before it.
+
 On the Market page, gold and silver have one value a day and no quote, and Brent comes
 from a feed that runs about three trading days behind; every tile shows the day or the
 time its value is from. A tile, a sector or a figure that no source delivered says

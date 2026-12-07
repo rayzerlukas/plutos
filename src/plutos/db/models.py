@@ -285,6 +285,18 @@ class Quote(Base):
     """The time of the quote, as the source states it."""
 
 
+class PriceMoment(Base):
+    """A price during a day: every quote a price fetch brought, by the time the source
+    states for it. A fetch that brings the same quote again (the exchange is closed)
+    stores nothing new. Kept for a week; the range "1D" is drawn from these."""
+
+    __tablename__ = "price_moments"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    price: Mapped[Decimal] = mapped_column(Amount)
+
+
 class ExchangeRate(Base):
     """Euros for one unit of a currency on a day."""
 

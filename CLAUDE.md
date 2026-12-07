@@ -82,7 +82,8 @@ messages and docs are in English.
   listing than ISIN plus held exchange gives.
 - `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
   day by day, added by you, paid first in first out, what moves together, a figure's
-  single quarter out of sums since the start of the year). Every rule
+  single quarter out of sums since the start of the year, the course of a day for the
+  range "1D" out of the prices every fetch stored). Every rule
   has a hand-calculated example in `tests/unit/test_plutos_rules.py`; change both
   together.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position

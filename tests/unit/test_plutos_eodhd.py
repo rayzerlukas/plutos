@@ -12,7 +12,7 @@ from sqlalchemy import select
 from plutos import jobs, runs
 from plutos.collectors import eodhd, flex, overrides
 from plutos.config import Settings
-from plutos.db.models import ExchangeRate, Instrument, Listing, Price, Quote
+from plutos.db.models import ExchangeRate, Instrument, Listing, Price, PriceMoment, Quote
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
 
@@ -227,6 +227,56 @@ async def test_a_symbol_without_a_quote_is_not_counted(held, fake_eodhd, monkeyp
     assert outcome.priced == 6
     async with held() as session:
         assert await session.get(Quote, "GDX.PA") is None
+
+
+# --- prices during a day ---
+
+QUOTED = dt.datetime(2026, 12, 7, 15, 45, tzinfo=dt.UTC)
+"""The time every sample quote carries."""
+
+
+async def moments(sessions, symbol: str) -> list[tuple[dt.datetime, Decimal]]:
+    async with sessions() as session:
+        rows = await session.scalars(
+            select(PriceMoment).where(PriceMoment.symbol == symbol).order_by(PriceMoment.at)
+        )
+        return [(row.at, row.price) for row in rows.all()]
+
+
+async def test_every_fetch_stores_the_quote_as_a_point_of_its_day(held, fake_eodhd, monkeypatch):
+    await refresh(held, fake_eodhd)
+    assert await moments(held, "NVDA.US") == [(QUOTED, Decimal("159.2"))]
+
+    # a quarter of an hour later Nvidia has moved; the Paris fund has not traded since
+    book = fake_eodhd._sample("real_time.json")
+    later = book["NVDA.US"]["timestamp"] + 900
+    book["NVDA.US"] = {**book["NVDA.US"], "timestamp": later, "close": 160.4}
+    monkeypatch.setattr(fake_eodhd, "_sample", lambda name, real=fake_eodhd._sample: (
+        book if name == "real_time.json" else real(name)
+    ))  # fmt: skip
+    await refresh(held, fake_eodhd, with_history=False)
+
+    assert await moments(held, "NVDA.US") == [
+        (QUOTED, Decimal("159.2")),
+        (QUOTED + dt.timedelta(minutes=15), Decimal("160.4")),
+    ]
+    assert await moments(held, "GDX.PA") == [(QUOTED, Decimal("46.4"))]  # the same quote again
+    async with held() as session:
+        latest = await session.get(Quote, "NVDA.US")
+    assert latest is not None and latest.price == Decimal("160.4")
+
+
+async def test_prices_during_a_day_are_kept_for_a_week(held, fake_eodhd):
+    async with held() as session:
+        for days in (8, 6):
+            at = QUOTED - dt.timedelta(days=days)
+            session.add(PriceMoment(symbol="NVDA.US", at=at, price=Decimal("150")))
+        await session.commit()
+    await refresh(held, fake_eodhd)
+    assert [at for at, _ in await moments(held, "NVDA.US")] == [
+        QUOTED - dt.timedelta(days=6),
+        QUOTED,
+    ]
 
 
 # --- the job, and failures ---

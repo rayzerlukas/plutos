@@ -24,7 +24,7 @@ from plutos import rules
 from plutos.collectors import eodhd, stats
 from plutos.db import models
 from plutos.networth import Range
-from plutos.portfolio import SPANS, SPARK_POINTS, Moments, midnight, sample_indexes
+from plutos.portfolio import SPANS, SPARK_POINTS, Moments, courses, midnight, sample_indexes
 from plutos.rules import Series
 
 MONTHS_SHOWN = 36
@@ -98,8 +98,8 @@ class Market:
     """Daily values by symbol, oldest first."""
     quotes: dict[str, tuple[dt.datetime, float]] = field(default_factory=dict)
     today: dict[str, Moments] = field(default_factory=dict)
-    """Prices during the day of the latest quote, where they are known (the sample data
-    has them; only the latest quote is stored otherwise)."""
+    """The course of the latest day by symbol, where prices were stored during it
+    (`rules.course_of_day`): the close before, then the day's prices."""
     statistics: dict[str, Series] = field(default_factory=dict)
     """The statistics series (`plutos.collectors.stats`), oldest first."""
 
@@ -422,6 +422,7 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo, range_: Ra
     market.closes = dict(closes)
     quotes = await session.scalars(select(models.Quote).where(models.Quote.symbol.in_(SYMBOLS)))
     market.quotes = {quote.symbol: (quote.at, float(quote.price)) for quote in quotes.all()}
+    market.today = await courses(session, SYMBOLS, market.closes, tz)
 
     # three years shown, and the year before them for the change on a year ago
     since = stats.months_back(today, MONTHS_SHOWN + 13)

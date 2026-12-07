@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 
 from plutos import portfolio
 from plutos.collectors import eodhd, flex
-from plutos.db.models import Kind, Listing, Position, Quote
+from plutos.db.models import Kind, Listing, Position, PriceMoment, Quote
 from plutos.runs import RunHandle
 
 SAMPLES = Path(__file__).parent / "samples"
@@ -161,6 +161,97 @@ async def test_quotes_as_old_as_ibkrs_last_day_add_no_day(all_priced):
         await session.commit()
     out = portfolio.net_worth(await load(all_priced, NOW - dt.timedelta(days=2)), "1M")
     assert out.summary is not None and out.summary.net_worth == 4539.74
+
+
+# --- range 1D: the course of the day ---
+
+MIDNIGHT = dt.datetime(2026, 12, 7, tzinfo=TZ)
+QUOTED = dt.datetime(2026, 12, 7, 16, 45, tzinfo=TZ)
+US = ("NVDA.US", "GOOGL.US", "CRWD.US", "SPY.US")
+# Friday's closes of the priced lines at today's rate, as the day starts
+PRICED_AT_THE_START = (
+    11 * 158.0 / 1.076 + 3 * 272.5 + 2 * 305.0 / 1.076 + 2 * 246.3 + 20 * 46.1
+)  # fmt: skip
+
+
+async def fetched(sessions, symbol: str, at: dt.datetime, price: float) -> None:
+    """One more price fetch brought `price` for `symbol`."""
+    async with sessions() as session:
+        session.add(PriceMoment(symbol=symbol, at=at, price=price))
+        quote = await session.get(Quote, symbol)
+        assert quote is not None
+        quote.at, quote.price = at, price  # type: ignore[assignment]
+        await session.commit()
+
+
+async def test_1d_of_a_position_is_the_close_before_and_every_price_fetched_today(stored):
+    await fetched(stored, "NVDA.US", QUOTED + dt.timedelta(minutes=15), 160.4)
+    await fetched(stored, "NVDA.US", QUOTED + dt.timedelta(minutes=30), 159.8)
+    out = portfolio.position(await load(stored, NOW + dt.timedelta(minutes=30)), NVIDIA, "1D")
+    assert out is not None and out.intraday
+    assert [(p.t, p.value) for p in out.points] == [
+        (MIDNIGHT, pytest.approx(158.0 / 1.076)),  # Friday's close
+        (QUOTED, pytest.approx(159.2 / 1.076)),
+        (QUOTED + dt.timedelta(minutes=15), pytest.approx(160.4 / 1.076)),
+        (QUOTED + dt.timedelta(minutes=30), pytest.approx(159.8 / 1.076)),
+    ]
+    assert out.change_pct == pytest.approx((159.8 / 158.0 - 1) * 100)
+
+
+async def test_1d_of_net_worth_follows_every_fetch_of_the_day(all_priced):
+    await fetched(all_priced, "GDX.PA", QUOTED + dt.timedelta(minutes=15), 46.9)
+    out = portfolio.net_worth(await load(all_priced, NOW + dt.timedelta(minutes=15)), "1D")
+    assert out.intraday and out.summary is not None
+    assert [p.t for p in out.points] == [MIDNIGHT, QUOTED, QUOTED + dt.timedelta(minutes=15)]
+    assert [p.value for p in out.points] == [
+        pytest.approx(PRICED_AT_THE_START),
+        pytest.approx(PRICED_NOW),
+        pytest.approx(PRICED_NOW + 20 * 0.5),  # only the fund moved: 20 shares, 50 cents
+    ]
+    assert out.summary.change == pytest.approx(PRICED_NOW + 10 - PRICED_AT_THE_START)
+    assert out.summary.performance_pct == pytest.approx(
+        ((PRICED_NOW + 10) / PRICED_AT_THE_START - 1) * 100
+    )
+    # the yardstick: 729.5 against Friday's 728.08, and no newer price at the last moment
+    assert [p.market_pct for p in out.points] == [
+        0.0,
+        pytest.approx((729.5 / 728.08 - 1) * 100),
+        pytest.approx((729.5 / 728.08 - 1) * 100),
+    ]
+
+
+async def test_in_the_morning_the_us_lines_stand_still_until_their_exchange_opens(all_priced):
+    friday = dt.datetime(2026, 12, 4, 22, 0, tzinfo=TZ)
+    morning = dt.datetime(2026, 12, 7, 9, 15, tzinfo=TZ)
+    async with all_priced() as session:
+        for row in (await session.scalars(select(PriceMoment))).all():
+            row.at = friday if row.symbol in US else morning
+        for quote in (await session.scalars(select(Quote))).all():
+            quote.at = friday if quote.symbol in US else morning
+        await session.commit()
+    await fetched(all_priced, "GDX.PA", morning + dt.timedelta(minutes=15), 46.9)
+    held = await load(all_priced, morning + dt.timedelta(minutes=30))
+    out = portfolio.net_worth(held, "1D")
+    assert out.intraday
+    assert [p.t for p in out.points] == [MIDNIGHT, morning, morning + dt.timedelta(minutes=15)]
+    values = [p.value for p in out.points]
+    # the European lines moved: Alphabet on Xetra, CrowdStrike in Frankfurt, the fund
+    assert values[1] - values[0] == pytest.approx(3 * 0.5 + 2 * 0.8 + 20 * 0.3)
+    assert values[2] - values[1] == pytest.approx(20 * 0.5)
+    assert [p.market_pct for p in out.points] == [0.0, 0.0, 0.0]  # New York is still closed
+    # a US position alone still shows Friday as its last day
+    nvidia = portfolio.position(held, NVIDIA, "1D")
+    assert nvidia is not None and nvidia.points[-1].t == friday
+
+
+async def test_1d_falls_back_to_the_last_close_when_nothing_was_fetched_during_a_day(all_priced):
+    async with all_priced() as session:
+        await session.execute(delete(PriceMoment))
+        await session.commit()
+    held = await load(all_priced)
+    assert held.today == {}
+    out = portfolio.net_worth(held, "1D")
+    assert not out.intraday and len(out.points) == 2
 
 
 # --- positions ---

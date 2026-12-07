@@ -50,6 +50,30 @@ def test_a_tile_shows_the_latest_quote_with_its_time():
     assert tile(market.build(m, "1W"), "sp500").change_pct == pytest.approx(4.9142857)
 
 
+def test_on_1d_a_tiles_line_is_the_course_of_its_day():
+    quote_at = NOW - dt.timedelta(minutes=10)
+    start = dt.datetime(2026, 12, 7, tzinfo=TZ)
+    m = Market(
+        now=NOW,
+        tz=TZ,
+        closes={SP500: [(day(3), 7100.0), (day(4), 7200.0)]},
+        quotes={SP500: (quote_at, 7344.0)},
+        today={
+            SP500: [
+                (start, 7200.0),  # Friday's close
+                (quote_at - dt.timedelta(minutes=30), 7290.0),
+                (quote_at - dt.timedelta(minutes=15), 7380.0),
+                (quote_at, 7344.0),
+            ]
+        },
+    )
+    sp = tile(market.build(m, "1D"), "sp500")
+    assert sp.spark == [7200.0, 7290.0, 7380.0, 7344.0]
+    assert sp.change_pct == pytest.approx(2.0)  # still against the close before
+    # a longer range is drawn from the daily values
+    assert tile(market.build(m, "1W"), "sp500").spark == [7100.0, 7200.0, 7344.0]
+
+
 def test_after_the_close_the_quote_stands_for_its_day():
     """EODHD's quote after the close is the day's close with the closing time."""
     closed = dt.datetime(2026, 12, 4, 22, 0, tzinfo=TZ)
@@ -289,6 +313,14 @@ async def test_the_page_is_built_from_what_the_collectors_stored(
     assert board["brent"].value == 98.28
     assert all(s.change_pct is not None for s in out.sectors)
     assert out.sectors_as_of == dt.datetime(2026, 12, 4, 21, 0, tzinfo=dt.UTC)
+
+    # 1D: the close before a tile's latest day, then the prices the fetch stored
+    async with sessions() as session:
+        today = market.build(await market.load(session, now, TZ, "1D"), "1D")
+    sp = tile(today, "sp500")
+    assert len(sp.spark) == 2 and sp.spark[-1] == pytest.approx(7297.0698)
+    assert sp.change_pct == pytest.approx((sp.spark[-1] / sp.spark[0] - 1) * 100)
+    assert len(tile(today, "gold").spark) == 2  # daily values only: the last two
 
     us, euro = out.rates
     assert us.rate == market.Latest(value=3.89, day=dt.date(2026, 12, 3))

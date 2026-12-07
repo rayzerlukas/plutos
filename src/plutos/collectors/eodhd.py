@@ -8,7 +8,9 @@ What a run does:
    price and the run ends as a warning. There is no automatic fallback and no currency
    conversion. The same lookup finds the main (US) listing and the name.
 2. **History.** Once a day, and for every symbol that has none yet: daily closes.
-3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind).
+3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind). Every quote
+   is also kept as a point of its day (`price_moments`, for a week), so the range "1D"
+   shows how the day went.
 
 The same run fetches what the Market page shows (`refresh_market`): the board (indices,
 the World fund, EUR / USD, gold, silver, Bitcoin, and Brent from the commodities feed)
@@ -36,7 +38,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -48,6 +50,7 @@ from plutos.db.models import (
     NewsItem,
     Position,
     Price,
+    PriceMoment,
     Quote,
     Watched,
 )
@@ -454,13 +457,30 @@ async def refresh(
     return Outcome(priced, no_price, no_data)
 
 
+MOMENT_DAYS = 7
+"""How long the prices during a day are kept."""
+
+
 async def _store_quotes(session: AsyncSession, ticks: dict[str, Tick]) -> None:
+    """The latest quote of each symbol, and the same quote as a point of its day. The
+    source's own time is the point's time, so a quote that has not changed since the
+    last fetch is not a new point."""
     for symbol, tick in ticks.items():
         stmt = insert(Quote).values(symbol=symbol, price=tick.price, at=tick.at)
         await session.execute(
             stmt.on_conflict_do_update(
                 index_elements=[Quote.symbol], set_={"price": tick.price, "at": tick.at}
             )
+        )
+        await session.execute(
+            insert(PriceMoment)
+            .values(symbol=symbol, at=tick.at, price=tick.price)
+            .on_conflict_do_nothing()
+        )
+    if ticks:
+        newest = max(tick.at for tick in ticks.values())
+        await session.execute(
+            delete(PriceMoment).where(PriceMoment.at < newest - dt.timedelta(days=MOMENT_DAYS))
         )
 
 

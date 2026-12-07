@@ -43,7 +43,8 @@ async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
     step_4 = {"company_figures", "filings"}
     step_5 = {"dates", "news", "news_links", "reads", "filing_texts", "claude_batches"}
     step_6 = {"watchlist"}
-    assert tables == step_0 | step_1 | step_3 | step_4 | step_5 | step_6
+    step_7 = {"price_moments"}
+    assert tables == step_0 | step_1 | step_3 | step_4 | step_5 | step_6 | step_7
 
 
 def test_cli_commands():
