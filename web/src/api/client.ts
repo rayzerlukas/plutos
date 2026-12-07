@@ -1,0 +1,54 @@
+// The one place that talks to the Python API. Types come from `schema.d.ts`, which is
+// generated from the backend (`npm run gen:api`), never written by hand.
+import createClient from "openapi-fetch";
+import type { components, paths } from "./schema";
+
+type Schemas = components["schemas"];
+export type Meta = Schemas["MetaOut"];
+export type NetWorth = Schemas["NetWorthOut"];
+export type NetWorthPoint = Schemas["NetWorthPoint"];
+export type System = Schemas["SystemOut"];
+export type Run = Schemas["RunOut"];
+export type Source = Schemas["SourceOut"];
+export type Secret = Schemas["SecretOut"];
+export type AppSettings = Schemas["AppSettings"];
+export type PriceRefresh = AppSettings["price_refresh"];
+export type Range = NetWorth["range"];
+
+export const api = createClient<paths>({
+  baseUrl: window.location.origin,
+  // looked up at call time, so tests can put their own `fetch` in place
+  fetch: (request) => globalThis.fetch(request),
+});
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/** The API's own words for a refused request, never the value that was sent. */
+function messageOf(error: unknown, status: number): string {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const first = detail[0] as { msg?: unknown } | undefined;
+    if (typeof first?.msg === "string") return first.msg;
+  }
+  return `The request failed (${status}).`;
+}
+
+type Result<T> = { data?: T; error?: unknown; response: Response };
+
+/** Unwraps an openapi-fetch result: the data, or an `ApiError` with the API's reason. */
+export async function unwrap<T>(call: Promise<Result<T>>): Promise<T> {
+  const { data, error, response } = await call;
+  if (!response.ok || data === undefined) {
+    throw new ApiError(response.status, messageOf(error, response.status));
+  }
+  return data;
+}
