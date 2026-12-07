@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+*.egg-info/
+dist/
+build/
+
+# Frontend
+node_modules/
+web/dist/
+web/openapi.json
+*.tsbuildinfo
+
+# Secrets: never in git
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+secrets.json
+
+# Data never lives in git (databases, backups, fetched source data)
+data/
+backups/
+*.dump
+*.sqlite
+*.db
+
+# Source checks: scripts are kept, their fetched data and result files are not
+checks/data/
+checks/*.txt
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
