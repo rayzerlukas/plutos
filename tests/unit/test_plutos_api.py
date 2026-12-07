@@ -16,7 +16,7 @@ from plutos.web.api import create_app
 
 KEY = "made-up-key-ABCDEFGH-0123456789-wxyz"
 READ_PATHS = ["/api/health", "/api/meta", "/api/secrets", "/api/system", "/api/settings",
-              "/api/net-worth", "/api/positions", "/api/openapi.json"]  # fmt: skip
+              "/api/net-worth", "/api/positions", "/api/market", "/api/openapi.json"]  # fmt: skip
 
 
 def client_for(settings: Settings, sessions) -> httpx.AsyncClient:
@@ -196,6 +196,45 @@ async def test_the_pages_show_what_the_collectors_stored(api, sessions, fake_eod
     assert sold.status_code == 404
 
 
+# --- the market ---
+
+
+async def test_the_market_page_says_not_available_before_anything_is_collected(api):
+    body = (await api.get("/api/market")).json()
+    assert body["range"] == "1M"
+    assert len(body["board"]) == 9 and all(t["value"] is None for t in body["board"])
+    assert len(body["sectors"]) == 11 and all(s["change_pct"] is None for s in body["sectors"])
+    assert [r["rate"] for r in body["rates"]] == [None, None]
+    assert [row["latest"] for row in body["economy"][0]["rows"]] == [None, None]
+    assert (await api.get("/api/market", params={"range": "2Y"})).status_code == 422
+
+
+async def test_the_market_page_shows_what_the_collectors_stored(
+    api, sessions, tmp_path, fake_eodhd, fake_statistics
+):
+    async with fake_eodhd.client() as http:
+        client = eodhd.Client(http, fake_eodhd.key, RunHandle(1, jobs.PRICE_REFRESH))
+        await eodhd.refresh_market(sessions, client, with_history=True)
+    ctx = jobs.JobContext(
+        settings=Settings(data_dir=tmp_path),
+        sessions=sessions,
+        secrets=SecretStore(tmp_path),
+        claude=lambda key: pytest.fail("no Claude in a collector"),
+        http=fake_statistics.client,
+    )
+    await jobs.JOBS[jobs.ECB](ctx, RunHandle(2, jobs.ECB))
+
+    body = (await api.get("/api/market", params={"range": "1W"})).json()
+    board = {t["id"]: t for t in body["board"]}
+    assert board["brent"]["value"] == 98.28 and board["brent"]["daily"]
+    assert board["brent"]["as_of"].startswith("2026-12-01")
+    assert board["sp500"]["as_of"] == "2026-12-04T21:45:00Z"
+    assert all(s["change_pct"] is not None for s in body["sectors"])
+    us, euro = body["rates"]
+    assert us["rate"] is None  # that office was not asked in this test
+    assert euro["rate"] == {"value": 2.5, "day": "2026-12-07"}
+
+
 # --- demo mode ---
 
 
@@ -210,6 +249,8 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
     page = (await demo_api.get("/api/positions/US67066G1040", params={"range": "1Y"})).json()
     assert (page["name"], page["shares"], page["range"]) == ("Nvidia", 28, "1Y")
     assert (await demo_api.get("/api/positions/US0000000000")).status_code == 404
+    board = (await demo_api.get("/api/market")).json()["board"]
+    assert [(t["name"], round(t["value"], 3)) for t in board][4] == ("EUR / USD", 1.164)
     body = (await demo_api.get("/api/system")).json()
     assert [s["status"] for s in body["sources"]] == ["ok"] * 6
     assert body["runs"][0]["label"] == "Price refresh"

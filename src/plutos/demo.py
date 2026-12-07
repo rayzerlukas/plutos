@@ -15,7 +15,9 @@ from functools import cache
 from zoneinfo import ZoneInfo
 
 from plutos import jobs, rules
+from plutos import market as market_rules
 from plutos import portfolio as portfolio_rules
+from plutos.collectors import eodhd, stats
 from plutos.collectors.eodhd import YARDSTICK
 from plutos.db.models import Kind, Run, RunStatus
 from plutos.networth import NetWorthOut, Range
@@ -210,6 +212,140 @@ def positions(range_: Range) -> PositionsOut:
 @cache
 def position(isin: str, range_: Range) -> PositionOut | None:
     return portfolio_rules.position(portfolio(), isin, range_)
+
+
+# --- the market (Market.dc.html) ---
+
+_FRIDAY = TODAY - dt.timedelta(days=2)
+"""The demo clock stands on a Sunday: the exchanges closed on Friday evening."""
+_FRIDAY_CLOSE = dt.datetime.combine(_FRIDAY, dt.time(22, 0), tzinfo=TZ)
+_BRENT_DAY = TODAY - dt.timedelta(days=5)
+"""Brent's feed runs three trading days behind."""
+_DAY_POINTS = 30
+
+# tile id: seed, drift and volatility of the mockup's walk, and the level it ends at
+_BOARD: dict[str, tuple[int, float, float, float]] = {
+    "sp500": (157, 0.012, 0.014, 6912),
+    "nasdaq100": (163, 0.014, 0.018, 25480),
+    "world": (131, 0.012, 0.014, 4318),
+    "europe": (167, 0.01, 0.012, 592),
+    "eurusd": (137, 0.012, 0.006, 1.164),
+    "gold": (139, 0.012, 0.013, 3100),
+    "silver": (149, 0.012, 0.022, 36.40),
+    "brent": (151, 0.012, 0.026, 68.20),
+    "bitcoin": (71, 0.03, 0.05, 93196),
+}
+_DAILY_ONLY = ("gold", "silver", "brent")
+# sector id: seed, drift and volatility; technology moves like the Nasdaq 100
+_SECTORS: dict[str, tuple[int, float, float]] = {
+    "technology": (163, 0.014, 0.018),
+    "financials": (191, 0.011, 0.013),
+    "consumer": (193, 0.011, 0.015),
+    "health_care": (197, 0.011, 0.012),
+    "communication": (199, 0.011, 0.016),
+    "industrials": (211, 0.011, 0.012),
+    "everyday_goods": (223, 0.011, 0.008),
+    "energy": (227, 0.011, 0.02),
+    "utilities": (229, 0.011, 0.009),
+    "materials": (239, 0.011, 0.013),
+    "real_estate": (233, 0.011, 0.012),
+}
+# the policy rate: the month it changed (0 is January 2024) and the new rate
+_US_RATE = ((0, 5.4), (9, 4.9), (11, 4.6), (12, 4.4), (21, 4.1), (23, 3.9), (29, 3.6))
+_EURO_RATE = ((0, 4.0), (5, 3.75), (8, 3.5), (9, 3.25), (11, 3.0), (12, 2.75), (14, 2.5),
+              (15, 2.25), (17, 2.0))  # fmt: skip
+_MONTHS = 36
+
+
+def _month(index: int) -> dt.date:
+    """The first of a month; 0 is January 2024, as in the mockup."""
+    return dt.date(2024 + index // 12, index % 12 + 1, 1)
+
+
+def _steps(steps: tuple[tuple[int, float], ...]) -> list[float]:
+    return [next(rate for month, rate in reversed(steps) if month <= i) for i in range(_MONTHS)]
+
+
+def _inflation(seed: int, start: float, end: float) -> list[float]:
+    """The mockup's inflation line: from `start` to `end` with a little noise."""
+    out: list[float] = []
+    for i in range(_MONTHS):
+        seed = (seed * 16807) % _M
+        noise = 0.0 if i == _MONTHS - 1 else (seed / _M - 0.5) * 0.3
+        out.append(start + (end - start) * (i / (_MONTHS - 1)) ** 0.7 + noise)
+    return out
+
+
+def _price_index(inflation: list[float]) -> list[tuple[dt.date, float]]:
+    """A price index whose change on a year ago is `inflation`: the year before the
+    three shown is invented, every later month follows from it."""
+    index = [300 * 1.003**month for month in range(12)]
+    for value in inflation:
+        index.append(index[-12] * (1 + value / 100))
+    return [(_month(i - 12), value) for i, value in enumerate(index)]
+
+
+@cache
+def _market() -> market_rules.Market:
+    """The mockup's Market page, in the shape the collectors would have stored it: daily
+    values up to the day before the latest quote, gold, silver and Brent without a
+    quote, Bitcoin trading now and everything else closed since Friday."""
+    out = market_rules.Market(now=NOW, tz=TZ)
+    last = _DAYS - 1
+
+    def put(symbol: str, walk: list[float], seed: int, kind: str) -> None:
+        end = {"bitcoin": TODAY, "brent": _BRENT_DAY}.get(kind, _FRIDAY)
+        days = [end - dt.timedelta(days=last - i) for i in range(_DAYS)]
+        if kind in _DAILY_ONLY:
+            out.closes[symbol] = list(zip(days, walk, strict=True))
+            return
+        out.closes[symbol] = list(zip(days[:last], walk[:last], strict=True))
+        path = _bridge(seed + 3, _DAY_POINTS, walk[last - 1], walk[last], walk[last] * 0.002)
+        if kind == "bitcoin":
+            at = NOW - dt.timedelta(minutes=1)
+            opened = dt.datetime.combine(TODAY, dt.time(), tzinfo=TZ)
+        else:
+            at = _FRIDAY_CLOSE
+            opened = dt.datetime.combine(_FRIDAY, dt.time(15, 30), tzinfo=TZ)
+        step = (at - opened) / (_DAY_POINTS - 1)
+        out.quotes[symbol] = (at, walk[last])
+        out.today[symbol] = [(opened + step * i, price) for i, price in enumerate(path)]
+
+    symbols = {tile.id: tile.symbol for tile in market_rules.TILES}
+    for tile, (seed, drift, vol, level) in _BOARD.items():
+        put(symbols[tile], _walk(seed, drift, vol, level), seed, tile)
+    for sector, (seed, drift, vol) in _SECTORS.items():
+        put(eodhd.SECTORS[sector], _walk(seed, drift, vol, 100), seed, "sector")
+
+    months = [_month(i) for i in range(_MONTHS)]
+    us_rate, euro_rate = _steps(_US_RATE), _steps(_EURO_RATE)
+    out.statistics = {
+        # the rate of the first of each month, and of the last day the bank published
+        stats.US_RATE: [*zip(months, us_rate, strict=True), (_FRIDAY, us_rate[-1])],
+        stats.EURO_RATE: [*zip(months, euro_rate, strict=True), (TODAY, euro_rate[-1])],
+        stats.US_PRICES: _price_index(_inflation(311, 3.2, 2.6)),
+        stats.EURO_INFLATION: list(zip(months, _inflation(313, 2.8, 2.1), strict=True)),
+    }
+    # the economy rows share one stream of random numbers, in the mockup's order
+    seed = 331
+    for series, start, end, noise in (
+        (stats.US_UNEMPLOYMENT, 3.9, 4.4, 0.15),
+        (stats.US_CONSUMER_MOOD, 66.0, 71.0, 5.0),
+    ):
+        values: list[float] = []
+        for i in range(_MONTHS):
+            wobble = 0.0
+            if i != _MONTHS - 1:
+                seed = (seed * 16807) % _M
+                wobble = (seed / _M - 0.5) * noise
+            values.append(start + (end - start) * i / (_MONTHS - 1) + wobble)
+        out.statistics[series] = list(zip(months, values, strict=True))
+    return out
+
+
+@cache
+def market(range_: Range) -> market_rules.MarketOut:
+    return market_rules.build(_market(), range_)
 
 
 # --- runs (System.dc.html) ---

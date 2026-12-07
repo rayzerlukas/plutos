@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/market": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Market Page */
+        get: operations["market_page_api_market_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/meta": {
         parameters: {
             query?: never;
@@ -220,6 +237,32 @@ export interface components {
             /** Three Largest Pct */
             three_largest_pct: number;
         };
+        /** EconomyBlock */
+        EconomyBlock: {
+            /** Name */
+            name: string;
+            /** Rows */
+            rows: components["schemas"]["EconomyRow"][];
+        };
+        /** EconomyRow */
+        EconomyRow: {
+            /** Change On Year */
+            change_on_year: number | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            latest: components["schemas"]["Latest"] | null;
+            /** Spark */
+            spark: number[];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "percent" | "index";
+            /** What */
+            what: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -249,6 +292,36 @@ export interface components {
          * @enum {string}
          */
         Kind: "company" | "fund";
+        /** Latest */
+        Latest: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Value */
+            value: number;
+        };
+        /** MarketOut */
+        MarketOut: {
+            /** Board */
+            board: components["schemas"]["TileOut"][];
+            /** Economy */
+            economy: components["schemas"]["EconomyBlock"][];
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Rates */
+            rates: components["schemas"]["RegionOut"][];
+            /** Sectors */
+            sectors: components["schemas"]["SectorOut"][];
+            /** Sectors As Of */
+            sectors_as_of: string | null;
+            /** Sectors Daily */
+            sectors_daily: boolean;
+        };
         /** MetaOut */
         MetaOut: {
             /** Demo */
@@ -262,6 +335,18 @@ export interface components {
             timezone: string;
             /** Version */
             version: string;
+        };
+        /** MonthOut */
+        MonthOut: {
+            /** Inflation */
+            inflation: number | null;
+            /**
+             * Month
+             * Format: date
+             */
+            month: string;
+            /** Rate */
+            rate: number | null;
         };
         /** NetWorthOut */
         NetWorthOut: {
@@ -418,6 +503,19 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** RegionOut */
+        RegionOut: {
+            /** Bank */
+            bank: string;
+            /** Id */
+            id: string;
+            inflation: components["schemas"]["Latest"] | null;
+            /** Months */
+            months: components["schemas"]["MonthOut"][];
+            /** Name */
+            name: string;
+            rate: components["schemas"]["Latest"] | null;
+        };
         /** RunOut */
         RunOut: {
             /**
@@ -469,6 +567,15 @@ export interface components {
             source: string;
             /** Source Name */
             source_name: string;
+        };
+        /** SectorOut */
+        SectorOut: {
+            /** Change Pct */
+            change_pct: number | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** SourceDay */
         SourceDay: {
@@ -535,6 +642,31 @@ export interface components {
             runs: components["schemas"]["RunOut"][];
             /** Sources */
             sources: components["schemas"]["SourceOut"][];
+        };
+        /** TileOut */
+        TileOut: {
+            /** As Of */
+            as_of: string | null;
+            /** Change Pct */
+            change_pct: number | null;
+            /** Daily */
+            daily: boolean;
+            /** Decimals */
+            decimals: number;
+            /** Id */
+            id: string;
+            /** Live */
+            live: boolean;
+            /** Name */
+            name: string;
+            /** Prefix */
+            prefix: string;
+            /** Spark */
+            spark: number[];
+            /** Value */
+            value: number | null;
+            /** What */
+            what: string;
         };
         /** Together */
         Together: {
@@ -611,6 +743,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+        };
+    };
+    market_page_api_market_get: {
+        parameters: {
+            query?: {
+                range?: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

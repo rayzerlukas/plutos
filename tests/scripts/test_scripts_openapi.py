@@ -25,6 +25,7 @@ def test_the_export_needs_no_database_and_lists_every_route(tmp_path):
     assert sorted(schema["paths"]) == [
         "/api/health",
         "/api/jobs/claude-connection-test",
+        "/api/market",
         "/api/meta",
         "/api/net-worth",
         "/api/positions",

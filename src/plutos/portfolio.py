@@ -184,7 +184,7 @@ class Portfolio:
         return rules.on_value_days(rules.flows(self.trades, self.dividends), days)
 
 
-def _sample(count: int, limit: int) -> list[int]:
+def sample_indexes(count: int, limit: int) -> list[int]:
     """At most about `limit` indexes out of `count`, evenly spread, always with the last."""
     if count <= 0:
         return []
@@ -195,7 +195,7 @@ def _sample(count: int, limit: int) -> list[int]:
     return index
 
 
-def _midnight(day: dt.date, tz: ZoneInfo) -> dt.datetime:
+def midnight(day: dt.date, tz: ZoneInfo) -> dt.datetime:
     return dt.datetime.combine(day, dt.time(), tzinfo=tz)
 
 
@@ -276,7 +276,7 @@ def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
     def point(i: int) -> NetWorthPoint:
         day, value = values[i]
         index = rules.at_or_before(market, day)
-        at = portfolio.now if live and day == live[0] else _midnight(day, portfolio.tz)
+        at = portfolio.now if live and day == live[0] else midnight(day, portfolio.tz)
         return NetWorthPoint(
             t=at,
             value=value,
@@ -284,7 +284,7 @@ def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
             market_pct=(index / base - 1) * 100 if base and index else None,
         )
 
-    points = [point(i) for i in _sample(len(values), MAX_POINTS)]
+    points = [point(i) for i in sample_indexes(len(values), MAX_POINTS)]
     summary = NetWorthSummary(
         net_worth=values[-1][1],
         change=values[-1][1] - values[0][1],
@@ -435,7 +435,7 @@ def _range_prices(
     if start is None and not whole:
         start = _first_day(portfolio)
     chosen = series if start is None else rules.since(series, start)
-    out = [(_midnight(day, portfolio.tz), value) for day, value in chosen]
+    out = [(midnight(day, portfolio.tz), value) for day, value in chosen]
     quote = portfolio.quotes.get(symbol)
     if quote is not None and chosen[-1][0] == quote[0].astimezone(portfolio.tz).date():
         out[-1] = (quote[0], out[-1][1])
@@ -541,7 +541,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 value=position.value,
                 share_pct=position.value / total * 100 if position.value and total > 0 else None,
                 change_pct=change,
-                spark=[values[i] for i in _sample(len(values), SPARK_POINTS)],
+                spark=[values[i] for i in sample_indexes(len(values), SPARK_POINTS)],
                 paid=position.paid,
                 gain=gain,
                 gain_pct=gain / position.paid * 100 if gain is not None and position.paid else None,
@@ -655,7 +655,7 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
         return None
     total = sum(h.value for h in held if h.value is not None)
     prices, intraday = _range_prices(portfolio, isin, range_, whole=True)
-    shown = [prices[i] for i in _sample(len(prices), MAX_POINTS)]
+    shown = [prices[i] for i in sample_indexes(len(prices), MAX_POINTS)]
     values = [value for _, value in prices]
     worth = found.value if found.complete else None
     shares = found.shares

@@ -201,3 +201,21 @@ def test_what_moves_together():
     assert rules.together(same, same[:30]) is None  # too few days in common
     flat = [(d, 50.0) for d, _ in same]
     assert rules.together(same, flat) is None  # a price that never moves
+
+
+def test_inflation_is_the_index_against_the_same_month_a_year_before():
+    def month(year: int, number: int) -> dt.date:
+        return dt.date(year, number, 1)
+
+    index = [
+        (month(2025, 1), 200.0),
+        (month(2025, 2), 201.0),
+        # March 2025 was not published
+        (month(2026, 1), 206.0),  # 206 / 200 = +3 %
+        (month(2026, 2), 205.02),  # 205.02 / 201 = +2 %
+        (month(2026, 3), 207.0),  # nothing to compare with
+    ]
+    change = rules.change_on_a_year(index)
+    assert [day for day, _ in change] == [month(2026, 1), month(2026, 2)]
+    assert [value for _, value in change] == pytest.approx([3.0, 2.0])
+    assert rules.change_on_a_year([]) == []
