@@ -27,7 +27,7 @@ says "Not available".
 import datetime as dt
 import itertools
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -144,6 +144,17 @@ def _both(
     """A figure made of two others, for the quarters both have."""
     other = _quarters(b)
     return [Point(p.start, p.end, fn(p.value, other[p.end])) for p in a if p.end in other]
+
+
+def _cash_and_investments(figures: Mapping[str, Sequence[Point]]) -> Sequence[Point]:
+    """Cash with the short-term investments, as far as the company reports them: its
+    own total of the two where it reports one; else its cash plus its short-term
+    investments, for the quarters it reports both; else its cash."""
+    total = figures.get("cash_and_investments")
+    if total:
+        return total
+    cash, invested = figures.get("cash", ()), figures.get("short_term_investments")
+    return _both(cash, invested, lambda a, b: a + b) if invested else cash
 
 
 def _share(part: Sequence[Point], whole: Sequence[Point]) -> Quarters:
@@ -279,7 +290,14 @@ def build(company: Company) -> FiguresOut:
 
     revenue, shares = get("revenue"), get("shares")
     free_cash_flow = _both(get("operating_cash_flow"), get("capital_spending"), lambda a, b: a - b)
-    net_cash = _both(get("cash"), get("debt"), lambda a, b: a - b)
+    cash = _cash_and_investments(f)
+    net_cash = _both(cash, get("debt"), lambda a, b: a - b)
+    liabilities = _quarters(get("current_liabilities"))
+    current_ratio = {
+        p.end: p.value / liabilities[p.end]
+        for p in get("current_assets")
+        if liabilities.get(p.end, 0) > 0
+    }
     per_share = _both(free_cash_flow, shares, lambda a, b: a / b if b > 0 else 0.0)
     share_count = _quarters(shares)
 
@@ -432,9 +450,10 @@ def build(company: Company) -> FiguresOut:
             title="Balance sheet",
             column=year,
             rows=[
-                row("cash", "Cash", "money", _quarters(get("cash"))),
-                row("debt", "Long-term debt", "money", _quarters(get("debt")), neutral=True),
+                row("cash", "Cash and investments", "money", _quarters(cash)),
+                row("debt", "Debt", "money", _quarters(get("debt")), neutral=True),
                 row("net_cash", "Net cash", "money", cash_less_debt),
+                row("current_ratio", "Current ratio", "times", current_ratio, neutral=True),
             ],
         ),
         FigureBlock(

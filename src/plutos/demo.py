@@ -283,7 +283,7 @@ class _Books:
 
 
 _NO_MARGINS = ("gross_profit", "operating_income", "net_income", "capital_spending", "research",
-               "debt")  # fmt: skip
+               "debt", "current_assets", "current_liabilities")  # fmt: skip
 _BOOKS: dict[str, _Books] = {
     "US67066G1040": _Books(39, 58, 72, 61, 52, 53, 3, 4, 9, 60, 15, 3600, 31, 0.03, -0.9, 40,
                            1.3, 17),
@@ -407,6 +407,8 @@ def company(isin: str) -> figure_rules.Company | None:
         return worth_at(i) / sales_ratio / 4  # further back: valued as the mockup says
 
     rows: dict[str, list[figure_rules.Point]] = {}
+    # current assets for one unit due within a year: the more cash, the more
+    liquidity = 1.5 + 3 * spec.cash / (spec.cash + spec.debt + spec.revenue)
 
     def put(name: str, i: int, value: float, *, moment: bool = False) -> None:
         if name in spec.missing or (i >= 0 and i not in spec.only):
@@ -433,7 +435,13 @@ def company(isin: str) -> figure_rules.Company | None:
         put("research", i, sales * before(research, i) / 100)
         put("stock_pay", i, sales * before(stock_pay, i) / 100)
         put("shares", i, shares_at(i), moment=True)
-        put("cash", i, before(cash, i, 0.12), moment=True)
+        # the mockup's "cash and investments": the company's own total; two fifths of
+        # it are cash, and what is due within a year is three fifths of a quarter's sales
+        holdings = before(cash, i, 0.12)
+        put("cash_and_investments", i, holdings, moment=True)
+        put("cash", i, holdings * 0.4, moment=True)
+        put("current_liabilities", i, sales * 0.6, moment=True)
+        put("current_assets", i, sales * 0.6 * liquidity * (1 + i / 100), moment=True)
         put("debt", i, before(debt, i, 0.03), moment=True)
         put("buybacks", i, before(buybacks, i, 0.1) / 4)
         put("dividends_paid", i, before(dividend_yield, i) / 100 * spec.market_value / 4)

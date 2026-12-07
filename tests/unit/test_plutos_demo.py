@@ -292,6 +292,15 @@ def test_the_key_figures_are_the_mockups():
         pytest.approx(15e9),
         pytest.approx(45e9),
     )
+    # the sample company reports its own total of cash and investments, of which two
+    # fifths are cash: the row shows the total
+    nvidia = demo.company(NVIDIA)
+    assert nvidia is not None
+    assert nvidia.figures["cash"][-1].value == pytest.approx(24e9)
+    assert nvidia.figures["cash_and_investments"][-1].value == pytest.approx(60e9)
+    # current assets for one dollar due within a year: 1.5 + 3 x 60 / (60 + 15 + 39),
+    # and 7% more in the eighth quarter
+    assert r["current_ratio"].value == pytest.approx((1.5 + 3 * 60 / 114) * 1.07)
     assert r["market_value"].value == pytest.approx(3600e9)
     # 12 months are the sum of the mockup's last four quarters
     assert r["revenue_12m"].value == pytest.approx(sum(r["revenue_quarter"].trend[4:]))
@@ -316,7 +325,7 @@ def test_the_known_gaps_are_gaps_in_the_sample_data_too():
     assert missing == [
         "operating_income", "net_income", "gross_margin", "operating_margin", "net_margin",
         "fcf_margin", "research_share", "capital_spending", "free_cash_flow", "fcf_per_share",
-        "debt", "net_cash", "pe", "p_fcf", "ev_oi", "fcf_yield",
+        "debt", "net_cash", "current_ratio", "pe", "p_fcf", "ev_oi", "fcf_yield",
     ]  # fmt: skip
     assert broker["revenue_quarter"].value == pytest.approx(1.4e9)
     # SpaceX has reported on four quarters, two and two: no 12 months, no valuation

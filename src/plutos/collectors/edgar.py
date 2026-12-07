@@ -151,7 +151,25 @@ FIGURES: dict[str, tuple[Tag, ...]] = {
         "us-gaap:CashAndCashEquivalentsAtCarryingValue",
         "ifrs-full:CashAndCashEquivalents",
     ),
-    "debt": _tags(Shape.BALANCE, "us-gaap:LongTermDebt", "us-gaap:LongTermDebtNoncurrent"),
+    "cash_and_investments": _tags(
+        Shape.BALANCE, "us-gaap:CashCashEquivalentsAndShortTermInvestments"
+    ),
+    "short_term_investments": _tags(
+        Shape.BALANCE,
+        "us-gaap:ShortTermInvestments",
+        "us-gaap:MarketableSecuritiesCurrent",
+        "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    ),
+    "debt": _tags(
+        Shape.BALANCE,
+        "us-gaap:DebtLongtermAndShorttermCombinedAmount",
+        "us-gaap:LongTermDebt",
+        "us-gaap:LongTermDebtNoncurrent",
+    ),
+    "current_assets": _tags(Shape.BALANCE, "us-gaap:AssetsCurrent", "ifrs-full:CurrentAssets"),
+    "current_liabilities": _tags(
+        Shape.BALANCE, "us-gaap:LiabilitiesCurrent", "ifrs-full:CurrentLiabilities"
+    ),
     "buybacks": _tags(Shape.SUM, "us-gaap:PaymentsForRepurchaseOfCommonStock"),
     "dividends_paid": _tags(
         Shape.SUM,
@@ -164,7 +182,11 @@ FIGURES: dict[str, tuple[Tag, ...]] = {
 """The accepted tags of every figure, valid for all companies, in the order they are
 tried. Built from the tags the holdings use (`checks/edgar_check.txt`); a tag the check
 tried and found with nobody is not here. Where a company uses two of a figure's tags,
-the first is the wider one (all revenue before revenue from contracts with customers)."""
+the first is the wider one (all revenue before revenue from contracts with customers;
+all debt in one line before long-term debt with and then without the part due within a
+year). The balance sheet tags added in step 7 (cash with short-term investments, all
+debt in one line, current assets and liabilities) are not from that check: they are the
+standard names of these lines, and a company that does not use them has no such figure."""
 
 PER_SHARE = ("eps",)
 COUNTS = ("shares",)

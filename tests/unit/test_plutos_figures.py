@@ -25,6 +25,7 @@ SAMPLES = Path(__file__).parent / "samples"
 M = 1_000_000
 TODAY = dt.date(2026, 12, 7)
 FULL, BROKER, YOUNG, NO_REVENUE = "0001045810", "0001381197", "0001181412", "0001535527"
+TOTAL, PARTS = "0001652044", "0000002488"  # cash and investments as one line, as two
 LATEST, YEAR_AGO = dt.date(2026, 7, 26), dt.date(2025, 7, 27)
 PRICES = [
     (dt.date(2024, 1, 2), 60.0),
@@ -87,7 +88,7 @@ def test_the_blocks_and_rows_are_the_mockups():
          "Research, share of revenue"],
         ["Operating cash flow", "Capital spending", "Free cash flow", "Stock-based pay",
          "Free cash flow per share"],
-        ["Cash", "Long-term debt", "Net cash"],
+        ["Cash and investments", "Debt", "Net cash", "Current ratio"],
         ["Price to earnings", "Price to sales", "Price to free cash flow",
          "Company value to operating income", "Free cash flow yield"],
         ["Market value", "Shares outstanding", "Buybacks, 12 months", "Dividend yield",
@@ -161,6 +162,30 @@ def test_the_balance_sheet_is_the_quarters_last_day():
     assert change(r["cash"]) == ("percent", 57.14, "up")  # against 14,000
     assert change(r["debt"]) == ("percent", 17.65, "flat")  # against 8,500
     assert change(r["net_cash"]) == ("percent", 118.18, "up")  # against 14,000 - 8,500
+    # current assets of 66,000 for 22,000 due within a year; 49,000 for 14,000 a year before
+    assert r["current_ratio"].value == 3.0
+    assert (r["current_ratio"].unit, r["current_ratio"].label) == ("times", "Current ratio")
+    assert change(r["current_ratio"]) == ("percent", -14.29, "flat")
+    assert r["current_ratio"].trend[-2:] == [3.1, 3.0]
+
+
+def test_cash_and_investments_are_as_wide_as_the_company_reports_them():
+    # its own total of cash and short-term investments: 98,000, of which 56,000 are cash
+    total = rows(figures.build(company(TOTAL)))
+    assert (total["cash"].label, total["cash"].value) == ("Cash and investments", 98000 * M)
+    assert total["net_cash"].value == (98000 - 125000) * M
+    # cash and short-term investments as two lines: 6,800 + 2,200
+    parts = figures.build(company(PARTS))
+    assert rows(parts)["cash"].value == 9000 * M
+    # a quarter with only one of the two lines has no sum: no trend point, and nothing
+    # is made of the cash alone
+    assert [v / M for v in rows(parts)["cash"].trend] == [7000, 5500, 6000, 7200, 7900, 9000]
+    # neither a total nor investments: the cash is all there is
+    alone = rows(figures.build(company()))
+    assert alone["cash"].value == 22000 * M
+    # no figure for one side of the ratio: no ratio
+    assert empty(rows(figures.build(company(BROKER)))["current_ratio"])
+    assert empty(total["current_ratio"])
 
 
 def test_valuation_sets_todays_market_value_against_the_last_twelve_months():
@@ -218,7 +243,7 @@ def test_a_figure_the_company_does_not_report_has_no_value():
     for name in (
         "operating_income", "net_income", "gross_margin", "operating_margin", "net_margin",
         "fcf_margin", "research_share", "capital_spending", "free_cash_flow", "fcf_per_share",
-        "debt", "net_cash", "pe", "p_fcf", "ev_oi", "fcf_yield", "buybacks_12m",
+        "debt", "net_cash", "current_ratio", "pe", "p_fcf", "ev_oi", "fcf_yield", "buybacks_12m",
     ):  # fmt: skip
         assert empty(r[name]), name
     assert r["revenue_quarter"].value == 690 * M

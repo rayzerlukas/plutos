@@ -160,6 +160,15 @@ listing in dollars, wherever the owner's own line is held: shares bought on Xetr
 euros get the same size as shares bought in New York. A company without a main listing
 in dollars at EODHD, or without a share count at EDGAR, has no size ("Not available").
 
+The "Balance sheet" block shows four rows, each as wide as the company reports it.
+"Cash and investments" is the company's own total of cash and short-term investments
+where it reports one, else its cash plus its short-term investments, else its cash.
+"Debt" is all debt in one line where the company reports that, else its long-term debt
+with the part due within a year, else without it. "Net cash" is the first less the
+second, and "Current ratio" is current assets for one unit of what is due within a
+year; a company that does not split its balance sheet that way (a broker, a bank) has
+none.
+
 A company's sector and country come from two codes SEC EDGAR names for it: its industry
 code (SIC) and the state or country of its business address. The two tables in
 [src/plutos/labels.py](src/plutos/labels.py) turn them into one of the eleven sectors of

@@ -40,6 +40,10 @@ filings (`submissions_CIK….json`), its tagged values (`companyfacts_CIK….jso
 index of a filing (`index_<accession>.json`). EDGAR was never asked for them: it refuses
 a request without a real contact address. The layout follows `checks/edgar_check.py` and
 `checks/fetch_reports.py`; the optional `frame` field of a tagged value is left out.
+The wider balance sheet lines of three samples (`AssetsCurrent` and `LiabilitiesCurrent`
+for `0001045810`, `CashCashEquivalentsAndShortTermInvestments` for `0001652044`,
+`ShortTermInvestments` with one quarter missing for `0000002488`) are not from that
+record either: the check never asked which company uses them.
 The `addresses` of a company (street, city, `stateOrCountry`) are not in that record:
 their layout follows EDGAR's public description of the answer, and every street is made
 up. One company (`0001535527`) has none.
