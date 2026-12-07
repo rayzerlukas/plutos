@@ -143,7 +143,8 @@ messages and docs are in English.
   neither calls Claude.
 - `plutos.demo` – demo mode (`PLUTOS_DEMO=true`): the mockup's sample data behind the
   same API, read only, including dates, news and reads. It runs no job and never calls
-  Claude. Tests, screenshots and anything shown in public use it.
+  Claude. It is for development, tests and screenshots: there is no public demo, and
+  the released stack (`docker-compose.prod.yml`) has no switch for it.
 - `web/` – the frontend. `src/api/schema.d.ts` is generated from the backend, never
   edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
   two-point measuring) for every page; `src/components/rates.ts` is the geometry of

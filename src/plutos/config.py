@@ -28,7 +28,8 @@ class Settings(BaseAppSettings):
 
     demo: bool = False
     """Demo mode: the API serves the fixed sample data set instead of the database.
-    No key is needed, nothing is fetched, no Claude job runs."""
+    No key is needed, nothing is fetched, no Claude job runs. For development and tests;
+    the released stack does not set it."""
 
     # --- web (API and frontend) ---
     web_host: str = "127.0.0.1"

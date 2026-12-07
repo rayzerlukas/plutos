@@ -15,7 +15,6 @@ x-plutos: &plutos
   environment: &plutos-env
     PLUTOS_DATABASE_URL: postgresql+asyncpg://plutos:plutos@postgres:5432/plutos
     PLUTOS_DATA_DIR: /data
-    PLUTOS_DEMO: ${PLUTOS_DEMO:-false}
     PLUTOS_LOG_JSON: "true"
   volumes:
     - ${PLUTOS_DATA_ROOT:-./data}/app:/data

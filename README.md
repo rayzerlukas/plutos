@@ -47,8 +47,7 @@ for the node).
 - Step 6, two parts of it: the watchlist (a listing is found by ticker or name at
   EODHD, picked and watched; it gets prices, news and a page of its own, and never
   counts into net worth) and the check that a backup can be played back; see
-  "Watchlist" and "Backups" below. Still open in step 6: the phone layout and the
-  public demo.
+  "Watchlist" and "Backups" below. Still open in step 6: the phone layout.
 
 Without keys the pages say "Not available", except for the statistics on the Market
 page, which the worker fetches by itself; with sample data the pages show the mockup's
@@ -71,6 +70,9 @@ With sample data, no key needed (nothing can be changed in this mode):
 ```bash
 PLUTOS_DEMO=true docker compose -f docker-compose.dev.yml up -d --build
 ```
+
+Sample data is for development and tests only. plutos is not shown in public, and the
+released stack (`docker-compose.prod.yml`) has no switch for it.
 
 Stop it with `docker compose -f docker-compose.dev.yml down`. Keys typed into Settings
 and the database stay in Docker volumes and are there again at the next start;
