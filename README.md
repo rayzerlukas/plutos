@@ -48,6 +48,15 @@ for the node).
   EODHD, picked and watched; it gets prices, news and a page of its own, and never
   counts into net worth) and the check that a backup can be played back; see
   "Watchlist" and "Backups" below. Still open in step 6: the phone layout.
+- Step 7, what the owner confirmed after the first six steps: a looked-up date counts
+  only from the organisation's own site or one of three release services; the range
+  "1D" shows the course of the day; the US rate is the Fed's target range; prices are
+  fetched at the weekend too, for what trades then; a company's sector and country
+  come from SEC EDGAR's codes through one table; the balance sheet block is wider and
+  has the current ratio; a read is written from the results announcement and again
+  with the report; a watched company has the "Key figures" card; the latest read
+  shows what changed since last quarter and the revenue of eight quarters as bars;
+  and sample data is for development and tests only.
 
 Without keys the pages say "Not available", except for the statistics on the Market
 page, which the worker fetches by itself; with sample data the pages show the mockup's
