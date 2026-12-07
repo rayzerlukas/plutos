@@ -108,6 +108,8 @@ class _Sample:
     """What the price shares its daily moves with: weight and seed (see `_walk`)."""
     buys: tuple[tuple[int, int], ...]
     """Days back and shares of each buy."""
+    codes: tuple[str, str] | None = None
+    """The industry code and the address code EDGAR would name for the company."""
 
 
 _C, _F = Kind.COMPANY, Kind.FUND
@@ -121,25 +123,25 @@ _OTHER = (_MARKET,)
 _GOLD = ((0.025, 401),)
 _SAMPLES: tuple[_Sample, ...] = (
     _Sample("US67066G1040", "Nvidia", "NVDA", "NASDAQ", _C, 4200, (29, 0.03, 0.036, 0),
-            _CHIPS, ((900, 8), (420, 8), (150, 8), (40, 4))),
+            _CHIPS, ((900, 8), (420, 8), (150, 8), (40, 4)), ("3674", "CA")),
     _Sample("US02079K3059", "Alphabet", "GOOGL", "NASDAQ", _C, 3100, (43, 0.02, 0.026, 0),
-            _INTERNET, ((1100, 6), (600, 6), (210, 6))),
+            _INTERNET, ((1100, 6), (600, 6), (210, 6)), ("7370", "CA")),
     _Sample("US0079031078", "AMD", "AMD", "NASDAQ", _C, 2600, (57, 0.02, 0.04, 0),
-            _CHIPS, ((700, 8), (330, 7), (95, 5))),
+            _CHIPS, ((700, 8), (330, 7), (95, 5)), ("3674", "CA")),
     _Sample("US69608A1088", "Palantir", "PLTR", "NASDAQ", _C, 2300, (61, 0.03, 0.05, -0.053),
-            _SOFTWARE, ((520, 10), (260, 10), (70, 5))),
+            _SOFTWARE, ((520, 10), (260, 10), (70, 5)), ("7372", "CO")),
     _Sample("US22788C1053", "CrowdStrike", "CRWD", "NASDAQ", _C, 2100, (67, 0.02, 0.04, 0),
-            _SOFTWARE, ((640, 2), (300, 2), (120, 2))),
+            _SOFTWARE, ((640, 2), (300, 2), (120, 2)), ("7372", "TX")),
     _Sample("US8740391003", "TSMC", "TSM", "NYSE", _C, 1900, (73, 0.02, 0.03, 0),
-            _CHIPS, ((800, 4), (380, 3), (130, 3))),
+            _CHIPS, ((800, 4), (380, 3), (130, 3)), ("3674", "F5")),
     _Sample("US92189F1066", "Gold miners ETF", "GDX", "ARCA", _F, 1200, (79, 0.008, 0.03, 0),
             _GOLD, ((450, 15), (200, 15))),
     _Sample("US84615Q1031", "SpaceX", "SPCX", "NASDAQ", _C, 900, (83, 0.02, 0.04, 0),
-            _OTHER, ((160, 6), (60, 6))),
+            _OTHER, ((160, 6), (60, 6)), ("3760", "TX")),
     _Sample("US03703U1079", "Anthropic", "ANT", "NASDAQ", _C, 700, (89, 0.025, 0.045, 0),
-            _SOFTWARE, ((110, 3), (30, 2))),
+            _SOFTWARE, ((110, 3), (30, 2)), ("7372", "CA")),
     _Sample("US45841N1072", "Interactive Brokers", "IBKR", "NASDAQ", _C, 100,
-            (97, 0.015, 0.025, 0), _OTHER, ((75, 2),)),
+            (97, 0.015, 0.025, 0), _OTHER, ((75, 2),), ("6211", "CT")),
 )  # fmt: skip
 """The mockup's positions without Bitcoin, which joins in step 2."""
 
@@ -184,7 +186,9 @@ def portfolio() -> Portfolio:
         dollars = [e / r for e, r in zip(euros, rate, strict=True)]
         symbol = f"{sample.ticker}.US"
         line = Line(sample.isin, sample.exchange, sample.ticker, "USD", shares, symbol)
-        out.papers[sample.isin] = Paper(sample.isin, sample.name, sample.kind, symbol, "USD")
+        out.papers[sample.isin] = Paper(
+            sample.isin, sample.name, sample.kind, symbol, "USD", *(sample.codes or (None, None))
+        )
         out.lines.append(line)
         out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
         out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])

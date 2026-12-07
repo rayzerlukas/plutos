@@ -173,6 +173,12 @@ class Instrument(Base):
     website: Mapped[str | None] = mapped_column(String(128))
     """The company's own site as SEC EDGAR names it, host only (`example.com`); the
     dates job searches there and nowhere else. Null where EDGAR names none."""
+    industry_code: Mapped[str | None] = mapped_column(String(4))
+    """The company's industry code (SIC) as SEC EDGAR names it, e.g. `3674`.
+    `plutos.labels` turns it into the sector."""
+    address_code: Mapped[str | None] = mapped_column(String(2))
+    """EDGAR's code for the state or country of the company's business address, e.g.
+    `CA` or `F5`. `plutos.labels` turns it into the country."""
 
 
 class Listing(Base):

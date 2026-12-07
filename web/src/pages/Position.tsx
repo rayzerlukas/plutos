@@ -83,6 +83,12 @@ export function Position() {
         {data.kind === "company" ? (
           <div className="pills">
             <span className="pill label-pill">
+              Sector: {data.sector ?? <span className="muted">Not available</span>}
+            </span>
+            <span className="pill label-pill">
+              Country: {data.country ?? <span className="muted">Not available</span>}
+            </span>
+            <span className="pill label-pill">
               Company size: {data.size ?? <span className="muted">Not available</span>}
             </span>
           </div>

@@ -464,6 +464,31 @@ async def test_company_size_is_the_market_value_in_dollars(api, sessions):
     assert sum(p["share_pct"] for p in held["by_size"]) == pytest.approx(100)
     page = (await api.get(f"/api/positions/{CROWDSTRIKE}")).json()
     assert page["size"] == "$200bn to $1tn"
+    # the sample company has an industry code at EDGAR, but no address
+    assert (page["sector"], page["country"]) == ("Technology", None)
+
+
+async def test_sector_and_country_come_from_what_the_filings_run_stored(api):
+    held = (await api.get("/api/positions")).json()
+    assert [(p["label"], p["members"]) for p in held["by_sector"]] == [
+        (
+            "Technology",
+            ["NVIDIA Corporation", "Alphabet Inc Class A", "CrowdStrike Holdings Inc"],
+        ),
+        ("Not a company", ["VanEck Gold Miners UCITS ETF"]),
+    ]
+    assert [(p["label"], p["members"]) for p in held["by_country"]] == [
+        ("United States", ["NVIDIA Corporation", "Alphabet Inc Class A"]),
+        ("Not a company", ["VanEck Gold Miners UCITS ETF"]),
+        ("Not available", ["CrowdStrike Holdings Inc"]),
+    ]
+    assert held["largest_sector"]["label"] == "Technology"
+    sectors = {p["name"]: p["sector"] for p in held["positions"]}
+    assert sectors["NVIDIA Corporation"] == "Technology"
+    assert sectors["VanEck Gold Miners UCITS ETF"] is None
+    # a company EDGAR does not know has neither
+    page = (await api.get(f"/api/positions/{MUSTERWERK}")).json()
+    assert (page["sector"], page["country"]) == (None, None)
     assert (await api.get(f"/api/positions/{MUSTERWERK}")).json()["size"] is None
 
 

@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plutos import rules
+from plutos import labels, rules
 from plutos.collectors import eodhd
 from plutos.db import models
 from plutos.db.models import Kind
@@ -67,6 +67,10 @@ class Paper:
     kind: Kind
     main_symbol: str | None = None
     main_currency: str | None = None
+    industry_code: str | None = None
+    """A company's industry code at SEC EDGAR; `labels.sector` gives the sector."""
+    address_code: str | None = None
+    """EDGAR's code of the company's business address; `labels.country` the country."""
 
 
 @dataclass(frozen=True)
@@ -190,6 +194,20 @@ class Portfolio:
         if worth is None:
             return None
         return next(label for floor, label in SIZES if worth >= floor)
+
+    def sector(self, isin: str) -> str | None:
+        """The sector label of a position; None means "Not available"."""
+        paper = self.papers[isin]
+        if paper.kind is not Kind.COMPANY:
+            return NOT_A_COMPANY
+        return labels.sector(paper.industry_code)
+
+    def country(self, isin: str) -> str | None:
+        """The country label of a position; None means "Not available"."""
+        paper = self.papers[isin]
+        if paper.kind is not Kind.COMPANY:
+            return NOT_A_COMPANY
+        return labels.country(paper.address_code)
 
     def lines_of(self, isin: str) -> list[Line]:
         return [line for line in self.lines if line.isin == isin]
@@ -373,6 +391,8 @@ class PositionRow(BaseModel):
     name: str
     ticker: str
     kind: Kind
+    sector: str | None
+    """The sector of a company; None for a fund and where it is "Not available"."""
     value: float | None
     """Euros now; None means "no price"."""
     share_pct: float | None
@@ -422,6 +442,13 @@ class PositionsOut(BaseModel):
     available: bool
     net_worth: float
     positions: list[PositionRow]
+    by_sector: list[SplitPart]
+    """By the sector of the company's industry code; a company whose code the table
+    does not know is "Not available", a fund "Not a company"."""
+    by_country: list[SplitPart]
+    """By the country of the company's business address, with the same two rests."""
+    largest_sector: SplitPart | None
+    """The largest part of `by_sector` that is a sector."""
     by_kind: list[SplitPart]
     by_currency: list[SplitPart]
     by_size: list[SplitPart]
@@ -605,6 +632,8 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
     by_kind: dict[str, tuple[float, list[str]]] = {}
     by_currency: dict[str, tuple[float, list[str]]] = {}
     by_size: dict[str, tuple[float, list[str]]] = {}
+    by_sector: dict[str, tuple[float, list[str]]] = {}
+    by_country: dict[str, tuple[float, list[str]]] = {}
     no_price: list[str] = []
 
     for position in held:
@@ -619,6 +648,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 name=position.paper.name,
                 ticker=position.ticker,
                 kind=position.paper.kind,
+                sector=labels.sector(position.paper.industry_code),
                 value=position.value,
                 share_pct=position.value / total * 100 if position.value and total > 0 else None,
                 change_pct=change,
@@ -638,6 +668,8 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 (by_kind, KIND_NAMES[position.paper.kind]),
                 (by_currency, CURRENCY_NAMES.get(line.currency, line.currency)),
                 (by_size, portfolio.size(position.paper.isin) or NOT_AVAILABLE),
+                (by_sector, portfolio.sector(position.paper.isin) or NOT_AVAILABLE),
+                (by_country, portfolio.country(position.paper.isin) or NOT_AVAILABLE),
             ):
                 have = parts.get(label, (0.0, []))
                 parts[label] = (have[0] + value, [*have[1], position.paper.name])
@@ -653,6 +685,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
             three_largest_pct=sum(h.value or 0.0 for h in priced[:3]) / total * 100,
             equal_positions=equal,
         )
+    sectors = _split(by_sector, total)
     whole = bool(rows) and all(r.gain is not None for r in rows)
     paid = sum(r.paid or 0.0 for r in rows) if whole else None
     moved = [r.moved for r in rows if r.moved is not None]
@@ -661,6 +694,11 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
         available=bool(rows),
         net_worth=total,
         positions=rows,
+        by_sector=sectors,
+        by_country=_split(by_country, total),
+        largest_sector=next(
+            (part for part in sectors if part.label not in (NOT_AVAILABLE, NOT_A_COMPANY)), None
+        ),
         by_kind=_split(by_kind, total),
         by_currency=_split(by_currency, total),
         by_size=_split(by_size, total),
@@ -710,6 +748,10 @@ class PositionOut(BaseModel):
     kind: Kind
     size: str | None
     """The company's size by market value; None means "Not available"."""
+    sector: str | None
+    """The sector of the company's industry code; None means "Not available"."""
+    country: str | None
+    """The country of the company's business address; None means "Not available"."""
     lines: list[HeldLine]
     value: float | None
     share_pct: float | None
@@ -770,6 +812,8 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
         ticker=found.ticker,
         kind=found.paper.kind,
         size=portfolio.size(isin),
+        sector=portfolio.sector(isin),
+        country=portfolio.country(isin),
         lines=[
             HeldLine(
                 symbol=line.symbol,
@@ -836,8 +880,9 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
     for paper in (await session.scalars(select(models.Instrument))).all():
         if paper.isin in open_isins:
             portfolio.papers[paper.isin] = Paper(
-                paper.isin, paper.name, paper.kind, paper.main_symbol, paper.main_currency
-            )
+                paper.isin, paper.name, paper.kind, paper.main_symbol, paper.main_currency,
+                paper.industry_code, paper.address_code,
+            )  # fmt: skip
     for row in sorted(held, key=lambda p: p.listing_id):
         li = listings[row.listing_id]
         portfolio.lines.append(

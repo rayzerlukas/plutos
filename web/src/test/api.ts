@@ -137,6 +137,7 @@ export function positions(range: Positions["range"]): Positions {
         name: "Alpha Chips",
         ticker: "ALPH",
         kind: "company",
+        sector: "Technology",
         value: 6_000,
         share_pct: 60,
         change_pct: 20,
@@ -151,6 +152,7 @@ export function positions(range: Positions["range"]): Positions {
         name: "World Fund",
         ticker: "WRLD",
         kind: "fund",
+        sector: null,
         value: 4_000,
         share_pct: 40,
         change_pct: -5,
@@ -165,6 +167,7 @@ export function positions(range: Positions["range"]): Positions {
         name: "Musterwerk",
         ticker: "MWK",
         kind: "company",
+        sector: null,
         value: null,
         share_pct: null,
         change_pct: null,
@@ -175,6 +178,20 @@ export function positions(range: Positions["range"]): Positions {
         moved: null,
       },
     ],
+    by_sector: [
+      { label: "Technology", value: 6_000, share_pct: 60, members: ["Alpha Chips"] },
+      { label: "Not a company", value: 4_000, share_pct: 40, members: ["World Fund"] },
+    ],
+    by_country: [
+      { label: "Taiwan", value: 6_000, share_pct: 60, members: ["Alpha Chips"] },
+      { label: "Not a company", value: 4_000, share_pct: 40, members: ["World Fund"] },
+    ],
+    largest_sector: {
+      label: "Technology",
+      value: 6_000,
+      share_pct: 60,
+      members: ["Alpha Chips"],
+    },
     by_kind: [
       { label: "Companies", value: 6_000, share_pct: 60, members: ["Alpha Chips"] },
       { label: "Funds", value: 4_000, share_pct: 40, members: ["World Fund"] },
@@ -224,6 +241,8 @@ export function position(range: Position["range"]): Position {
     ticker: "ALPH",
     kind: "company",
     size: "$200bn to $1tn",
+    sector: "Technology",
+    country: "Taiwan",
     lines: [
       { symbol: "ALPH", where: "Nasdaq", currency: "USD", shares: 20, value: 4_500 },
       { symbol: "A1P", where: "Xetra", currency: "EUR", shares: 8, value: 1_500 },

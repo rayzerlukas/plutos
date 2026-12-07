@@ -352,6 +352,40 @@ def test_company_sizes_follow_the_sample_market_values():
     assert out.by_size[2].members == ["TSMC", "Anthropic"]
 
 
+def test_sectors_and_countries_come_from_the_codes_through_the_one_table():
+    book = demo.portfolio()
+    assert {s.name: (book.sector(s.isin), book.country(s.isin)) for s in demo._SAMPLES} == {
+        "Nvidia": ("Technology", "United States"),
+        "Alphabet": ("Technology", "United States"),
+        "AMD": ("Technology", "United States"),
+        "Palantir": ("Technology", "United States"),
+        "CrowdStrike": ("Technology", "United States"),
+        "TSMC": ("Technology", "Taiwan"),
+        "Gold miners ETF": ("Not a company", "Not a company"),
+        "SpaceX": ("Industrials", "United States"),
+        "Anthropic": ("Technology", "United States"),
+        "Interactive Brokers": ("Financials", "United States"),
+    }
+    out = demo.positions("6M")
+    assert [(p.label, round(p.share_pct, 1)) for p in out.by_sector] == [
+        ("Technology", 88.5),
+        ("Not a company", 6.3),
+        ("Industrials", 4.7),
+        ("Financials", 0.5),
+    ]
+    assert [(p.label, round(p.share_pct, 1)) for p in out.by_country] == [
+        ("United States", 83.8),
+        ("Taiwan", 9.9),
+        ("Not a company", 6.3),
+    ]
+    assert out.largest_sector == out.by_sector[0]
+    assert sum(p.share_pct for p in out.by_sector) == pytest.approx(100)
+    rows = {row.name: row.sector for row in out.positions}
+    assert (rows["Nvidia"], rows["Gold miners ETF"]) == ("Technology", None)
+    page = demo.position("US8740391003", "6M")
+    assert page is not None and (page.sector, page.country) == ("Technology", "Taiwan")
+
+
 # --- what the Claude jobs would have stored ---
 
 

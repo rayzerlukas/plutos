@@ -11,6 +11,24 @@
   "NYSE"
  ],
  "fiscalYearEnd": "1231",
+ "addresses": {
+  "mailing": {
+   "street1": "8 SAMPLE ROAD, SCIENCE PARK",
+   "street2": null,
+   "city": "HSINCHU",
+   "stateOrCountry": "F5",
+   "zipCode": "300-00",
+   "stateOrCountryDescription": "Taiwan, Province of China"
+  },
+  "business": {
+   "street1": "8 SAMPLE ROAD, SCIENCE PARK",
+   "street2": null,
+   "city": "HSINCHU",
+   "stateOrCountry": "F5",
+   "zipCode": "300-00",
+   "stateOrCountryDescription": "Taiwan, Province of China"
+  }
+ },
  "filings": {
   "recent": {
    "accessionNumber": [

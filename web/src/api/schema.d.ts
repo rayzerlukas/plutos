@@ -958,6 +958,8 @@ export interface components {
             buys_count: number;
             /** Change Pct */
             change_pct: number | null;
+            /** Country */
+            country: string | null;
             /** Gain */
             gain: number | null;
             /** Gain Pct */
@@ -986,6 +988,8 @@ export interface components {
              * @enum {string}
              */
             range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Sector */
+            sector: string | null;
             /** Share Pct */
             share_pct: number | null;
             /** Shares */
@@ -1014,6 +1018,8 @@ export interface components {
             name: string;
             /** Paid */
             paid: number | null;
+            /** Sector */
+            sector: string | null;
             /** Share Pct */
             share_pct: number | null;
             /** Spark */
@@ -1027,10 +1033,14 @@ export interface components {
         PositionsOut: {
             /** Available */
             available: boolean;
+            /** By Country */
+            by_country: components["schemas"]["SplitPart"][];
             /** By Currency */
             by_currency: components["schemas"]["SplitPart"][];
             /** By Kind */
             by_kind: components["schemas"]["SplitPart"][];
+            /** By Sector */
+            by_sector: components["schemas"]["SplitPart"][];
             /** By Size */
             by_size: components["schemas"]["SplitPart"][];
             concentration: components["schemas"]["Concentration"] | null;
@@ -1038,6 +1048,7 @@ export interface components {
             gain: number | null;
             /** Gain Pct */
             gain_pct: number | null;
+            largest_sector: components["schemas"]["SplitPart"] | null;
             /** Moved */
             moved: number | null;
             /** Net Worth */

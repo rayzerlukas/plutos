@@ -31,8 +31,8 @@ for the node).
   rule that turns sums since the start of a year into single quarters, and the "Key
   figures" card on the page of one position: growth, margins, cash, balance sheet,
   valuation, shares and payouts, each with the latest quarter, the change on a year
-  before and a small line over as many quarters as exist. Companies carry their size
-  as a label, and the Positions page can be spread by company size.
+  before and a small line over as many quarters as exist. Companies carry their
+  sector, country and size as labels, and the Positions page can be spread by each.
 
 - Step 5, the Claude jobs: the dates job (the next report date of every company held
   and the dates of the economy calendar, each firm with its source or "Not
@@ -156,6 +156,15 @@ available", and so does the whole "Key figures" card for a fund or for a company
 files no tagged quarterly figures. Figures are shown for single quarters in the
 currency the company reports in; a company's size is its market value in dollars
 (share price times shares outstanding).
+
+A company's sector and country come from two codes SEC EDGAR names for it: its industry
+code (SIC) and the state or country of its business address. The two tables in
+[src/plutos/labels.py](src/plutos/labels.py) turn them into one of the eleven sectors of
+the Market page and into a country. They hold for every company; a code a table does
+not know says "Not available" and is named in the result of the filings run ("no label
+for: industry code 9995"), so that it can be added to the table. Both show as labels on
+the page of a position, the sector also in "Paid and worth now", and the Positions page
+can be spread by sector and by country.
 
 ## Watchlist
 

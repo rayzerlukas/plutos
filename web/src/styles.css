@@ -558,12 +558,12 @@ h3 {
 }
 
 .table.paid {
-  min-width: 860px;
+  min-width: 980px;
 }
 
 .table.paid .row,
 .table.paid .head {
-  grid-template-columns: 1.7fr 0.9fr 2fr 0.8fr 1.4fr 1fr 0.8fr;
+  grid-template-columns: 1.7fr 1.3fr 0.9fr 1.8fr 0.8fr 1.4fr 1fr 0.8fr;
   column-gap: 14px;
 }
 

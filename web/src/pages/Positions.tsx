@@ -11,6 +11,7 @@ import { eur, pct, share, signedEur } from "../format";
 import { HEADS, RANGES, WORDS } from "../ranges";
 
 const tone = (value: number) => (value >= 0 ? "up" : "down");
+const KINDS = { company: "Company", fund: "Fund" } as const;
 
 export function Positions() {
   const [range, setRange] = useState<Range>("6M");
@@ -146,6 +147,15 @@ function Where({ data }: { data: PositionsData }) {
               value={`${spread.equal_positions.toFixed(1)} equal positions`}
               sub={`${count} ${count === 1 ? "position" : "positions"}, weighted by size`}
             />
+            {data.largest_sector ? (
+              <Stat
+                label="Largest sector"
+                value={share(data.largest_sector.share_pct)}
+                sub={`${data.largest_sector.label}, ${data.largest_sector.members.length} ${
+                  data.largest_sector.members.length === 1 ? "position" : "positions"
+                }`}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -165,13 +175,17 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
 
 // --- how it is spread ---
 
-const BYS = ["Currency", "Kind", "Company size"] as const;
+const BYS = ["Sector", "Country", "Currency", "Kind", "Company size"] as const;
 
 function Spread({ data }: { data: PositionsData }) {
-  const [by, setBy] = useState<(typeof BYS)[number]>("Currency");
-  const parts = { Currency: data.by_currency, Kind: data.by_kind, "Company size": data.by_size }[
-    by
-  ];
+  const [by, setBy] = useState<(typeof BYS)[number]>("Sector");
+  const parts = {
+    Sector: data.by_sector,
+    Country: data.by_country,
+    Currency: data.by_currency,
+    Kind: data.by_kind,
+    "Company size": data.by_size,
+  }[by];
   const largest = Math.max(...parts.map((p) => p.value), 0);
   return (
     <section className="card table-card">
@@ -299,6 +313,7 @@ function Paid({ data }: { data: PositionsData }) {
         <div className="table paid">
           <div className="head">
             <span>Position</span>
+            <span>Sector</span>
             <span className="right">Paid</span>
             <span>Paid against worth</span>
             <span className="right">Worth now</span>
@@ -310,6 +325,9 @@ function Paid({ data }: { data: PositionsData }) {
             <Link key={p.isin} className="row" to={`/positions/${p.isin}`}>
               <span>
                 <span className="strong">{p.name}</span> <span className="tag">{p.ticker}</span>
+              </span>
+              <span className="muted">
+                {p.kind === "company" ? (p.sector ?? "Not available") : KINDS[p.kind]}
               </span>
               <span className={p.paid === null ? "right muted" : "right"}>
                 {p.paid === null ? "Not available" : eur(p.paid)}
@@ -345,6 +363,7 @@ function Paid({ data }: { data: PositionsData }) {
           ))}
           <div className="row total">
             <span>All positions</span>
+            <span />
             <span className={data.paid === null ? "right muted" : "right"}>
               {data.paid === null ? "Not available" : eur(data.paid)}
             </span>

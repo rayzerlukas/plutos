@@ -720,6 +720,62 @@ async def test_the_sites_are_stored_with_the_company(held, tmp_path, fake_edgar)
     assert alphabet.website is None
 
 
+# --- step 7: the industry code and the code of the address ---
+
+
+def test_the_industry_code_and_the_address_code_come_from_the_list_of_filings():
+    nvidia = sample(f"submissions_CIK{FULL}.json")
+    assert (edgar.industry(nvidia), edgar.address_code(nvidia)) == ("3674", "CA")
+    abroad = sample(f"submissions_CIK{YEARLY}.json")
+    assert (edgar.industry(abroad), edgar.address_code(abroad)) == ("3674", "F5")
+    # a company without an address at EDGAR
+    no_address = sample(f"submissions_CIK{OTHER_REVENUE_TAG}.json")
+    assert (edgar.industry(no_address), edgar.address_code(no_address)) == ("7372", None)
+    assert edgar.industry({"sic": "100"}) == "0100"
+    assert edgar.industry({"sic": 3674}) == "3674"
+    for body in ({}, [], {"sic": ""}, {"sic": "36745"}, {"sic": "chips"}, {"sic": None}):
+        assert edgar.industry(body) is None, body
+    # the mailing address does not stand in for the business address
+    mailing_only = {"addresses": {"mailing": {"stateOrCountry": "CA"}}}
+    for body in (
+        mailing_only,
+        {"addresses": {"business": {"stateOrCountry": None}}},
+        {"addresses": {"business": {"stateOrCountry": "California"}}},
+        {"addresses": []},
+        [],
+    ):
+        assert edgar.address_code(body) is None, body
+    assert edgar.address_code({"addresses": {"business": {"stateOrCountry": " f5 "}}}) == "F5"
+
+
+async def test_the_two_codes_are_stored_with_the_company(held, tmp_path, fake_edgar):
+    handle = await check(held, tmp_path, fake_edgar)
+    async with held() as session:
+        codes = {
+            paper.name: (paper.industry_code, paper.address_code)
+            for paper in (await session.scalars(select(Instrument))).all()
+        }
+    assert codes == {
+        "Nvidia": ("3674", "CA"),
+        "Alphabet": ("7370", "CA"),
+        "CrowdStrike": ("7372", None),  # EDGAR names no address in this sample
+        "Anthropic": ("7372", "CA"),
+    }
+    assert "no label" not in (handle.result or "")
+
+
+async def test_a_code_without_a_label_is_named_in_the_runs_result(held, tmp_path, fake_edgar):
+    body = sample(f"submissions_CIK{FULL}.json")
+    body["sic"] = "9995"
+    body["addresses"]["business"]["stateOrCountry"] = "ZZ"
+    fake_edgar.instead = {f"/submissions/CIK{FULL}.json": httpx.Response(200, json=body)}
+    handle = await check(held, tmp_path, fake_edgar)
+    assert (handle.result or "").endswith("no label for: industry code 9995, address code ZZ")
+    async with held() as session:
+        nvidia = await session.get_one(Instrument, "US67066G1040")
+    assert (nvidia.industry_code, nvidia.address_code) == ("9995", "ZZ")
+
+
 def test_a_filings_page_becomes_the_text_a_reader_sees():
     page = """<html><head><title>10-Q</title><style>p { margin: 0 }</style></head><body>
     <ix:header><ix:hidden>0001045810 false Q2</ix:hidden></ix:header>

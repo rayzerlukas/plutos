@@ -11,6 +11,24 @@
   "Nasdaq"
  ],
  "fiscalYearEnd": "1231",
+ "addresses": {
+  "mailing": {
+   "street1": "1 SAMPLE ROCKET ROAD",
+   "street2": null,
+   "city": "STARBASE",
+   "stateOrCountry": "TX",
+   "zipCode": "78500",
+   "stateOrCountryDescription": "TX"
+  },
+  "business": {
+   "street1": "1 SAMPLE ROCKET ROAD",
+   "street2": null,
+   "city": "STARBASE",
+   "stateOrCountry": "TX",
+   "zipCode": "78500",
+   "stateOrCountryDescription": "TX"
+  }
+ },
  "filings": {
   "recent": {
    "accessionNumber": [
