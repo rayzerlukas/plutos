@@ -249,6 +249,13 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
     page = (await demo_api.get("/api/positions/US67066G1040", params={"range": "1Y"})).json()
     assert (page["name"], page["shares"], page["range"]) == ("Nvidia", 28, "1Y")
     assert (await demo_api.get("/api/positions/US0000000000")).status_code == 404
+    assert page["size"] == "Above $1tn"
+    figures = (await demo_api.get("/api/positions/US67066G1040/figures")).json()
+    assert figures["available"] and figures["blocks"][0]["title"] == "Growth"
+    assert round(figures["blocks"][0]["rows"][0]["value"] / 1e9, 1) == 39.0
+    fund = (await demo_api.get("/api/positions/US92189F1066/figures")).json()
+    assert (fund["available"], fund["blocks"]) == (False, [])
+    assert (await demo_api.get("/api/positions/US0000000000/figures")).status_code == 404
     board = (await demo_api.get("/api/market")).json()["board"]
     assert [(t["name"], round(t["value"], 3)) for t in board][4] == ("EUR / USD", 1.164)
     body = (await demo_api.get("/api/system")).json()

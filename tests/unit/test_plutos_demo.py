@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from plutos import demo, jobs, system
+from plutos import demo, figures, jobs, system
 from plutos.networth import RANGES
 
 
@@ -243,3 +243,106 @@ def test_the_economy_rows_are_the_mockups():
     assert jobless.spark[0] == pytest.approx(3.9, abs=0.08)  # 3.9 with the mockup's noise
     assert jobless.change_on_year == pytest.approx(jobless.spark[-1] - jobless.spark[-13])
     assert mood.change_on_year == pytest.approx(mood.spark[-1] - mood.spark[-13])
+
+
+# --- company figures (Position.dc.html) ---
+
+NVIDIA, ALPHABET, SPACEX, BROKER = "US67066G1040", "US02079K3059", "US84615Q1031", "US45841N1072"
+TSMC, ANTHROPIC, FUND = "US8740391003", "US03703U1079", "US92189F1066"
+
+
+def figure_rows(isin: str) -> dict[str, figures.FigureRow]:
+    out = demo.figures(isin)
+    assert out is not None
+    return {row.id: row for block in out.blocks for row in block.rows}
+
+
+def test_the_key_figures_are_the_mockups():
+    out = demo.figures(NVIDIA)
+    assert out is not None
+    assert (out.available, out.quarter_end, out.filed, out.quarters, out.currency) == (
+        True,
+        dt.date(2026, 9, 30),
+        dt.date(2026, 11, 19),
+        8,
+        "USD",
+    )
+    r = figure_rows(NVIDIA)
+    # the mockup's Nvidia: revenue $39.0bn (+58.0%), margins 72 / 61 / 52 / 53, research 9%,
+    # cash $60.0bn, debt $15.0bn, market value $3.60tn
+    assert r["revenue_quarter"].value == pytest.approx(39e9)
+    assert r["revenue_quarter"].change is not None
+    assert r["revenue_quarter"].change.value == pytest.approx(58.0)
+    assert [round(r[name].value or 0, 6) for name in (
+        "gross_margin", "operating_margin", "net_margin", "fcf_margin", "research_share",
+    )] == [72, 61, 52, 53, 9]  # fmt: skip
+    assert r["operating_income"].value == pytest.approx(39e9 * 0.61)
+    assert r["free_cash_flow"].value == pytest.approx(39e9 * 0.53)
+    assert r["capital_spending"].value == pytest.approx(39e9 * 0.03)
+    assert (r["cash"].value, r["debt"].value, r["net_cash"].value) == (
+        pytest.approx(60e9),
+        pytest.approx(15e9),
+        pytest.approx(45e9),
+    )
+    assert r["market_value"].value == pytest.approx(3600e9)
+    # 12 months are the sum of the mockup's last four quarters
+    assert r["revenue_12m"].value == pytest.approx(sum(r["revenue_quarter"].trend[4:]))
+    assert r["ps"].value == pytest.approx(3600e9 / (r["revenue_12m"].value or 0))
+    # six years of sample prices carry a 5-year average
+    assert r["pe"].change is not None and r["pe"].change.kind == "average"
+    assert all(len(row.trend) == 8 for row in r.values() if row.id != "your_dividends")
+    assert r["your_dividends"].change is not None
+    assert r["your_dividends"].change.note == "before tax"
+
+
+def test_the_known_gaps_are_gaps_in_the_sample_data_too():
+    for isin in (TSMC, ANTHROPIC, FUND):
+        out = demo.figures(isin)
+        assert out is not None and (out.available, out.blocks) == (False, [])
+    assert demo.figures("US0000000000") is None
+    alphabet = figure_rows(ALPHABET)
+    assert alphabet["gross_margin"].value is None
+    assert alphabet["operating_margin"].value == pytest.approx(32)
+    broker = figure_rows(BROKER)
+    missing = [id_ for id_, row in broker.items() if row.value is None]
+    assert missing == [
+        "operating_income", "net_income", "gross_margin", "operating_margin", "net_margin",
+        "fcf_margin", "research_share", "capital_spending", "free_cash_flow", "fcf_per_share",
+        "debt", "net_cash", "pe", "p_fcf", "ev_oi", "fcf_yield",
+    ]  # fmt: skip
+    assert broker["revenue_quarter"].value == pytest.approx(1.4e9)
+    # SpaceX has reported on four quarters, two and two: no 12 months, no valuation
+    spacex = demo.figures(SPACEX)
+    assert spacex is not None and spacex.quarters == 4
+    rows = figure_rows(SPACEX)
+    assert len(rows["revenue_quarter"].trend) == 4
+    assert rows["revenue_quarter"].change is not None
+    assert rows["revenue_quarter"].change.value == pytest.approx(38.0)
+    assert rows["gross_margin"].value is None
+    for name in ("revenue_12m", "pe", "ps", "fcf_yield", "buybacks_12m", "dividend_yield"):
+        assert rows[name].value is None, name
+
+
+def test_company_sizes_follow_the_sample_market_values():
+    book = demo.portfolio()
+    assert {s.name: book.size(s.isin) for s in demo._SAMPLES} == {
+        "Nvidia": "Above $1tn",
+        "Alphabet": "Above $1tn",
+        "AMD": "$200bn to $1tn",
+        "Palantir": "$200bn to $1tn",
+        "CrowdStrike": "Below $200bn",
+        "TSMC": None,
+        "Gold miners ETF": "Not a company",
+        "SpaceX": "$200bn to $1tn",
+        "Anthropic": None,
+        "Interactive Brokers": "Below $200bn",
+    }
+    out = demo.positions("6M")
+    assert [p.label for p in out.by_size] == [
+        "Above $1tn",
+        "$200bn to $1tn",
+        "Not available",
+        "Below $200bn",
+        "Not a company",
+    ]
+    assert out.by_size[2].members == ["TSMC", "Anthropic"]

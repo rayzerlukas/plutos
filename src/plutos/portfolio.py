@@ -48,6 +48,11 @@ CURRENCY_NAMES = {
     "JPY": "Japanese yen", "CAD": "Canadian dollar", "HKD": "Hong Kong dollar",
 }  # fmt: skip
 KIND_NAMES = {Kind.COMPANY: "Companies", Kind.FUND: "Funds"}
+SIZE_CURRENCY = "USD"
+SIZES = ((1e12, "Above $1tn"), (2e11, "$200bn to $1tn"), (0.0, "Below $200bn"))
+"""Company sizes by market value in dollars, as the mockup names them."""
+NOT_A_COMPANY = "Not a company"
+NOT_AVAILABLE = "Not available"
 
 
 # --- the portfolio ---
@@ -113,6 +118,8 @@ class Portfolio:
     """The yardstick: a fund on the S&P 500 with dividends reinvested, in euros."""
     today: dict[str, Moments] = field(default_factory=dict)
     """Prices during today by symbol, where they are known (the sample data has them)."""
+    shares_outstanding: dict[str, float] = field(default_factory=dict)
+    """The latest number of shares a company has out, by ISIN (from its reports)."""
 
     @property
     def day(self) -> dt.date:
@@ -145,6 +152,26 @@ class Portfolio:
             return None
         prices = self.euros(line.price_symbol, line.currency)
         return line.shares * prices[-1][1] if prices else None
+
+    def market_value(self, isin: str) -> float | None:
+        """What the whole company is worth in dollars: the main listing's price times the
+        shares it has out. None where one of the two is missing or the price is not in
+        dollars."""
+        paper = self.papers[isin]
+        count = self.shares_outstanding.get(isin)
+        if not count or not paper.main_symbol or paper.main_currency != SIZE_CURRENCY:
+            return None
+        prices = self.prices(paper.main_symbol)
+        return prices[-1][1] * count if prices else None
+
+    def size(self, isin: str) -> str | None:
+        """The size label of a position; None means "Not available"."""
+        if self.papers[isin].kind is not Kind.COMPANY:
+            return NOT_A_COMPANY
+        worth = self.market_value(isin)
+        if worth is None:
+            return None
+        return next(label for floor, label in SIZES if worth >= floor)
 
     def lines_of(self, isin: str) -> list[Line]:
         return [line for line in self.lines if line.isin == isin]
@@ -354,6 +381,8 @@ class PositionsOut(BaseModel):
     positions: list[PositionRow]
     by_kind: list[SplitPart]
     by_currency: list[SplitPart]
+    by_size: list[SplitPart]
+    """By the market value of the company; a company without one is "Not available"."""
     paid: float | None
     gain: float | None
     gain_pct: float | None
@@ -524,6 +553,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
     rows: list[PositionRow] = []
     by_kind: dict[str, tuple[float, list[str]]] = {}
     by_currency: dict[str, tuple[float, list[str]]] = {}
+    by_size: dict[str, tuple[float, list[str]]] = {}
     no_price: list[str] = []
 
     for position in held:
@@ -556,6 +586,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
             for parts, label in (
                 (by_kind, KIND_NAMES[position.paper.kind]),
                 (by_currency, CURRENCY_NAMES.get(line.currency, line.currency)),
+                (by_size, portfolio.size(position.paper.isin) or NOT_AVAILABLE),
             ):
                 have = parts.get(label, (0.0, []))
                 parts[label] = (have[0] + value, [*have[1], position.paper.name])
@@ -581,6 +612,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
         positions=rows,
         by_kind=_split(by_kind, total),
         by_currency=_split(by_currency, total),
+        by_size=_split(by_size, total),
         paid=paid,
         gain=total - paid if paid is not None else None,
         gain_pct=(total / paid - 1) * 100 if paid else None,
@@ -625,6 +657,8 @@ class PositionOut(BaseModel):
     name: str
     ticker: str
     kind: Kind
+    size: str | None
+    """The company's size by market value; None means "Not available"."""
     lines: list[HeldLine]
     value: float | None
     share_pct: float | None
@@ -684,6 +718,7 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
         name=found.paper.name,
         ticker=found.ticker,
         kind=found.paper.kind,
+        size=portfolio.size(isin),
         lines=[
             HeldLine(
                 symbol=line.symbol,
@@ -787,6 +822,15 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
             if quote.symbol == eodhd.forex_symbol(currency) and price > 0 and day > series[-1][0]:
                 series.append((day, 1 / price))
     portfolio.rates = dict(rates)
+
+    counts = await session.execute(
+        select(models.CompanyFigure.isin, models.CompanyFigure.value)
+        .where(models.CompanyFigure.figure == "shares")
+        .order_by(models.CompanyFigure.isin, models.CompanyFigure.period_end)
+    )
+    for isin, count in counts:
+        if isin in portfolio.papers:
+            portfolio.shares_outstanding[isin] = float(count)  # the newest comes last
 
     days = await session.execute(
         select(models.NetWorthDay.day, models.NetWorthDay.stocks).order_by(models.NetWorthDay.day)
