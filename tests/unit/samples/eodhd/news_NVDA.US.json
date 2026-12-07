@@ -1,0 +1,47 @@
+[
+  {
+    "date": "2026-12-06T21:28:00+00:00",
+    "title": "Sample chip maker lifts its forecast after record data centre orders",
+    "content": "Nvidia raised its revenue forecast for the current quarter on Sunday after what it called record orders for its data centre systems. The company said two large cloud customers had brought purchases forward. It now expects revenue of about 60 billion dollars, up from 58 billion. Every figure in this item is made up.",
+    "link": "https://news.example.com/2026/12/06/chip-maker-lifts-forecast",
+    "symbols": ["NVDA.US"],
+    "tags": ["EARNINGS", "SEMICONDUCTORS"],
+    "sentiment": {"polarity": 0.62, "neg": 0.02, "neu": 0.81, "pos": 0.17}
+  },
+  {
+    "date": "2026-12-06T16:29:00+00:00",
+    "title": "Wall Street round-up: indexes close higher, chip makers and cloud names lead",
+    "content": "US shares closed higher on Friday. The S&P 500 gained 0.6% and the Nasdaq 0.9%. Among the day's movers were Nvidia, AMD, Alphabet and Microsoft, which all rose between 1% and 2%. Oil slipped and the dollar was little changed. Every figure in this item is made up.",
+    "link": "https://news.example.com/2026/12/06/wall-street-round-up",
+    "symbols": ["NVDA.US", "AMD.US", "GOOGL.US", "MSFT.US"],
+    "tags": ["MARKETS"],
+    "sentiment": {"polarity": 0.31, "neg": 0.03, "neu": 0.88, "pos": 0.09}
+  },
+  {
+    "date": "2026-12-05T19:08:00+00:00",
+    "title": "Federal Reserve holds its rate and signals one cut next year",
+    "content": "The Federal Reserve left its policy rate unchanged on Wednesday and signalled a single cut for next year, fewer than investors had expected. Shares of large technology companies such as Nvidia fell after the decision. Every figure in this item is made up.",
+    "link": "https://news.example.com/2026/12/05/fed-holds-rate",
+    "symbols": ["NVDA.US", "SPY.US"],
+    "tags": ["FED", "RATES"],
+    "sentiment": {"polarity": -0.12, "neg": 0.08, "neu": 0.86, "pos": 0.06}
+  },
+  {
+    "date": "2026-12-05T10:00:00+00:00",
+    "title": "An item without an address",
+    "content": "It cannot be told apart from a later copy, so it is left out.",
+    "link": "",
+    "symbols": ["NVDA.US"],
+    "tags": [],
+    "sentiment": null
+  },
+  {
+    "date": "yesterday",
+    "title": "An item without a readable time",
+    "content": "It is left out.",
+    "link": "https://news.example.com/2026/12/05/no-time",
+    "symbols": ["NVDA.US"],
+    "tags": [],
+    "sentiment": null
+  }
+]

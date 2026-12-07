@@ -113,6 +113,12 @@ class ClaudeClient:
         """A client for plutos' own key. `base_url` is only set in tests (fake API)."""
         return cls(AsyncAnthropic(api_key=api_key, base_url=base_url))
 
+    async def allowed(self, run: RunHandle) -> None:
+        """Raises what `before` raises. For a job to ask ahead of work that is only worth
+        doing if a request may follow."""
+        if self.before is not None:
+            await self.before(run)
+
     async def create(
         self,
         run: RunHandle,
@@ -129,8 +135,7 @@ class ClaudeClient:
         A model without a listed price is refused before anything is sent.
         """
         price_of(model)
-        if self.before is not None:
-            await self.before(run)
+        await self.allowed(run)
         message = await self._client.messages.create(
             model=model, max_tokens=max_tokens, messages=messages, **params
         )
@@ -216,8 +221,7 @@ class ClaudeClient:
         """Hand requests to the Batch API; returns the batch's id. Nothing is charged
         until the answers are there (`collect` records it)."""
         price_of(model)
-        if self.before is not None:
-            await self.before(run)
+        await self.allowed(run)
         batch = await self._client.messages.batches.create(
             requests=[
                 {

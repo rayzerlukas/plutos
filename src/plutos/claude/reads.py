@@ -22,8 +22,9 @@ A run does three things, in this order:
    collected, checked and stored.
 2. For every company whose latest quarter has both documents and no read yet, the read
    is written directly.
-3. The eight quarters before that are read once through the Batch API, at half price
-   (they fill "Do they keep their word?"). A quarter is handed to a batch only once.
+3. The seven quarters before that are read once through the Batch API, at half price:
+   with the latest one the last eight quarters, which fill "Do they keep their word?".
+   A quarter is handed to a batch only once.
 """
 
 import datetime as dt
@@ -68,7 +69,8 @@ TOLERANCE = 0.006
 """Reports state millions with one decimal: a headline number may be this far (as a
 share) from EDGAR's tagged figure."""
 MAX_ATTEMPTS = 2
-PAST_QUARTERS = 8
+PAST_QUARTERS = 7
+"""With the latest quarter: the last eight."""
 RESULTS_WITHIN = dt.timedelta(days=100)
 """A results announcement belongs to a quarter if it came out within this time after
 the quarter's last day."""
@@ -551,6 +553,10 @@ async def run_job(
             waiting = None
         else:
             outcome.waiting = True
+
+    # what follows sends requests: not once the month's cap is reached. (Answers of a
+    # batch are collected all the same: they are paid for when the batch is worked on.)
+    await client.allowed(run)
 
     # 2. the latest quarter of each company, directly
     for isin, holding in companies.items():

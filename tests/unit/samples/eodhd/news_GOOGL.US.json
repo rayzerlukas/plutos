@@ -1,0 +1,20 @@
+[
+  {
+    "date": "2026-12-06T16:29:00+00:00",
+    "title": "Wall Street round-up: indexes close higher, chip makers and cloud names lead",
+    "content": "US shares closed higher on Friday. The S&P 500 gained 0.6% and the Nasdaq 0.9%. Among the day's movers were Nvidia, AMD, Alphabet and Microsoft, which all rose between 1% and 2%. Oil slipped and the dollar was little changed. Every figure in this item is made up.",
+    "link": "https://news.example.com/2026/12/06/wall-street-round-up",
+    "symbols": ["NVDA.US", "AMD.US", "GOOGL.US", "MSFT.US"],
+    "tags": ["MARKETS"],
+    "sentiment": {"polarity": 0.31, "neg": 0.03, "neu": 0.88, "pos": 0.09}
+  },
+  {
+    "date": "2026-12-06T12:00:00",
+    "title": "Alphabet's cloud unit signs a ten-year contract with a European bank",
+    "content": "Alphabet's cloud unit said on Sunday it had signed a ten-year contract with a large European bank, which will move its payment systems to the unit's data centres. Alphabet gave no value for the contract. Every detail in this item is made up.",
+    "link": "https://news.example.com/2026/12/06/cloud-contract",
+    "symbols": ["GOOGL.US", "GOOG.US"],
+    "tags": ["CLOUD"],
+    "sentiment": {"polarity": 0.44, "neg": 0.0, "neu": 0.9, "pos": 0.1}
+  }
+]
