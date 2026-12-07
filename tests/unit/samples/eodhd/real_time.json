@@ -310,5 +310,44 @@
   "previousClose": 105.0804,
   "change": -0.5804,
   "change_p": -0.5523
+ },
+ "SAP.XETRA": {
+  "code": "SAP.XETRA",
+  "timestamp": 1796658300,
+  "gmtoffset": 0,
+  "open": 190.0,
+  "high": 191.5,
+  "low": 190.0,
+  "close": 191.5,
+  "volume": 50000,
+  "previousClose": 190.0,
+  "change": 1.5,
+  "change_p": 0.7895
+ },
+ "MSF.XETRA": {
+  "code": "MSF.XETRA",
+  "timestamp": 1796658300,
+  "gmtoffset": 0,
+  "open": 443.0,
+  "high": 444.2,
+  "low": 443.0,
+  "close": 444.2,
+  "volume": 50000,
+  "previousClose": 443.0,
+  "change": 1.2,
+  "change_p": 0.2709
+ },
+ "MSFT.US": {
+  "code": "MSFT.US",
+  "timestamp": 1796658300,
+  "gmtoffset": 0,
+  "open": 480.0,
+  "high": 481.5,
+  "low": 480.0,
+  "close": 481.5,
+  "volume": 50000,
+  "previousClose": 480.0,
+  "change": 1.5,
+  "change_p": 0.3125
  }
 }

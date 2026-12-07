@@ -1,0 +1,74 @@
+[
+ {
+  "Code": "SAP",
+  "Exchange": "XETRA",
+  "Name": "SAP SE",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "DE0007164600",
+  "previousClose": 190.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "SAP",
+  "Exchange": "US",
+  "Name": "SAP SE ADR",
+  "Type": "Common Stock",
+  "Country": "USA",
+  "Currency": "USD",
+  "ISIN": "US8030542042",
+  "previousClose": 206.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "SAP",
+  "Exchange": "F",
+  "Name": "SAP SE",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "DE0007164600",
+  "previousClose": 189.9,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "SAP",
+  "Exchange": "TO",
+  "Name": "Saputo Inc",
+  "Type": "Common Stock",
+  "Country": "Canada",
+  "Currency": "CAD",
+  "ISIN": "CA8029121057",
+  "previousClose": 31.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "SAPA",
+  "Exchange": "LSE",
+  "Name": "Sample Paper Plc",
+  "Type": "Common Stock",
+  "Country": "UK",
+  "Currency": "GBX",
+  "ISIN": null,
+  "previousClose": 120.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "SAP-USD",
+  "Exchange": "CC",
+  "Name": "Sample Coin",
+  "Type": "Currency",
+  "Country": "Unknown",
+  "Currency": "USD",
+  "ISIN": null,
+  "previousClose": 0.02,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]

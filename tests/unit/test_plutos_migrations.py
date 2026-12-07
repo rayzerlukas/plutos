@@ -42,7 +42,8 @@ async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
     step_3 = {"statistics"}  # step 2 (Bitcoin) is not built yet
     step_4 = {"company_figures", "filings"}
     step_5 = {"dates", "news", "news_links", "reads", "filing_texts", "claude_batches"}
-    assert tables == step_0 | step_1 | step_3 | step_4 | step_5
+    step_6 = {"watchlist"}
+    assert tables == step_0 | step_1 | step_3 | step_4 | step_5 | step_6
 
 
 def test_cli_commands():
