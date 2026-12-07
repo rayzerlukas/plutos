@@ -6,7 +6,8 @@ Claude-written reads of quarterly reports. It only reads; it never trades, alert
 recommends.
 
 - The decided design and the build order: [docs/build-plan.md](docs/build-plan.md)
-- The look: [design/mockup/](design/mockup/)
+- The look: the app itself in demo mode; [design/mockup/](design/mockup/) is the first
+  design it was built from and is not updated
 - Rules for working in this repository: [CLAUDE.md](CLAUDE.md)
 
 Built so far: steps 0, 1, 3, 4 and 5 and two parts of step 6 (step 2, Bitcoin, waits
@@ -351,6 +352,6 @@ Settings of the processes are listed in [.env.example](.env.example).
 | `tests/` | `unit/` (with database), `scripts/` (compose files), `e2e/` (Docker) |
 | `docker-compose.dev.yml` | This machine, built from the working copy |
 | `docker-compose.prod.yml` | The released image, as the Umbrel app runs it |
-| `design/mockup/` | The design reference |
+| `design/mockup/` | The first design, not updated; the app is the reference |
 | `docs/build-plan.md` | The plan |
 | `checks/` | Scripts that checked the sources; on the development machine only, not in git |

@@ -15,8 +15,9 @@ messages and docs are in English.
 - `docs/build-plan.md` is the decided design and the build order (steps 0 to 6). Build
   only the current step; do not create tables, collectors or pages of later steps. If the
   plan seems wrong or unclear, say so; do not work around it.
-- `design/mockup/` is the look (17 `*.dc.html` pages). It is a reference, not code: do
-  not edit it. Where mockup and plan differ, the plan wins.
+- The built app is the look from now on. `design/mockup/` (17 `*.dc.html` pages) is where
+  it came from: it is not updated and not code, so do not edit it. Where the mockup and
+  the plan or the app differ, the plan and the app win.
 
 ## Rules that hold everywhere
 - **Pull only.** No notifications of any kind.
@@ -33,6 +34,10 @@ messages and docs are in English.
 - **No flags, no explainer blocks** in the pages.
 - **Tests never call a real source.** They run on recorded or made-up answers, and need
   no network and no key.
+- **Public repository.** This repository is public. Nothing of the owner's is in it: no
+  key, account number, address or real amount, and no statement of what the owner holds.
+  The owner's own configuration lives in the app's data folder, never here. Sample data,
+  tests and examples are made up.
 
 ## Secrets
 - Keys, tokens and the wallet's public key are typed into the Settings page and stored in
