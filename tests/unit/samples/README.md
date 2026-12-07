@@ -74,6 +74,27 @@ announcement and a quarterly report, written by hand with made-up figures and
 wording. The reads job is tested on them: a read must quote words that stand in these
 two documents.
 
+## Electrum server: made up
+
+`electrum/answers.json` holds what an Electrum server answers to the three requests the
+wallet check sends (`blockchain.scripthash.get_history`, `blockchain.transaction.get`,
+`blockchain.block.header`), by request and by what was asked for, in the protocol's own
+format. `FakeElectrum` in `tests/unit/conftest.py` reads it, and so does the fake server
+of the Docker tests (`tests/e2e/fakes/fake_electrum.py`).
+
+No server was asked for them. The wallet is the published test wallet of BIP 84 (the
+words "abandon … about"), whose public key is printed in that standard and is nobody's.
+**Every transaction and every block in the file is made up and is not on the block
+chain**: round amounts, senders that are the hash of a sentence, block headers of which
+only the time means anything. A transaction cannot be typed by hand, because its id is
+the hash of its bytes, so the list is written by hand in `electrum/make_samples.py`
+(with a table of what the wallet check must find) and that script puts it into the
+protocol's format.
+
+They are to be replaced by answers recorded from a real Electrum server **for the same
+published test key**, once the owner's server can be asked. Answers for the owner's own
+wallet never go into this repository: they would hold its addresses and amounts.
+
 ## Statistics offices: recorded
 
 `statistics/` holds one real answer of each office, fetched by hand on 7 December 2026

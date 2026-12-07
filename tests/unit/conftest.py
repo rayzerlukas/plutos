@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from plutos import jobs, runs, settings_store, worker
 from plutos.claude.client import ClaudeClient
+from plutos.collectors import wallet
 from plutos.common.logging import QUIET_LOGGERS, configure_logging
 from plutos.config import Settings
 from plutos.db import migrate
@@ -523,6 +524,70 @@ class FakeEdgar:
 @pytest.fixture
 def fake_edgar() -> FakeEdgar:
     return FakeEdgar()
+
+
+# --- the Electrum server, answered from the made-up samples ---
+
+WALLET_KEY = (
+    "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUU"
+    "kgDKf31mGDtKsAYz2oz2AGutZYs"
+)
+"""The published test wallet of BIP 84: nobody's. The samples are answers for it."""
+ELECTRUM_SERVER = "tcp://electrum.test:50001"
+
+
+class NoSuchThing(Exception):
+    """The fake server knows no such transaction or block: a real one answers an error."""
+
+
+class FakeElectrum:
+    """Answers the Electrum requests plutos sends from `samples/electrum/answers.json`,
+    the way a real server does: an empty history for an address that was never used, an
+    error for a transaction or a block it does not know. Also a `wallet.Connection`, so
+    a job can be handed `fake.connect`."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, Any] = json.loads(
+            (SAMPLES / "electrum" / "answers.json").read_text()
+        )
+        self.asked: list[tuple[str, tuple[object, ...]]] = []
+        self.addresses: list[str | None] = []
+        """The server addresses a line was opened to."""
+        self.closed = 0
+
+    def answer(self, method: str, params: tuple[object, ...]) -> Any:
+        self.asked.append((method, params))
+        if method == "server.version":
+            return ["made-up server 1.0", "1.4"]
+        known = self.answers[method]
+        if method == "blockchain.scripthash.get_history":
+            return known.get(params[0], [])
+        if str(params[0]) not in known:
+            raise NoSuchThing
+        return known[str(params[0])]
+
+    def of(self, method: str) -> list[object]:
+        """What one method was asked for, in order."""
+        return [params[0] for asked, params in self.asked if asked == method]
+
+    async def connect(self, address: str | None) -> "FakeElectrum":
+        wallet.server_address(address)  # the real client refuses a missing address too
+        self.addresses.append(address)
+        return self
+
+    async def ask(self, method: str, *params: object) -> Any:
+        try:
+            return self.answer(method, params)
+        except NoSuchThing:
+            raise wallet.ServerFailed(wallet.REFUSED) from None
+
+    async def close(self) -> None:
+        self.closed += 1
+
+
+@pytest.fixture
+def fake_electrum() -> FakeElectrum:
+    return FakeElectrum()
 
 
 @pytest.fixture

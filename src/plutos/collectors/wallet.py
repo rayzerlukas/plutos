@@ -29,14 +29,26 @@ The server is the owner's own, so its answers are not checked against the block 
 only that a transaction is the one that was asked for.
 """
 
+import asyncio
+import datetime as dt
 import hashlib
+import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from embit import bip32, script
 from embit.networks import NETWORKS
+from embit.transaction import Transaction
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from plutos.collectors import eodhd
+from plutos.db.models import BITCOIN_ID, BitcoinMove, ExchangeRate, Instrument, Kind, Price
 from plutos.errors import JobError
 
 SOURCE = "bitcoin_node"
@@ -179,3 +191,342 @@ def script_hash(locking_script: bytes) -> str:
     """How the Electrum protocol names an address: the hash of its locking script, with
     the bytes in reverse order."""
     return hashlib.sha256(locking_script).digest()[::-1].hex()
+
+
+# --- the server ---
+
+PROTOCOL = "1.4"
+"""The version of the Electrum protocol plutos speaks."""
+TIMEOUT = 30.0
+LINE_LIMIT = 16 * 1024 * 1024
+"""The longest answer that is read: a transaction as text can be several megabytes."""
+
+NO_SERVER = "The address of the Electrum server is not set (PLUTOS_ELECTRUM_SERVER)."
+BAD_ADDRESS = (
+    "The address of the Electrum server is not readable. It is host:port or tcp://host:port."
+)
+NO_SSL = (
+    "Only a plain connection to the owner's own Electrum server is supported: "
+    "tcp://host:port, not ssl://."
+)
+NOT_REACHED = "The Electrum server could not be reached."
+NO_ANSWER = "The Electrum server did not answer."
+REFUSED = "The Electrum server refused a request."
+NOT_UNDERSTOOD = "The Electrum server's answer was not understood."
+STILL_BEHIND = (
+    "The Electrum server does not know a block of the wallet yet. It may still be catching up."
+)
+UNEXPECTED = "The wallet check stopped on something it did not expect"
+
+
+class ServerFailed(JobError):
+    """The Electrum server could not be asked or its answer was no use. The message is
+    one of the fixed sentences above: never the server's own text, which may repeat an
+    address or a script hash."""
+
+
+class Connection(Protocol):
+    """An open line to an Electrum server: ask, get the answer."""
+
+    async def ask(self, method: str, *params: object) -> Any: ...
+
+    async def close(self) -> None: ...
+
+
+def server_address(text: str | None) -> tuple[str, int]:
+    """Host and port out of the deployment's setting."""
+    if not text or not text.strip():
+        raise ServerFailed(NO_SERVER)
+    text = text.strip()
+    if text.startswith("ssl://"):
+        raise ServerFailed(NO_SSL)
+    found = re.fullmatch(r"(?:tcp://)?(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+):([0-9]{1,5})", text)
+    if found is None or not 0 < int(found[2]) < 65536:
+        raise ServerFailed(BAD_ADDRESS)
+    return found[1].strip("[]"), int(found[2])
+
+
+class Electrum:
+    """The Electrum protocol as far as plutos needs it: one request, one answer, each a
+    line of JSON on a plain TCP connection."""
+
+    def __init__(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, timeout: float = TIMEOUT
+    ) -> None:
+        self._reader = reader
+        self._writer = writer
+        self._timeout = timeout
+        self._asked = 0
+
+    async def ask(self, method: str, *params: object) -> Any:
+        self._asked += 1
+        request = {"jsonrpc": "2.0", "id": self._asked, "method": method, "params": list(params)}
+        try:
+            self._writer.write(json.dumps(request).encode() + b"\n")
+            await asyncio.wait_for(self._writer.drain(), self._timeout)
+            while True:
+                line = await asyncio.wait_for(self._reader.readline(), self._timeout)
+                if not line:
+                    raise ServerFailed(NO_ANSWER)
+                answer = json.loads(line)
+                # a server may send lines nobody asked for (notifications): skipped
+                if isinstance(answer, dict) and answer.get("id") == self._asked:
+                    break
+        except (OSError, TimeoutError, ValueError):
+            # no `from`: the library's text may hold the line that was sent
+            raise ServerFailed(NO_ANSWER) from None
+        if answer.get("error") is not None:
+            raise ServerFailed(REFUSED)
+        return answer.get("result")
+
+    async def close(self) -> None:
+        try:
+            self._writer.close()
+            await asyncio.wait_for(self._writer.wait_closed(), self._timeout)
+        except (OSError, TimeoutError):
+            pass  # the answers are in; a line that does not close cleanly changes nothing
+
+
+async def connect(address: str | None) -> Connection:
+    """Open the line to the owner's Electrum server."""
+    host, port = server_address(address)
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port, limit=LINE_LIMIT), TIMEOUT
+        )
+    except (OSError, TimeoutError):
+        raise ServerFailed(NOT_REACHED) from None
+    return Electrum(reader, writer)
+
+
+# --- the addresses and the moves ---
+
+
+@dataclass(frozen=True)
+class Move:
+    """One confirmed transaction of the wallet, added up."""
+
+    txid: str
+    height: int
+    at: dt.datetime
+    sats: int
+    """More than zero: coins that arrived. Less: coins sent out, the fee included."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    moves: list[Move]
+    waiting: int
+    """Transactions that are not in a block yet: read by the next run."""
+    requests: int
+
+
+_TXID = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _history(answer: Any) -> dict[str, int]:
+    """The transactions of one address, as `blockchain.scripthash.get_history` answers:
+    id and block height (zero or less while the transaction is in no block)."""
+    if not isinstance(answer, list):
+        raise ServerFailed(NOT_UNDERSTOOD)
+    out: dict[str, int] = {}
+    for entry in answer:
+        txid = entry.get("tx_hash") if isinstance(entry, dict) else None
+        height = entry.get("height") if isinstance(entry, dict) else None
+        if not isinstance(txid, str) or not _TXID.match(txid) or type(height) is not int:
+            raise ServerFailed(NOT_UNDERSTOOD)
+        out[txid] = height
+    return out
+
+
+def _transaction(answer: Any, txid: str) -> Transaction:
+    """A transaction as `blockchain.transaction.get` answers it. It must be the one that
+    was asked for: its id is the hash of what came."""
+    try:
+        tx = Transaction.from_string(answer)
+    except Exception:
+        raise ServerFailed(NOT_UNDERSTOOD) from None
+    if tx.txid().hex() != txid:
+        raise ServerFailed(NOT_UNDERSTOOD)
+    return tx
+
+
+def _block_time(answer: Any) -> dt.datetime:
+    """The time in a block's header (`blockchain.block.header`): 80 bytes, the time in
+    bytes 68 to 71."""
+    try:
+        header = bytes.fromhex(answer)
+    except (TypeError, ValueError):
+        raise ServerFailed(NOT_UNDERSTOOD) from None
+    if len(header) != 80:
+        raise ServerFailed(NOT_UNDERSTOOD)
+    return dt.datetime.fromtimestamp(int.from_bytes(header[68:72], "little"), dt.UTC)
+
+
+async def read(server: Connection, wallet: list[Account]) -> Reading:
+    """Walk the wallet's addresses and add up its confirmed transactions."""
+    requests = 1
+    await server.ask("server.version", "plutos", PROTOCOL)
+    own: set[bytes] = set()
+    heights: dict[str, int] = {}
+    for account in wallet:
+        for chain in CHAINS:
+            index = unused = 0
+            while unused < GAP:
+                locking = account.script(chain, index)
+                own.add(locking)
+                found = _history(
+                    await server.ask("blockchain.scripthash.get_history", script_hash(locking))
+                )
+                requests += 1
+                unused = 0 if found else unused + 1
+                heights |= found
+                index += 1
+
+    confirmed = {txid: height for txid, height in heights.items() if height > 0}
+    transactions: dict[str, Transaction] = {}
+    for txid in confirmed:
+        transactions[txid] = _transaction(
+            await server.ask("blockchain.transaction.get", txid), txid
+        )
+        requests += 1
+
+    times: dict[int, dt.datetime] = {}
+    moves: list[Move] = []
+    for txid, tx in transactions.items():
+        arrived = sum(out.value for out in tx.vout if out.script_pubkey.data in own)
+        left = 0
+        for spent in tx.vin:
+            # what an input takes out of the wallet is an output of one of the wallet's
+            # own transactions: every transaction that pays the wallet is in its history
+            before = transactions.get(spent.txid.hex())
+            if before is not None and spent.vout < len(before.vout):
+                out = before.vout[spent.vout]
+                if out.script_pubkey.data in own:
+                    left += out.value
+        sats = arrived - left
+        if sats == 0:
+            continue
+        height = confirmed[txid]
+        if height not in times:
+            try:
+                times[height] = _block_time(await server.ask("blockchain.block.header", height))
+            except ServerFailed as failed:
+                if str(failed) == REFUSED:
+                    raise ServerFailed(STILL_BEHIND) from None
+                raise
+            requests += 1
+        moves.append(Move(txid, height, times[height], sats))
+    moves.sort(key=lambda move: (move.height, move.txid))
+    return Reading(moves, waiting=len(heights) - len(confirmed), requests=requests)
+
+
+# --- the store ---
+
+SATS = 100_000_000
+"""Hundred-millionths in one bitcoin."""
+PRICE_SYMBOL = eodhd.BOARD["bitcoin"]
+"""Bitcoin's price is the Market board's: fetched by the price refresh, in US dollars."""
+PRICE_CURRENCY = "USD"
+
+
+@dataclass(frozen=True)
+class Stored:
+    arrivals: int
+    """New moves that brought coins."""
+    sent: int
+    """New moves that took coins out."""
+    known: int
+    """Moves of the wallet in all."""
+
+
+async def store(session: AsyncSession, reading: Reading, today: dt.date, tz: ZoneInfo) -> Stored:
+    """Add the new moves, correct the known ones (a block can be replaced by another),
+    fill in what each was worth that day, and make sure Bitcoin has its row in
+    `instruments`. No row is removed and a typed-in cost is never touched: a move the
+    server no longer names (another wallet's key was typed in, or the server is not
+    done catching up) is only marked as not in the wallet, and comes back with its cost
+    when the server names it again."""
+    known = set((await session.scalars(select(BitcoinMove.txid))).all())
+    await session.execute(
+        update(BitcoinMove)
+        .where(BitcoinMove.txid.not_in([move.txid for move in reading.moves]))
+        .values(in_wallet=False)
+    )
+    for move in reading.moves:
+        values = {"height": move.height, "at": move.at, "sats": move.sats, "in_wallet": True}
+        await session.execute(
+            insert(BitcoinMove)
+            .values(txid=move.txid, **values)
+            .on_conflict_do_update(index_elements=[BitcoinMove.txid], set_=values)
+        )
+    new = [move for move in reading.moves if move.txid not in known]
+    if reading.moves:
+        await session.execute(
+            insert(Instrument)
+            .values(
+                isin=BITCOIN_ID,
+                name="Bitcoin",
+                kind=Kind.BITCOIN,
+                main_symbol=PRICE_SYMBOL,
+                main_currency=PRICE_CURRENCY,
+            )
+            .on_conflict_do_nothing(index_elements=[Instrument.isin])
+        )
+    await estimate(session, today, tz)
+    await session.commit()
+    return Stored(
+        arrivals=sum(1 for move in new if move.sats > 0),
+        sent=sum(1 for move in new if move.sats < 0),
+        known=len(reading.moves),
+    )
+
+
+async def forget(session: AsyncSession) -> None:
+    """The wallet's public key was removed from Settings: nothing is in the wallet any
+    more as far as plutos knows. The rows and their typed-in costs stay."""
+    await session.execute(update(BitcoinMove).values(in_wallet=False))
+    await session.commit()
+
+
+async def estimate(session: AsyncSession, today: dt.date, tz: ZoneInfo) -> None:
+    """What the coins of a move were worth at the Bitcoin price of its day, for every
+    move that has no such figure yet. A day's price is taken once the day is over, so
+    it is the day's close and not a price on the way there; until then the pages go by
+    the latest price they have."""
+    rows = await session.scalars(select(BitcoinMove).where(BitcoinMove.estimated_eur.is_(None)))
+    for row in rows.all():
+        day = row.at.astimezone(tz).date()
+        if day >= today:
+            continue
+        close = await session.scalar(
+            select(Price.close).where(Price.symbol == PRICE_SYMBOL, Price.day == day)
+        )
+        rate = await session.scalar(
+            select(ExchangeRate.eur_per_unit)
+            .where(ExchangeRate.currency == PRICE_CURRENCY, ExchangeRate.day <= day)
+            .order_by(ExchangeRate.day.desc())
+            .limit(1)
+        )
+        if close is None or rate is None:
+            continue
+        worth = Decimal(abs(row.sats)) / SATS * close * rate
+        row.estimated_eur = worth.quantize(Decimal("0.01"))
+
+
+def summary(reading: Reading, stored: Stored) -> str:
+    """The run's line for the System page. It says how many, never how much: no amount,
+    no address and no transaction id."""
+    if not stored.arrivals and not stored.sent:
+        text = "No new coins"
+    else:
+        parts = []
+        if stored.arrivals:
+            parts.append(f"{stored.arrivals} new arrival{'' if stored.arrivals == 1 else 's'}")
+        if stored.sent:
+            parts.append(f"{stored.sent} sent out")
+        text = ", ".join(parts)
+    text += f" · {stored.known} in all"
+    if reading.waiting:
+        text += f" · {reading.waiting} not in a block yet"
+    return text

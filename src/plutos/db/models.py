@@ -18,6 +18,10 @@
   quarter, with the tag and the filing it came from) and `filings` (results
   announcements, reports and insider filings). `instruments` holds the EDGAR number.
 - Step 6: `watchlist` (what the owner watches without holding it).
+- Step 2 (built after step 7): `bitcoin_moves` (what the wallet check read from the
+  owner's Electrum server: coins that arrived and coins that were sent out, with what
+  they were worth that day and, for an arrival, the cost the owner typed in). Bitcoin
+  itself is one row in `instruments` (`BITCOIN_ID`), so news can be filed under it.
 
 Secrets are not in the database: they live in the data directory (`plutos.secrets`).
 Money columns are exact decimals; the rules (`plutos.rules`) compute in floats for display.
@@ -44,6 +48,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -154,6 +159,12 @@ class Kind(StrEnum):
 
     COMPANY = "company"
     FUND = "fund"
+    BITCOIN = "bitcoin"
+
+
+BITCOIN_ID = "BTC"
+"""What Bitcoin goes by where a company goes by its ISIN: in `instruments`, in the news
+links and in the address of its page."""
 
 
 class Instrument(Base):
@@ -322,6 +333,34 @@ class NetWorthDay(Base):
 
     day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     stocks: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+
+
+class BitcoinMove(Base):
+    """One confirmed transaction of the wallet, added up: coins that arrived from outside
+    or coins that were sent out. The wallet's own change is in neither. Rows are added
+    and corrected by the wallet check and never removed."""
+
+    __tablename__ = "bitcoin_moves"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    txid: Mapped[str] = mapped_column(String(64), unique=True)
+    """The transaction's id: tells one move from another. Never shown or logged."""
+    height: Mapped[int]
+    """The block the transaction is in."""
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    """The time of that block."""
+    sats: Mapped[int] = mapped_column(BigInteger)
+    """Hundred-millionths of a bitcoin: positive for coins that arrived, negative for
+    coins sent out (the network fee is part of what left)."""
+    estimated_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    """What the coins were worth at that day's Bitcoin price, in euros. Null until the
+    day's price is stored."""
+    typed_eur: Mapped[Decimal | None] = mapped_column(Numeric(20, 2))
+    """What the owner typed in as the cost of an arrival; it replaces the estimate."""
+    in_wallet: Mapped[bool] = mapped_column(server_default=true())
+    """False once the server no longer names the transaction for the key in Settings
+    (the key of another wallet was typed in, or the key was removed). Such a row counts
+    nowhere; it keeps its typed-in cost in case the transaction is named again."""
 
 
 class Statistic(Base):

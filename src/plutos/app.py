@@ -41,6 +41,7 @@ COLLECTORS = {
     "prices": jobs.PRICE_REFRESH,
     "filings": jobs.FILINGS_CHECK,
     "news": jobs.NEWS_COLLECT,
+    "wallet": jobs.WALLET_CHECK,
     "dates": jobs.DATES_LOOKUP,
     "news-links": jobs.NEWS_LINK,
     "reads": jobs.REPORT_READS,
