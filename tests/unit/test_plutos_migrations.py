@@ -50,3 +50,6 @@ def test_cli_commands():
     assert parser.parse_args(["health", "worker"]).component == "worker"
     assert parser.parse_args(["collect", "ibkr-flex"]).collector == "ibkr-flex"
     assert parser.parse_args(["collect", "prices"]).collector == "prices"
+    for office in ("us-rate", "us-prices-and-unemployment", "consumer-mood", "euro-rate",
+                   "euro-inflation"):  # fmt: skip
+        assert parser.parse_args(["collect", office]).collector == office

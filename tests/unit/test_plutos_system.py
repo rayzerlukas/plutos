@@ -75,7 +75,9 @@ def test_a_source_shows_its_latest_run_and_its_worst_run_per_day():
     rows = [
         make_run(1, "price_refresh", "eodhd", at(4, 10), RunStatus.FAILED, result="No answer"),
         make_run(2, "price_refresh", "eodhd", at(4, 11)),
-        make_run(3, "news_fetch", "eodhd", at(6, 12), RunStatus.WARNING, result="Slow, 2 retries"),
+        make_run(
+            3, "price_refresh", "eodhd", at(6, 12), RunStatus.WARNING, result="Slow, 2 retries"
+        ),
         make_run(4, "price_refresh", "eodhd", at(6, 22), seconds=3, requests=19),
         make_run(5, "price_refresh", "eodhd", at(6, 22, 5), RunStatus.RUNNING),
     ]
@@ -106,6 +108,36 @@ def test_a_failed_latest_run_shows_its_error_and_the_last_answer_before_it():
     ibkr = system.build(rows, NOW, TZ, claude_test_available=False).sources[0]
     assert (ibkr.status, ibkr.status_text) == ("failed", "Token expired")
     assert ibkr.last_answer_at == at(5, 5, 30) + dt.timedelta(seconds=3)
+
+
+def test_a_job_that_failed_is_not_hidden_by_another_job_of_the_source_that_ran_fine():
+    """The statistics offices are five jobs of one source."""
+    rows = [
+        make_run(1, "statistics_ecb", "statistics", at(5, 16, 30)),
+        make_run(2, "statistics_eurostat", "statistics", at(5, 16, 31)),
+        make_run(
+            3,
+            "statistics_ecb",
+            "statistics",
+            at(6, 16, 30),
+            RunStatus.FAILED,
+            result="The ECB answered with HTTP status 503.",
+        ),
+        make_run(4, "statistics_eurostat", "statistics", at(6, 16, 31)),
+    ]
+
+    def statistics(runs):
+        built = system.build(runs, NOW, TZ, claude_test_available=False)
+        return next(s for s in built.sources if s.id == "statistics")
+
+    source = statistics(rows)
+    assert source.status == "failed"
+    assert source.status_text == "Euro rate (ECB): The ECB answered with HTTP status 503."
+    assert source.last_answer_at == at(6, 16, 31) + dt.timedelta(seconds=3)
+    assert {d.date.day: d.status for d in source.days}[6] == "failed"
+    # once the office answers again, the source is fine
+    source = statistics([*rows, make_run(5, "statistics_ecb", "statistics", at(6, 18))])
+    assert (source.status, source.status_text) == ("ok", "Fine")
 
 
 def test_claude_shows_runs_and_cost_and_the_month_total():

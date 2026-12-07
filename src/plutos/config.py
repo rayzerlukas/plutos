@@ -45,8 +45,15 @@ class Settings(BaseAppSettings):
     flex_time: dt.time = dt.time(5, 30)
     """Local time from which the day's IBKR Flex report is fetched."""
 
+    statistics_time: dt.time = dt.time(16, 30)
+    """Local time from which the statistics offices are asked, once a day: after the
+    day's releases in Europe and the morning ones in the US."""
+
     config_dir: Path = Field(default_factory=_default_config_dir)
     """Small data files that ship with plutos (`listing_overrides.yaml`)."""
 
     anthropic_base_url: str | None = None
     """Claude API server. Only changed for tests (fake Anthropic API)."""
+
+    statistics_base_url: str | None = None
+    """One server that stands in for every statistics office. Only set for tests."""

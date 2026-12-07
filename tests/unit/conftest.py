@@ -14,7 +14,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -220,6 +220,46 @@ class FakeEodhd:
 @pytest.fixture
 def fake_eodhd() -> FakeEodhd:
     return FakeEodhd()
+
+
+# --- the statistics offices, answered from the recorded samples ---
+
+
+class FakeStatistics:
+    """Answers the five statistics offices from `samples/statistics`, by host: what each
+    really answered on 7 December 2026."""
+
+    FILES: ClassVar[dict[str, tuple[str, str]]] = {
+        "markets.newyorkfed.org": ("ny_fed_effr.json", "application/json"),
+        "api.bls.gov": ("bls_timeseries.json", "application/json"),
+        "www.sca.isr.umich.edu": ("umich_tbmics.csv", "text/csv"),
+        "data-api.ecb.europa.eu": ("ecb_deposit_facility.csv", "text/csv"),
+        "ec.europa.eu": ("eurostat_prc_hicp_minr.json", "application/json"),
+    }
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.instead: dict[str, httpx.Response | Exception] = {}
+        """Per host: what to answer or raise in place of the sample."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        instead = self.instead.get(request.url.host)
+        if isinstance(instead, Exception):
+            raise instead
+        if instead is not None:
+            return instead
+        name, kind = self.FILES[request.url.host]
+        content = (SAMPLES / "statistics" / name).read_bytes()
+        return httpx.Response(200, content=content, headers={"content-type": kind})
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self))
+
+
+@pytest.fixture
+def fake_statistics() -> FakeStatistics:
+    return FakeStatistics()
 
 
 @pytest.fixture

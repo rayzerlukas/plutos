@@ -54,7 +54,8 @@ class SourceOut(BaseModel):
     name: str
     use: str
     status: DayStatus
-    """Outcome of the latest finished run; `none` if the source never ran."""
+    """The worst outcome among the latest finished run of each of the source's jobs;
+    `none` if the source never ran."""
     status_text: str
     last_answer_at: dt.datetime | None
     """End of the latest run that got an answer."""
@@ -156,12 +157,28 @@ def _used_today(source: Source, today: list[Run]) -> str:
     return " · ".join(parts)
 
 
-def source_out(source: Source, runs: list[Run], today: dt.date, tz: ZoneInfo) -> SourceOut:
+def source_out(
+    source: Source,
+    runs: list[Run],
+    today: dt.date,
+    tz: ZoneInfo,
+    job_info: Mapping[str, jobs.JobInfo] = jobs.JOB_INFO,
+) -> SourceOut:
     finished = sorted(
         (r for r in runs if r.status in FINISHED), key=lambda r: (_at(r), r.id), reverse=True
     )
     latest = finished[0] if finished else None
     answered = next((r for r in finished if r.status is not RunStatus.FAILED), None)
+    # a source can have several jobs (one per statistics office): each one's latest run
+    # counts, so that a job that fails is not hidden by another that ran fine after it
+    latest_of: dict[str, Run] = {}
+    for run in finished:
+        latest_of.setdefault(run.job, run)
+    shown = max(
+        latest_of.values(),
+        key=lambda r: (_RANK[_day_status(r.status)], _at(r), r.id),
+        default=None,
+    )
 
     worst: dict[dt.date, DayStatus] = {}
     for run in finished:
@@ -174,14 +191,16 @@ def source_out(source: Source, runs: list[Run], today: dt.date, tz: ZoneInfo) ->
         for day in (today - dt.timedelta(days=back) for back in range(HISTORY_DAYS - 1, -1, -1))
     ]
 
-    if latest is None:
+    if shown is None:
         status, text = "none", "No run yet"
-    elif latest.status is RunStatus.OK:
+    elif shown.status is RunStatus.OK:
         status, text = "ok", "Fine"
-    elif latest.status is RunStatus.WARNING:
-        status, text = "warning", latest.result or "Warning"
+    elif shown.status is RunStatus.WARNING:
+        status, text = "warning", shown.result or "Warning"
     else:
-        status, text = "failed", latest.error or "Failed"
+        status, text = "failed", shown.error or "Failed"
+    if shown is not None and status != "ok" and len(latest_of) > 1:
+        text = f"{_label(shown, job_info)}: {text}"
 
     return SourceOut(
         id=source.id,
@@ -212,7 +231,7 @@ def build(
     return SystemOut(
         as_of=now,
         sources=[
-            source_out(source, [r for r in runs if r.source == source.id], today, tz)
+            source_out(source, [r for r in runs if r.source == source.id], today, tz, job_info)
             for source in SOURCES
         ],
         runs=collapse(runs, tz, job_info),
