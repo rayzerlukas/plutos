@@ -16,6 +16,12 @@ Pure functions over plain values, so each rule can be checked against a hand cal
   exchange rate of its day and with its fees.
 - **Inflation** (step 3), where an office publishes the price index only, is the index
   against the same month a year before. A month without one of the two has none.
+- **A figure's quarter** (step 4). Companies report some figures as a sum since the
+  start of their year (cash flows always, and the fourth quarter of everything, which
+  only appears inside the full year). The single quarter is that sum less the sum up
+  to the quarter before, both as the company reported them. A figure that is no sum
+  (earnings per share, an average number of shares) is only taken where the company
+  reported the quarter itself: nothing is estimated.
 """
 
 import datetime as dt
@@ -25,6 +31,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 Series = Sequence[tuple[dt.date, float]]
 """Values by day, oldest first."""
@@ -289,3 +296,73 @@ def together(a: Series, b: Series) -> float | None:
     if var_x <= 0 or var_y <= 0:
         return None
     return cov / math.sqrt(var_x * var_y)
+
+
+# --- step 4: a figure's quarter ---
+
+QUARTER_DAYS = (80, 100)
+"""How long a quarter is, in days: thirteen weeks or three months, and a fourteenth week
+in some years."""
+
+
+@dataclass(frozen=True)
+class Reported:
+    """A value a company reported for a period, first and last day included."""
+
+    start: dt.date
+    end: dt.date
+    value: Decimal
+    filed: dt.date
+
+
+@dataclass(frozen=True)
+class Quarter:
+    start: dt.date
+    end: dt.date
+    value: Decimal
+    filed: dt.date
+    subtracted: bool = False
+    """True where the value is a sum since the start of the year less the sum before."""
+
+
+def _is_quarter(days: int) -> bool:
+    return QUARTER_DAYS[0] <= days <= QUARTER_DAYS[1]
+
+
+def single_quarters(reported: Iterable[Reported], *, sums: bool) -> list[Quarter]:
+    """The single quarters in what a company reported for one figure, oldest first.
+
+    A period reported more than once counts as it was filed last. With `sums`, a quarter
+    the company did not report by itself is a longer period less the period with the
+    same first day that ends a quarter earlier."""
+    latest: dict[tuple[dt.date, dt.date], Reported] = {}
+    for fact in reported:
+        have = latest.get((fact.start, fact.end))
+        if have is None or fact.filed >= have.filed:
+            latest[(fact.start, fact.end)] = fact
+    quarters: dict[dt.date, Quarter] = {}
+    for fact in latest.values():
+        have = quarters.get(fact.end)
+        if _is_quarter((fact.end - fact.start).days + 1) and (
+            have is None or fact.filed >= have.filed
+        ):
+            quarters[fact.end] = Quarter(fact.start, fact.end, fact.value, fact.filed)
+    if sums:
+        for fact in latest.values():
+            if fact.end in quarters or (fact.end - fact.start).days + 1 <= QUARTER_DAYS[1]:
+                continue
+            before = [
+                other
+                for (start, end), other in latest.items()
+                if start == fact.start and _is_quarter((fact.end - end).days)
+            ]
+            if before:
+                part = max(before, key=lambda other: other.end)
+                quarters[fact.end] = Quarter(
+                    part.end + dt.timedelta(days=1),
+                    fact.end,
+                    fact.value - part.value,
+                    max(fact.filed, part.filed),
+                    subtracted=True,
+                )
+    return sorted(quarters.values(), key=lambda q: q.end)

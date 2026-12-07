@@ -20,6 +20,31 @@ In the formats the sources really answer in (section and field names as recorded
   check printed. Gold and silver have no quote, and Brent's feed ends on 1 December,
   three trading days before the others, as the check found.
 
+## SEC EDGAR: written by hand
+
+`edgar/` holds answers in EDGAR's formats, read by `FakeEdgar` in
+`tests/unit/conftest.py`: the list of companies (`company_tickers.json`), a company's
+filings (`submissions_CIK….json`), its tagged values (`companyfacts_CIK….json`) and the
+index of a filing (`index_<accession>.json`). EDGAR was never asked for them: it refuses
+a request without a real contact address. The layout follows `checks/edgar_check.py` and
+`checks/fetch_reports.py`; the optional `frame` field of a tagged value is left out.
+
+**Every value and every filing in them is made up**, in round numbers that can be checked
+by hand. The companies carry the names, tickers and EDGAR numbers of the holdings so
+that each sample has the shape `checks/edgar_check.txt` found for that company (which
+tags it uses, which it does not, how its periods lie), not its figures.
+
+| EDGAR number | Shape | What it is for |
+|---|---|---|
+| `0001045810` (NVDA) | A fiscal year to late January, ten quarters from April 2024 to July 2026, every figure. Revenue under `Revenues`, as the quarter itself and as sums to date, the fourth quarter only inside the year (92,000 and 144,000 million). Cash flows, equipment, pay in shares, buybacks and dividends only as sums to date. Earnings per share without a fourth quarter. The equipment tag `PaymentsToAcquirePropertyPlantAndEquipment` ends in 2019, `PaymentsToAcquireProductiveAssets` is in use. One quarter restated a year later (33,900 to 34,000). Shares from the reports' cover pages. Nine results announcements, the newest (17 Nov 2026) newer than the latest report. | The full case |
+| `0001652044` (GOOGL) | Calendar quarters. No gross profit. Shares as the quarter's diluted average. Dividends under a tag that ends in March 2026. Buybacks of zero. One announcement whose filing holds nothing but the form. | Gaps; the guard on a tag given up some months ago |
+| `0001535527` (CRWD) | Revenue under `RevenueFromContractWithCustomerIncludingAssessedTax`, which is not in the list (which tag CrowdStrike really uses is not known: the check tried three and found none). A loss from operations. | A figure under no accepted tag |
+| `0000002488` (AMD) | `Revenues` until 2017, `RevenueFromContractWithCustomerExcludingAssessedTax` since. | The guard, then the next tag of the list |
+| `0001381197` (IBKR) | Net income under a tag last used for 2014, buybacks for 2010. No gross profit, operating income, equipment, research or debt. A dividends value over one month. | The guard; the broker's known gaps |
+| `0001046179` (TSM) | Reports by the year (20-F), in `ifrs-full` tags and TWD, the figures ending a year before the latest report. Announcements as 6-K. | A company without quarters |
+| `0002130357` (ANT) | Listed in November 2026: only the fee tags of its registration, no report, an 8-K about something else, five insider filings. | A company without tagged figures |
+| `0001181412` (SPCX) | Two quarterly reports: the second and third quarter of 2026 and of 2025 next to them. Cash flows as sums of six and nine months only. | Four quarters that do not follow each other |
+
 ## Statistics offices: recorded
 
 `statistics/` holds one real answer of each office, fetched by hand on 7 December 2026

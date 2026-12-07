@@ -100,6 +100,50 @@ export function usd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
+// --- a company's figures, in the currency it reports in ---
+
+const SIGNS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
+
+function sign(currency: string | null): string {
+  return currency ? (SIGNS[currency] ?? `${currency} `) : "";
+}
+
+/** A large amount: $39.0bn, $1.20tn, $900m, −$1.2bn. */
+export function amount(value: number, currency: string | null): string {
+  const billions = Math.abs(value) / 1e9;
+  let text = `${Math.round(billions * 1000)}m`;
+  if (billions >= 1000) text = `${(billions / 1000).toFixed(2)}tn`;
+  else if (billions >= 1) text = `${billions.toFixed(1)}bn`;
+  return `${value < 0 ? MINUS : ""}${sign(currency)}${text}`;
+}
+
+/** An amount a share: $2.46, −$0.44. */
+export function perShare(value: number, currency: string | null): string {
+  return `${value < 0 ? MINUS : ""}${sign(currency)}${Math.abs(value).toFixed(2)}`;
+}
+
+/** A percentage as it stands, without a plus sign: 61.0%, −8.0%, 0.03%. */
+export function percent(value: number, decimals = 1): string {
+  return `${value < 0 ? MINUS : ""}${Math.abs(value).toFixed(decimals)}%`;
+}
+
+/** How many times one figure goes into another: 47.2, 131, or "none" where it says nothing. */
+export function times(value: number): string {
+  if (!(value > 0 && value < 2000)) return "none";
+  return value >= 100 ? String(Math.round(value)) : value.toFixed(1);
+}
+
+/** A number of shares a company has out: 24.10bn. */
+export function sharesOut(value: number): string {
+  return `${(value / 1e9).toFixed(2)}bn`;
+}
+
+/** A change of a percentage in points: +2.0 pts, −1.0 pts, unchanged. */
+export function points(value: number): string {
+  if (Math.abs(value) < 0.05) return "unchanged";
+  return `${value >= 0 ? "+" : MINUS}${Math.abs(value).toFixed(1)} pts`;
+}
+
 /** How long something took: 310 ms, 3 s, 2.1 s, 4 min 12 s. */
 export function took(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;

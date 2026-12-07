@@ -19,7 +19,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from plutos import demo, jobs, market, networth, portfolio, runs, settings_store, system
+from plutos import (
+    demo,
+    figures,
+    jobs,
+    market,
+    networth,
+    portfolio,
+    runs,
+    settings_store,
+    system,
+)
 from plutos.common.version import app_version
 from plutos.config import Settings
 from plutos.secrets import MAX_LENGTH, InvalidSecret, SecretStatus, SecretStore
@@ -133,6 +143,24 @@ def create_api(
         if found is None:
             raise HTTPException(status_code=404, detail=NOT_HELD)
         return found
+
+    @api.get("/positions/{isin}/figures")
+    async def position_figures(isin: str) -> figures.FiguresOut:
+        if settings.demo:
+            found = demo.figures(isin)
+            if found is None:
+                raise HTTPException(status_code=404, detail=NOT_HELD)
+            return found
+        book = await current()
+        paper = book.papers.get(isin)
+        if paper is None:
+            raise HTTPException(status_code=404, detail=NOT_HELD)
+        prices = book.prices(paper.main_symbol) if paper.main_symbol else []
+        async with sessions() as session:
+            company = await figures.load(
+                session, isin, paper.kind, book.day, prices, paper.main_currency
+            )
+        return figures.build(company)
 
     markets: dict[str, tuple[float, market.MarketOut]] = {}
 

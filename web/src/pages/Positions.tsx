@@ -163,11 +163,13 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
 
 // --- how it is spread ---
 
-const BYS = ["Currency", "Kind"] as const;
+const BYS = ["Currency", "Kind", "Company size"] as const;
 
 function Spread({ data }: { data: PositionsData }) {
   const [by, setBy] = useState<(typeof BYS)[number]>("Currency");
-  const parts = by === "Currency" ? data.by_currency : data.by_kind;
+  const parts = { Currency: data.by_currency, Kind: data.by_kind, "Company size": data.by_size }[
+    by
+  ];
   const largest = Math.max(...parts.map((p) => p.value), 0);
   return (
     <section className="card table-card">

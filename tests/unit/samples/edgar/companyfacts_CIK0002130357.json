@@ -1,0 +1,93 @@
+{
+ "cik": 2130357,
+ "entityName": "Anthropic, PBC",
+ "facts": {
+  "ffd": {
+   "OfferingAmt": {
+    "label": "Offering Amt",
+    "description": null,
+    "units": {
+     "USD": [
+      {
+       "end": "2026-11-09",
+       "val": 28000000000,
+       "accn": "0002130357-26-011011",
+       "fy": 2026,
+       "fp": "",
+       "form": "S-1/A",
+       "filed": "2026-11-09"
+      }
+     ]
+    }
+   },
+   "FeeAmt": {
+    "label": "Fee Amt",
+    "description": null,
+    "units": {
+     "USD": [
+      {
+       "end": "2026-11-09",
+       "val": 3866800,
+       "accn": "0002130357-26-011011",
+       "fy": 2026,
+       "fp": "",
+       "form": "S-1/A",
+       "filed": "2026-11-09"
+      }
+     ]
+    }
+   },
+   "FeeRate": {
+    "label": "Fee Rate",
+    "description": null,
+    "units": {
+     "pure": [
+      {
+       "end": "2026-11-09",
+       "val": 0.0001381,
+       "accn": "0002130357-26-011011",
+       "fy": 2026,
+       "fp": "",
+       "form": "S-1/A",
+       "filed": "2026-11-09"
+      }
+     ]
+    }
+   },
+   "OffsetAmt": {
+    "label": "Offset Amt",
+    "description": null,
+    "units": {
+     "USD": [
+      {
+       "end": "2026-11-09",
+       "val": 0,
+       "accn": "0002130357-26-011011",
+       "fy": 2026,
+       "fp": "",
+       "form": "S-1/A",
+       "filed": "2026-11-09"
+      }
+     ]
+    }
+   },
+   "NetFeeAmt": {
+    "label": "Net Fee Amt",
+    "description": null,
+    "units": {
+     "USD": [
+      {
+       "end": "2026-11-09",
+       "val": 3866800,
+       "accn": "0002130357-26-011011",
+       "fy": 2026,
+       "fp": "",
+       "form": "S-1/A",
+       "filed": "2026-11-09"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

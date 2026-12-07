@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/positions/{isin}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Position Figures */
+        get: operations["position_figures_api_positions__isin__figures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/secrets": {
         parameters: {
             query?: never;
@@ -224,6 +241,24 @@ export interface components {
             /** Worth */
             worth: number | null;
         };
+        /** Change */
+        Change: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "percent" | "points" | "was" | "average" | "none" | "note";
+            /** Note */
+            note?: string | null;
+            /**
+             * Tone
+             * @default flat
+             * @enum {string}
+             */
+            tone: "up" | "down" | "flat";
+            /** Value */
+            value?: number | null;
+        };
         /** Concentration */
         Concentration: {
             /** Equal Positions */
@@ -262,6 +297,51 @@ export interface components {
             unit: "percent" | "index";
             /** What */
             what: string;
+        };
+        /** FigureBlock */
+        FigureBlock: {
+            /** Column */
+            column: string;
+            /** Id */
+            id: string;
+            /** Rows */
+            rows: components["schemas"]["FigureRow"][];
+            /** Title */
+            title: string;
+        };
+        /** FigureRow */
+        FigureRow: {
+            change: components["schemas"]["Change"] | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Trend */
+            trend: number[];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "money" | "per_share" | "percent" | "percent2" | "times" | "shares" | "euros";
+            /** Value */
+            value: number | null;
+        };
+        /** FiguresOut */
+        FiguresOut: {
+            /** Available */
+            available: boolean;
+            /** Blocks */
+            blocks: components["schemas"]["FigureBlock"][];
+            /** Currency */
+            currency: string | null;
+            /** Filed */
+            filed: string | null;
+            /** Isin */
+            isin: string;
+            /** Quarter End */
+            quarter_end: string | null;
+            /** Quarters */
+            quarters: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -437,6 +517,8 @@ export interface components {
             share_pct: number | null;
             /** Shares */
             shares: number;
+            /** Size */
+            size: string | null;
             /** Ticker */
             ticker: string;
             /** Value */
@@ -476,6 +558,8 @@ export interface components {
             by_currency: components["schemas"]["SplitPart"][];
             /** By Kind */
             by_kind: components["schemas"]["SplitPart"][];
+            /** By Size */
+            by_size: components["schemas"]["SplitPart"][];
             concentration: components["schemas"]["Concentration"] | null;
             /** Gain */
             gain: number | null;
@@ -885,6 +969,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PositionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    position_figures_api_positions__isin__figures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiguresOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  amount,
   calendarDay,
   calendarMonth,
   cents,
@@ -15,13 +16,18 @@ import {
   monthYear,
   pct,
   pctShort,
+  percent,
+  perShare,
+  points,
   pointsChange,
   price,
   priceShort,
   ratePct,
   share,
+  sharesOut,
   signedEur,
   signedPrice,
+  times,
   took,
   usd,
   weekdayClock,
@@ -173,5 +179,51 @@ describe("the Market page", () => {
     expect(calendarMonth("2026-09-01", true)).toBe("September 2026");
     expect(calendarDay("2026-09-27")).toBe("27 Sep 2026");
     expect(dayMonth(new Date("2026-09-27T12:00:00Z"), BERLIN)).toBe("27 Sep");
+  });
+});
+
+describe("a company's figures", () => {
+  it("writes large amounts in millions, billions and trillions of the company's currency", () => {
+    expect(amount(39e9, "USD")).toBe("$39.0bn");
+    expect(amount(1.2e12, "USD")).toBe("$1.20tn");
+    expect(amount(9e8, "USD")).toBe("$900m");
+    expect(amount(-1.2e9, "USD")).toBe("−$1.2bn");
+    expect(amount(0, "USD")).toBe("$0m");
+    expect(amount(4.25e9, "EUR")).toBe("€4.3bn");
+    // a currency without a sign of its own is written out
+    expect(amount(2.5e11, "TWD")).toBe("TWD 250.0bn");
+    expect(amount(2.5e11, null)).toBe("250.0bn");
+  });
+
+  it("writes an amount a share with two decimals", () => {
+    expect(perShare(2.456, "USD")).toBe("$2.46");
+    expect(perShare(-0.44, "USD")).toBe("−$0.44");
+    expect(perShare(1.26, "EUR")).toBe("€1.26");
+  });
+
+  it("writes a percentage as it stands, without a plus sign", () => {
+    expect(percent(61)).toBe("61.0%");
+    expect(percent(-8)).toBe("−8.0%");
+    expect(percent(0.03, 2)).toBe("0.03%");
+  });
+
+  it('writes a ratio short, and "none" where it says nothing', () => {
+    expect(times(47.23)).toBe("47.2");
+    expect(times(131.4)).toBe("131");
+    expect(times(0)).toBe("none");
+    expect(times(-12)).toBe("none");
+    expect(times(2500)).toBe("none");
+  });
+
+  it("writes a share count in billions", () => {
+    expect(sharesOut(24.1e9)).toBe("24.10bn");
+    expect(sharesOut(2.5e8)).toBe("0.25bn");
+  });
+
+  it("writes a change of a percentage in points", () => {
+    expect(points(2)).toBe("+2.0 pts");
+    expect(points(-1.03)).toBe("−1.0 pts");
+    expect(points(0.04)).toBe("unchanged");
+    expect(points(-0.04)).toBe("unchanged");
   });
 });

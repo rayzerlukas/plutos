@@ -1,0 +1,44 @@
+{
+ "directory": {
+  "item": [
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "0001045810-26-index-headers.html",
+    "type": "text.gif",
+    "size": "20000"
+   },
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "0001045810-26-index.html",
+    "type": "text.gif",
+    "size": "20311"
+   },
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "nvda-20260520.htm",
+    "type": "text.gif",
+    "size": "20622"
+   },
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "nvda-20260520xex99-1.htm",
+    "type": "text.gif",
+    "size": "20933"
+   },
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "nvda-20260520.xsd",
+    "type": "text.gif",
+    "size": "21244"
+   },
+   {
+    "last-modified": "2026-01-01 16:00:00",
+    "name": "nvda-20260520_htm.xml",
+    "type": "text.gif",
+    "size": "21555"
+   }
+  ],
+  "name": "/Archives/edgar/data/1045810/000104581026005039",
+  "parent-dir": "/Archives/edgar/data/1045810"
+ }
+}

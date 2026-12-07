@@ -262,6 +262,72 @@ def fake_statistics() -> FakeStatistics:
     return FakeStatistics()
 
 
+# --- SEC EDGAR, answered from the hand-written samples ---
+
+EDGAR_CONTACT = "sample.contact@example.org"
+"""A made-up contact address, the kind EDGAR asks for."""
+
+
+class FakeEdgar:
+    """Answers EDGAR's addresses from `samples/edgar`, the way the real service does:
+    404 where it has nothing, 403 for a request that does not say who asks."""
+
+    def __init__(self, contact: str = EDGAR_CONTACT) -> None:
+        self.contact = contact
+        self.requests: list[httpx.Request] = []
+        self.status: int | None = None
+        """Set to answer every request with this HTTP status."""
+        self.instead: dict[str, httpx.Response | Exception] = {}
+        """Per part of an address: what to answer or raise in place of the sample."""
+
+    def _file(self, request: httpx.Request) -> Path | None:
+        host, path = request.url.host, request.url.path
+        folder = SAMPLES / "edgar"
+        if host == "www.sec.gov" and path == "/files/company_tickers.json":
+            return folder / "company_tickers.json"
+        if host == "data.sec.gov" and path.startswith("/submissions/CIK"):
+            return folder / f"submissions_{path.rsplit('/', 1)[1]}"
+        if host == "data.sec.gov" and path.startswith("/api/xbrl/companyfacts/CIK"):
+            return folder / f"companyfacts_{path.rsplit('/', 1)[1]}"
+        if host == "www.sec.gov" and path.startswith("/Archives/edgar/data/"):
+            parts = path.split("/")
+            if len(parts) == 7 and parts[6] == "index.json":
+                return folder / f"index_{parts[5]}.json"
+        return None
+
+    def asked(self, part: str) -> list[str]:
+        """The addresses asked that contain `part`."""
+        return [str(r.url) for r in self.requests if part in str(r.url)]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        for part, instead in self.instead.items():
+            if part in str(request.url):
+                if isinstance(instead, Exception):
+                    raise instead
+                return instead
+        if self.status is not None:
+            return httpx.Response(self.status, text="error")
+        if self.contact not in request.headers.get("user-agent", ""):
+            return httpx.Response(
+                403, text="Your Request Originates from an Undeclared Automated Tool"
+            )
+        file = self._file(request)
+        if file is None or not file.is_file():
+            return httpx.Response(404, text="Not Found")
+        return httpx.Response(
+            200, content=file.read_bytes(), headers={"content-type": "application/json"}
+        )
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self))
+
+
+@pytest.fixture
+def fake_edgar() -> FakeEdgar:
+    return FakeEdgar()
+
+
 @pytest.fixture
 def app_logging() -> Iterator[None]:
     """Logging set up the way the processes set it up, at the most talkative level, and

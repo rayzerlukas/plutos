@@ -14,6 +14,7 @@ from decimal import Decimal
 from functools import cache
 from zoneinfo import ZoneInfo
 
+from plutos import figures as figure_rules
 from plutos import jobs, rules
 from plutos import market as market_rules
 from plutos import portfolio as portfolio_rules
@@ -186,6 +187,9 @@ def portfolio() -> Portfolio:
             out.trades.append(
                 rules.Trade(line.key, _day(index), n, -n * dollars[index], rate[index])
             )
+        books = _BOOKS.get(sample.isin)
+        if books:  # as many shares as give the mockup's market value at today's price
+            out.shares_outstanding[sample.isin] = books.market_value * 1e9 / dollars[last]
         for i in range(_DAYS):
             held += sum(n for back, n in sample.buys if last - back == i)
             worth[i] += held * euros[i]
@@ -197,6 +201,213 @@ def portfolio() -> Portfolio:
     path = _bridge(134, _INTRADAY_POINTS, market[last - 1], market[last], market[last] * 0.002)
     out.today[YARDSTICK] = list(zip(times, path, strict=True))
     return out
+
+
+# --- company figures (the key figures of Position.dc.html) ---
+
+
+@dataclass(frozen=True)
+class _Books:
+    """The mockup's figures of one company: the latest quarter and how it got there.
+    Amounts in billions of dollars, shares and margins in percent of revenue."""
+
+    revenue: float
+    growth: float
+    """Revenue against the year before, in percent."""
+    gross: float
+    operating: float
+    net: float
+    free_cash: float
+    equipment: float
+    stock_pay: float
+    research: float
+    cash: float
+    debt: float
+    market_value: float
+    value_growth: float
+    dividend_yield: float
+    share_change: float
+    buybacks: float
+    """Over twelve months."""
+    past_valuation: float
+    """How the valuation of the last five years compares with today's."""
+    reported: int
+    """Days since the latest report."""
+    missing: tuple[str, ...] = ()
+    """Figures the company does not report (the known gaps of the build plan)."""
+    only: tuple[int, ...] = tuple(range(8))
+    """Which of the last eight quarters it has reported on."""
+
+
+_NO_MARGINS = ("gross_profit", "operating_income", "net_income", "capital_spending", "research",
+               "debt")  # fmt: skip
+_BOOKS: dict[str, _Books] = {
+    "US67066G1040": _Books(39, 58, 72, 61, 52, 53, 3, 4, 9, 60, 15, 3600, 31, 0.03, -0.9, 40,
+                           1.3, 17),
+    "US02079K3059": _Books(96, 13, 58, 32, 27, 20, 16, 6, 13, 100, 14, 2300, 22, 0.45, -2.1, 62,
+                           1.1, 40, missing=("gross_profit",)),
+    "US0079031078": _Books(7.4, 24, 51, 11, 10, 13, 2, 5, 24, 5.5, 2.2, 230, 12, 0, 0.6, 1.2,
+                           1.2, 33),
+    "US69608A1088": _Books(0.9, 34, 80, 18, 20, 34, 1, 20, 15, 5.2, 0, 230, 80, 0, 3.5, 0.1,
+                           0.6, 34),
+    "US22788C1053": _Books(1.1, 26, 75, 4, 5, 28, 6, 22, 26, 4.3, 0.7, 90, 25, 0, 1.8, 0,
+                           1.4, 4),
+    "US84615Q1031": _Books(4.2, 38, 34, 12, 8, 6, 22, 7, 12, 9, 6, 380, 15, 0, 1.2, 0,
+                           1.15, 24, missing=("gross_profit",), only=(2, 3, 6, 7)),
+    "US45841N1072": _Books(1.4, 18, 90, 72, 58, 60, 1, 2, 0, 4, 0, 85, 40, 0.5, 0.3, 0,
+                           0.9, 47, missing=_NO_MARGINS),
+}  # fmt: skip
+"""The mockup's companies with figures. TSMC (quarterly figures are not available),
+Anthropic (no quarterly report yet) and the fund have none, as the build plan says;
+SpaceX has reported on four quarters."""
+
+_HISTORY = 24
+"""Quarters of history, so that the 5-year averages have their five years."""
+_PAYOUT_DAYS = (30, 120, 210, 300)
+
+
+def _quarter(index: int) -> tuple[dt.date, dt.date]:
+    """First and last day of a calendar quarter; 7 is the latest (July to September 2026)."""
+    month = 2026 * 12 + 8 - 3 * (7 - index)  # the quarter's last month, counted from zero
+    first = dt.date((month - 2) // 12, (month - 2) % 12 + 1, 1)
+    after = dt.date((month + 1) // 12, (month + 1) % 12 + 1, 1)
+    return first, after - dt.timedelta(days=1)
+
+
+@cache
+def company(isin: str) -> figure_rules.Company | None:
+    """A sample company in the shape the EDGAR collector would have stored it: the
+    mockup's eight quarters (the same seeded numbers, ported from its JavaScript) as
+    single figures per quarter, and a plain history before them."""
+    book = portfolio()
+    paper = book.papers.get(isin)
+    if paper is None:
+        return None
+    sample = next(s for s in _SAMPLES if s.isin == isin)
+    prices = book.prices(paper.main_symbol) if paper.main_symbol else []
+    out = figure_rules.Company(isin, paper.kind, TODAY, prices=prices, price_currency="USD")
+    spec = _BOOKS.get(isin)
+    if spec is None:
+        return out
+
+    state = sample.walk[0] * 7919
+
+    def rand() -> float:
+        nonlocal state
+        state = (state * 16807) % _M
+        return state / _M
+
+    def grown(latest: float, yearly: float, wobble: float) -> list[float]:
+        step = (1 + yearly) ** 0.25
+        return [
+            latest / step ** (7 - i) * (1 + (0 if i in (3, 7) else (rand() - 0.5) * wobble))
+            for i in range(8)
+        ]
+
+    def drifted(latest: float, change: float, wobble: float) -> list[float]:
+        return [
+            latest - change * (7 - i) / 4 + (0 if i in (3, 7) else (rand() - 0.5) * wobble)
+            for i in range(8)
+        ]
+
+    # the mockup's order of random numbers, kept so that the figures are its figures
+    revenue = grown(spec.revenue, spec.growth / 100, 0.03)
+    gross = drifted(spec.gross, rand() * 3 - 1, 0.6)
+    operating = drifted(spec.operating, rand() * 5 - 1.5, 1)
+    net = drifted(spec.net, rand() * 5 - 1.5, 1.2)
+    free_cash = drifted(spec.free_cash, rand() * 6 - 2, 2)
+    research = drifted(
+        spec.research, rand() * 2 - 1.2 if spec.research else 0, 0.4 if spec.research else 0
+    )
+    equipment = [max(0.2, x) for x in drifted(spec.equipment, rand() * 2 - 0.5, 0.5)]
+    stock_pay = [max(0.2, x) for x in drifted(spec.stock_pay, rand() - 0.6, 0.3)]
+    grown(spec.market_value, spec.value_growth / 100, 0.08)  # here the price decides
+    grown(1.0, 0.0, 0.0)  # the mockup's share count: ours follows from the price
+    cash = grown(spec.cash, 0.12, 0.06)
+    debt = grown(spec.debt, 0.03, 0.04) if spec.debt else [0.0] * 8
+    grown(1.5 + rand() * 3, rand() * 0.2 - 0.1, 0.05)  # the current ratio: no source
+    buybacks = grown(spec.buybacks, 0.1, 0.1) if spec.buybacks else [0.0] * 8
+    dividend_yield = drifted(spec.dividend_yield, 0, spec.dividend_yield * 0.1)
+
+    back = _HISTORY - 8
+    shares_now = book.shares_outstanding[isin] / 1e9
+    share_step = (1 + spec.share_change / 100) ** 0.25
+    quarters = [_quarter(i) for i in range(-back, 8)]
+
+    def shares_at(i: int) -> float:
+        return shares_now / share_step ** (7 - i)
+
+    def worth_at(i: int) -> float:
+        """The market value at the end of a quarter, in billions."""
+        price = rules.at_or_before(prices, quarters[i + back][1])
+        return (price or prices[0][1]) * shares_at(i)
+
+    def before(series: list[float], i: int, yearly: float = 0.0) -> float:
+        """A series continued backwards from its first quarter."""
+        return series[i] if i >= 0 else series[0] / (1 + yearly) ** (-i / 4)
+
+    step = (1 + spec.growth / 100) ** 0.25
+    sales_ratio = spec.market_value / sum(revenue[4:]) * spec.past_valuation
+
+    def revenue_at(i: int) -> float:
+        if i >= 0:
+            return revenue[i]
+        if i >= -3:
+            return revenue[0] / step**-i  # the year before the eight quarters
+        return worth_at(i) / sales_ratio / 4  # further back: valued as the mockup says
+
+    rows: dict[str, list[figure_rules.Point]] = {}
+
+    def put(name: str, i: int, value: float, *, moment: bool = False) -> None:
+        if name in spec.missing or (i >= 0 and i not in spec.only):
+            return
+        first, last_day = quarters[i + back]
+        rows.setdefault(name, []).append(
+            figure_rules.Point(None if moment else first, last_day, value * 1e9)
+        )
+
+    for i in range(-back, 8):
+        if spec.only != tuple(range(8)) and i < 0:
+            continue  # a company with a short history has nothing before it
+        sales = revenue_at(i)
+        free = sales * before(free_cash, i) / 100
+        spent = sales * before(equipment, i) / 100
+        earned = sales * before(net, i) / 100
+        put("revenue", i, sales)
+        put("gross_profit", i, sales * before(gross, i) / 100)
+        put("operating_income", i, sales * before(operating, i) / 100)
+        put("net_income", i, earned)
+        put("eps", i, earned / shares_at(i) / 1e9)
+        put("operating_cash_flow", i, free + spent)
+        put("capital_spending", i, spent)
+        put("research", i, sales * before(research, i) / 100)
+        put("stock_pay", i, sales * before(stock_pay, i) / 100)
+        put("shares", i, shares_at(i), moment=True)
+        put("cash", i, before(cash, i, 0.12), moment=True)
+        put("debt", i, before(debt, i, 0.03), moment=True)
+        put("buybacks", i, before(buybacks, i, 0.1) / 4)
+        put("dividends_paid", i, before(dividend_yield, i) / 100 * spec.market_value / 4)
+    out.figures = rows
+    out.currency = "USD"
+    out.filed = TODAY - dt.timedelta(days=spec.reported)
+
+    # what the owner received: a payment a quarter on the shares held that day
+    euros = book.euros(paper.main_symbol or "", "USD")
+    received: list[tuple[dt.date, float]] = []
+    for days_back in _PAYOUT_DAYS if spec.dividend_yield else ():
+        day = TODAY - dt.timedelta(days=days_back)
+        held = sum(n for bought, n in sample.buys if bought >= days_back)
+        price = rules.at_or_before(euros, day)
+        if held and price:
+            received.append((day, held * price * spec.dividend_yield / 100 / 4))
+    out.dividends = received
+    return out
+
+
+@cache
+def figures(isin: str) -> figure_rules.FiguresOut | None:
+    found = company(isin)
+    return figure_rules.build(found) if found else None
 
 
 @cache

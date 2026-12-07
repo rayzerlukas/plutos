@@ -177,6 +177,30 @@ async def test_the_statistics_offices_need_no_key_and_are_asked_once_a_day(sessi
     assert clock(schedule.last_daily(at(12, 9), settings.statistics_time)) == (11, 16, 30)
 
 
+async def test_the_filings_check_runs_once_a_day_after_the_brokers_report(sessions, tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    assert await keyed(settings, sessions, SecretStore(tmp_path), at(7, 14)) == []  # no contact
+    secrets = with_keys(tmp_path, "sec_contact")
+
+    async def tick(moment: dt.datetime) -> list[str]:
+        started = await keyed(settings, sessions, secrets, moment)
+        await finish_all(sessions, moment)
+        return started
+
+    assert await tick(at(7, 14, 0)) == [jobs.FILINGS_CHECK]  # the address was just typed in
+    assert await tick(at(7, 23, 0)) == []
+    assert await tick(at(8, 5, 39)) == []
+    assert await tick(at(8, 5, 40)) == [jobs.FILINGS_CHECK]
+    assert settings.edgar_time > settings.flex_time
+    async with sessions() as session:
+        sources = {
+            r.source
+            for r in (await session.scalars(select(Run))).all()
+            if r.job == jobs.FILINGS_CHECK
+        }
+    assert sources == {"sec_edgar"}
+
+
 async def test_demo_mode_fetches_nothing(sessions, tmp_path):
     settings = Settings(data_dir=tmp_path, demo=True)
     secrets = with_keys(tmp_path, *ALL_KEYS)

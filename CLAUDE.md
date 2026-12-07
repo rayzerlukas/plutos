@@ -46,6 +46,10 @@ messages and docs are in English.
   address (httpx logs from warnings up only), and they word their own errors instead of
   passing on the library's, which would contain the address. The collector tests check
   that no key reaches a run result, an error or a log; keep that for every new source.
+- SEC EDGAR takes no key but wants a contact address in the `User-Agent` of every
+  request. It is typed into Settings ("SEC contact") and treated like a key: sent to
+  EDGAR only, never logged, never in an error or a run result, never in a file, a test
+  or a command. Tests use a made-up address and never ask the real EDGAR.
 - Never read a file that holds real keys (for example a `.env` outside this repository),
   and never put a real key, token, account number or the owner's e-mail address into a
   file, a command or a request. Tests and examples use made-up values.
@@ -62,21 +66,32 @@ messages and docs are in English.
   result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
 - `plutos.collectors` – one module per source (`flex`: the IBKR Flex report, `eodhd`:
   prices, quotes and exchange rates for the positions, plus the Market board and the
-  sector funds; `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each,
-  on the shared parts in `stats`). Each has a parser for the source's format, a
+  sector funds; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
+  `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each, on the
+  shared parts in `stats`). Each has a parser for the source's format, a
   fetch and a store; `plutos.schedule` decides once a minute which collector is due
   (keys set, not yet run for this moment; the statistics offices need no key).
   A statistics collector asks through `stats.ask`, which words every failure itself,
-  and sends nothing but the request the office needs. `overrides` reads
+  and sends nothing but the request the office needs. `edgar.FIGURES` is the one list
+  of accepted tags per figure, valid for all companies: a new tag goes into that list,
+  never into a branch for one company. The first listed tag a company uses gives the
+  figure, unless its newest period is older than the company's latest report.
+  `overrides` reads
   `config/listing_overrides.yaml`: the only way a line gets a price from another
   listing than ISIN plus held exchange gives.
 - `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
-  day by day, added by you, paid first in first out, what moves together). Every rule
+  day by day, added by you, paid first in first out, what moves together, a figure's
+  single quarter out of sums since the start of the year). Every rule
   has a hand-calculated example in `tests/unit/test_plutos_rules.py`; change both
   together.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position
   pages from one `Portfolio` of plain values. `load` fills it from the database,
   `plutos.demo` from the mockup's sample data, so both go through the same code.
+- `plutos.figures` – the "Key figures" card of a company: one `Company` of plain values
+  (quarters per figure, prices, dividends received), built into the six blocks with the
+  latest quarter, the change on a year before or the 5-year average, and the trend.
+  `load` fills it from the database, `plutos.demo` from the mockup's figures. A figure
+  that cannot be built from what the company reports is `None`, never estimated.
 - `plutos.market` – the same for the Market page: one `Market` of plain values (closes,
   latest quotes, statistics series), built into the board, the sectors, rates and
   inflation and the economy rows. The tiles and the sector names are fixed lists there.
@@ -93,8 +108,8 @@ messages and docs are in English.
   the Market page's rate plots; `src/styles.css` holds the mockup's colours and type
   as variables.
 - `tests/unit/` – unit and database tests; `tests/unit/samples/` holds the sample
-  answers of the sources: IBKR's and EODHD's written by hand in the real formats with a
-  made-up account, the statistics offices' recorded from their public addresses (its
+  answers of the sources: IBKR's, EODHD's and SEC EDGAR's written by hand in the real
+  formats with a made-up account and made-up figures, the statistics offices' recorded from their public addresses (its
   README says which and when); `tests/scripts/` – compose files and scripts;
   `tests/e2e/` – the real image in Docker with a fake Anthropic API and a fake of the
   statistics offices (`PLUTOS_STATISTICS_BASE_URL`), so the stack calls no real source.
@@ -112,6 +127,7 @@ uv run pyright
 uv run pytest tests/e2e       # needs Docker; for startup, compose, Dockerfile, worker + web
 uv run python -m plutos collect ibkr-flex   # one collector once, with the keys from Settings
 uv run python -m plutos collect prices      # (only the owner runs these: they call the real source)
+uv run python -m plutos collect filings     # SEC EDGAR, with the contact address from Settings
 uv run python -m plutos collect us-rate     # also us-prices-and-unemployment, consumer-mood, euro-rate, euro-inflation
 
 cd web
