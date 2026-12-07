@@ -1,0 +1,79 @@
+# plutos on this machine, built from the working copy:
+#   docker compose -f docker-compose.dev.yml up -d --build
+#   open http://localhost:8090
+# Demo mode (sample data, no key needed):
+#   PLUTOS_DEMO=true docker compose -f docker-compose.dev.yml up -d --build
+# Services: postgres, worker (queued and scheduled jobs, migrations), web (API + frontend).
+# Data: the volumes app-data (secrets file, backups) and postgres-data. They survive
+# `down` and `up`; `down -v` deletes them.
+name: plutos-dev
+
+x-plutos: &plutos
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: plutos:dev
+  environment: &plutos-env
+    PLUTOS_DATABASE_URL: postgresql+asyncpg://plutos:plutos@postgres:5432/plutos
+    PLUTOS_DATA_DIR: /data
+    PLUTOS_DEMO: ${PLUTOS_DEMO:-false}
+    PLUTOS_LOG_JSON: "true"
+  volumes:
+    - app-data:/data
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: plutos
+      POSTGRES_PASSWORD: plutos
+      POSTGRES_DB: plutos
+    ports:
+      - "127.0.0.1:${PLUTOS_DB_PUBLISH_PORT:-5442}:5432"  # for the tests (plutos_test)
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/dev-init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plutos -d plutos"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    <<: *plutos
+    command: ["python", "-m", "plutos", "run"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:  # alive file younger than 2 minutes (plutos.worker); unhealthy if it hangs
+      test: ["CMD", "python", "-m", "plutos", "health", "worker"]
+      interval: 60s
+      timeout: 20s
+      start_period: 2m
+      start_interval: 3s
+
+  web:
+    <<: *plutos
+    command: ["python", "-m", "plutos", "web"]
+    environment:
+      <<: *plutos-env
+      PLUTOS_WEB_HOST: 0.0.0.0
+      PLUTOS_WEB_PORT: "8090"
+    ports:
+      - "127.0.0.1:${PLUTOS_WEB_PUBLISH_PORT:-8090}:8090"  # no authentication: local only
+    depends_on:
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_healthy  # the worker applies the migrations at start
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/health')"]
+      interval: 60s
+      timeout: 10s
+      start_period: 1m
+      start_interval: 3s
+
+volumes:
+  postgres-data:
+  app-data:
