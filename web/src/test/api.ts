@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import type {
   AppSettings,
+  FigureRow,
+  Figures,
   Market,
   Meta,
   NetWorth,
@@ -172,6 +174,10 @@ export function positions(range: Positions["range"]): Positions {
       { label: "US dollar", value: 7_500, share_pct: 75, members: ["Alpha Chips", "World Fund"] },
       { label: "Euro", value: 2_500, share_pct: 25, members: ["Alpha Chips"] },
     ],
+    by_size: [
+      { label: "$200bn to $1tn", value: 6_000, share_pct: 60, members: ["Alpha Chips"] },
+      { label: "Not a company", value: 4_000, share_pct: 40, members: ["World Fund"] },
+    ],
     paid: null,
     gain: null,
     gain_pct: null,
@@ -208,6 +214,7 @@ export function position(range: Position["range"]): Position {
     name: "Alpha Chips",
     ticker: "ALPH",
     kind: "company",
+    size: "$200bn to $1tn",
     lines: [
       { symbol: "ALPH", where: "Nasdaq", currency: "USD", shares: 20, value: 4_500 },
       { symbol: "A1P", where: "Xetra", currency: "EUR", shares: 8, value: 1_500 },
@@ -241,6 +248,94 @@ export function position(range: Position["range"]): Position {
       .reverse(),
   };
 }
+
+// The key figures of Alpha Chips for the quarter to 30 September 2026: two blocks with
+// every way a row can read, among them a figure the company does not report
+function row(
+  id: string,
+  label: string,
+  unit: FigureRow["unit"],
+  value: number | null,
+  change: Partial<NonNullable<FigureRow["change"]>> | null,
+  trend: number[] = [1, 2, 3, 4, 5, 6, 7, 8],
+): FigureRow {
+  return {
+    id,
+    label,
+    unit,
+    value,
+    change: change ? { kind: "percent", value: null, note: null, tone: "flat", ...change } : null,
+    trend: value === null ? [] : trend,
+  };
+}
+
+export function figures(): Figures {
+  return {
+    isin: "US0000000001",
+    available: true,
+    quarter_end: "2026-09-30",
+    filed: "2026-11-19",
+    currency: "USD",
+    quarters: 8,
+    blocks: [
+      {
+        id: "growth",
+        title: "Growth",
+        column: "Year on year",
+        rows: [
+          row("revenue_quarter", "Revenue, quarter", "money", 39e9, { value: 58, tone: "up" }),
+          row("revenue_12m", "Revenue, 12 months", "money", 1.2e12, { value: -3.21, tone: "down" }),
+          row("operating_income", "Operating income", "money", null, null),
+          row("net_income", "Net income", "money", 9e8, { kind: "was", value: -1.2e9, tone: "up" }),
+          row("eps", "Earnings per share", "per_share", 2.456, null),
+          row("gross_margin", "Gross margin", "percent", 72, {
+            kind: "points",
+            value: 2,
+            tone: "up",
+          }),
+          row("operating_margin", "Operating margin", "percent", -8, { kind: "points", value: 0 }),
+        ],
+      },
+      {
+        id: "valuation",
+        title: "Valuation",
+        column: "5-year average",
+        rows: [
+          row("pe", "Price to earnings", "times", 47.23, { kind: "average", value: 131.4 }),
+          row("p_fcf", "Price to free cash flow", "times", 0, null, []),
+          row("fcf_yield", "Free cash flow yield", "percent", 1.96, {
+            kind: "average",
+            value: 1.75,
+          }),
+          row("shares", "Shares outstanding", "shares", 24.1e9, { value: -0.9 }),
+          row("buybacks_12m", "Buybacks, 12 months", "money", 0, { kind: "none" }),
+          row("dividend_yield", "Dividend yield", "percent2", 0.03, { kind: "points", value: 0 }),
+          row(
+            "your_dividends",
+            "Your dividends, 12 months",
+            "euros",
+            1.26,
+            {
+              kind: "note",
+              note: "before tax",
+            },
+            [],
+          ),
+        ],
+      },
+    ],
+  };
+}
+
+export const NO_FIGURES: Figures = {
+  isin: "US0000000001",
+  available: false,
+  quarter_end: null,
+  filed: null,
+  currency: null,
+  quarters: 0,
+  blocks: [],
+};
 
 // The Market page on the evening of Sunday, 6 December 2026: exchanges closed on Friday,
 // Bitcoin trading, silver with a daily value only, and Brent delivered by no source.

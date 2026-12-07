@@ -89,7 +89,7 @@ describe("Positions", () => {
       within(group)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Currency", "Kind"]);
+    ).toEqual(["Currency", "Kind", "Company size"]);
 
     expect(within(section).getByText("US dollar")).toBeInTheDocument();
     expect(within(section).getByText("75.0%")).toBeInTheDocument();
@@ -100,6 +100,12 @@ describe("Positions", () => {
     expect(within(section).getByText("Companies")).toBeInTheDocument();
     expect(within(section).getByText("Funds")).toBeInTheDocument();
     expect(within(section).queryByText("US dollar")).not.toBeInTheDocument();
+
+    await userEvent.click(within(group).getByRole("button", { name: "Company size" }));
+    expect(within(section).getByText("$200bn to $1tn")).toBeInTheDocument();
+    expect(within(section).getByText("60.0%")).toBeInTheDocument();
+    expect(within(section).getByText("Not a company")).toBeInTheDocument();
+    expect(within(section).queryByText("Companies")).not.toBeInTheDocument();
   });
 
   it("lists what moved net worth, the largest gain first", async () => {

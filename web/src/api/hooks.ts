@@ -35,6 +35,13 @@ export function usePosition(isin: string, range: Range) {
   });
 }
 
+export function useFigures(isin: string) {
+  return useQuery({
+    queryKey: ["figures", isin],
+    queryFn: () => unwrap(api.GET("/api/positions/{isin}/figures", { params: { path: { isin } } })),
+  });
+}
+
 export function useMarket(range: Range) {
   return useQuery({
     queryKey: ["market", range],

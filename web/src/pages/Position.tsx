@@ -1,21 +1,34 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, type Position as PositionData, type Range } from "../api/client";
-import { useMeta, usePosition } from "../api/hooks";
+import {
+  ApiError,
+  type FigureBlock,
+  type FigureRow,
+  type Position as PositionData,
+  type Range,
+} from "../api/client";
+import { useFigures, useMeta, usePosition } from "../api/hooks";
 import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
 import { LineChart } from "../components/LineChart";
+import { Sparkline } from "../components/Sparkline";
 import {
+  amount,
   calendarDay,
   cents,
   count,
   eur,
   isoDay,
   pct,
+  percent,
+  perShare,
+  points,
   price,
   priceShort,
   share,
+  sharesOut,
   signedEur,
   signedPrice,
+  times,
 } from "../format";
 import { RANGES, WORDS, whenOf } from "../ranges";
 
@@ -70,9 +83,17 @@ export function Position() {
               .join(", ")}
           </div>
         </div>
+        {data.kind === "company" ? (
+          <div className="pills">
+            <span className="pill label-pill">
+              Company size: {data.size ?? <span className="muted">Not available</span>}
+            </span>
+          </div>
+        ) : null}
       </div>
       <Tiles data={data} />
       <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
+      <KeyFigures isin={data.isin} />
       <Buys data={data} />
     </>
   );
@@ -205,6 +226,108 @@ function PriceChart({
         startLabel={first ? when(first) : ""}
         endLabel={data.intraday ? "Now" : "Today"}
       />
+    </section>
+  );
+}
+
+// --- key figures ---
+
+function figure(unit: FigureRow["unit"], value: number, currency: string | null): string {
+  switch (unit) {
+    case "money":
+      return amount(value, currency);
+    case "per_share":
+      return perShare(value, currency);
+    case "percent":
+      return percent(value);
+    case "percent2":
+      return percent(value, 2);
+    case "times":
+      return times(value);
+    case "shares":
+      return sharesOut(value);
+    case "euros":
+      return perShare(value, "EUR");
+  }
+}
+
+function changeText(row: FigureRow, currency: string | null): string | null {
+  const change = row.change;
+  if (!change) return null;
+  if (change.kind === "none") return "none";
+  if (change.kind === "note") return change.note ?? null;
+  if (change.value === null || change.value === undefined) return null;
+  if (change.kind === "percent") return pct(change.value);
+  if (change.kind === "points") return points(change.value);
+  if (change.kind === "was") return `was ${figure(row.unit, change.value, currency)}`;
+  return figure(row.unit, change.value, currency);
+}
+
+function Block({
+  block,
+  currency,
+  quarters,
+}: {
+  block: FigureBlock;
+  currency: string | null;
+  quarters: number;
+}) {
+  return (
+    <section className="figure-block" aria-label={block.title}>
+      <div className="figure-row figure-head">
+        <h3>{block.title}</h3>
+        <span>Latest</span>
+        <span>{block.column}</span>
+        <span>{quarters === 1 ? "1 quarter" : `${quarters} quarters`}</span>
+      </div>
+      {block.rows.map((row) => {
+        const change = changeText(row, currency);
+        return (
+          <div key={row.id} className="figure-row">
+            <span>{row.label}</span>
+            {row.value === null ? (
+              <span className="figure-none">Not available</span>
+            ) : (
+              <span className="figure-value">{figure(row.unit, row.value, currency)}</span>
+            )}
+            {row.value === null ? (
+              <span />
+            ) : change === null ? (
+              <span className="figure-none">Not available</span>
+            ) : (
+              <span className={`figure-change ${row.change?.tone ?? "flat"}`}>{change}</span>
+            )}
+            <Sparkline values={row.trend} />
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function KeyFigures({ isin }: { isin: string }) {
+  const figures = useFigures(isin);
+  const data = figures.data;
+  return (
+    <section className="card" aria-busy={figures.isPending}>
+      <div className="card-head baseline">
+        <h2>Key figures</h2>
+        {data?.available && data.quarter_end ? (
+          <span className="small muted">
+            Quarter to {calendarDay(data.quarter_end)}
+            {data.filed ? ` · reported ${calendarDay(data.filed)}` : ""}
+          </span>
+        ) : null}
+      </div>
+      {data?.available ? (
+        <div className="figure-blocks">
+          {data.blocks.map((block) => (
+            <Block key={block.id} block={block} currency={data.currency} quarters={data.quarters} />
+          ))}
+        </div>
+      ) : figures.isPending ? null : (
+        <div className="empty-row">Not available</div>
+      )}
     </section>
   );
 }
