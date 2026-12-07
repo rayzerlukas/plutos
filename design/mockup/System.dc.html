@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>plutos system</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;background:#0e0d0b}
+a{color:#f2efe6}a:hover{color:#c9a24a}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #0e0d0b; color: #f2efe6; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; padding: 0 20px 48px">
+<div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-top: 12px; border-bottom: 1px solid rgba(255,255,255,0.10)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 32px">
+<span style="display: flex; align-items: center; gap: 10px; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600; letter-spacing: -0.02em"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px; fill: none; stroke: #c9a24a; stroke-width: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H9"></path></svg>plutos</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 0 22px">
+<a href="Main.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Overview</a>
+<a href="Positions.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Positions</a>
+<a href="Reports.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Reports</a>
+<a href="Market.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Market</a>
+<a href="#top" style="padding: 14px 0 12px; font-weight: 600; text-decoration: none; border-bottom: 2px solid #c9a24a">System</a>
+<a href="Settings.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Settings</a>
+</nav>
+</div>
+<span style="font-size: 13px; color: #a39f94">Sample data · as of 6 Dec, 22:06</span>
+</header>
+
+<div id="top" style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding-top: 8px">
+<div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 44px; line-height: 1.05; font-weight: 600; letter-spacing: -0.02em">System</h1>
+<p style="margin: 8px 0 0; color: #a39f94">What runs in the background, whether the sources answer and what it costs.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.10); font-size: 14px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #53c556"></span>4 of 5 sources fine</span>
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; border: 1px solid #c9a24a; font-size: 14px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #c9a24a"></span>1 warning: EODHD news slow</span>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
+<div style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 14px 16px"><div style="font-size: 12px; color: #a39f94">{{ t.label }}</div><div style="margin-top: 4px; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 600">{{ t.value }}</div><div style="font-size: 12px; color: #a39f94">{{ t.sub }}</div></div>
+</sc-for>
+</div>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">What the pipeline is doing</h2>
+<p style="margin: 4px 0 0; font-size: 13px; color: #a39f94">Now: idle. Prices refresh every 15 minutes, next at 22:15. Next full run tomorrow at 05:30. Nothing is queued.</p>
+</div>
+<button type="button" style="height: 44px; padding: 0 16px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; background: transparent; color: #f2efe6; font: inherit; font-weight: 500; cursor: pointer">Run now</button>
+</div>
+<div>
+<div style="margin-bottom: 8px; font-size: 13px; color: #a39f94">Last full run · today 05:30 · 4 min 28 s · every step finished</div>
+<div style="overflow-x: auto">
+<ol style="list-style: none; margin: 0; padding: 0; min-width: 900px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="7">
+<li style="display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 10px; background: #24221e; border: 1px solid {{ s.border }}">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a39f94"><span style="flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: {{ s.badge }}; color: #171613; font-weight: 600">{{ s.n }}</span>{{ s.time }}</span>
+<span style="font-weight: 600">{{ s.name }}</span>
+<span style="font-size: 13px; color: #c9c5b9">{{ s.out }}</span>
+<span style="font-size: 12px; color: {{ s.noteColor }}">{{ s.note }}</span>
+</li>
+</sc-for>
+</ol>
+</div>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 760px; font-size: 14px; font-variant-numeric: tabular-nums">
+<div style="display: grid; grid-template-columns: 1.1fr 1.6fr 0.9fr 2.4fr 0.7fr; column-gap: 16px; padding-bottom: 8px; font-size: 12px; color: #a39f94">
+<span>Started</span><span>Job</span><span style="text-align: right">Took</span><span>Result</span><span style="text-align: right">Cost</span>
+</div>
+<sc-for list="{{runs}}" as="r" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 1.1fr 1.6fr 0.9fr 2.4fr 0.7fr; column-gap: 16px; align-items: center; min-height: 44px; border-top: 1px solid #2b2925">
+<span style="color: #a39f94">{{ r.when }}</span><span style="font-weight: 500">{{ r.job }}</span><span style="text-align: right">{{ r.took }}</span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{ r.dot }}"></span>{{ r.result }}</span>
+<span style="text-align: right">{{ r.cost }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Sources</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: #a39f94">
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 14px; border-radius: 2px; background: #2f7d36"></span>Fine</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 14px; border-radius: 2px; background: #c9a24a"></span>Slow or retried</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 14px; border-radius: 2px; background: #f08f90"></span>Failed</span>
+</div>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 900px; font-size: 14px; font-variant-numeric: tabular-nums">
+<div style="display: grid; grid-template-columns: 1.8fr 1.5fr 1fr 0.8fr 1.5fr 150px; column-gap: 16px; padding-bottom: 8px; font-size: 12px; color: #a39f94">
+<span>Source</span><span>Status</span><span>Last answer</span><span style="text-align: right">Answer time</span><span>Used today</span><span>Last 14 days</span>
+</div>
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="7">
+<div style="display: grid; grid-template-columns: 1.8fr 1.5fr 1fr 0.8fr 1.5fr 150px; column-gap: 16px; align-items: center; min-height: 52px; border-top: 1px solid #2b2925">
+<span><span style="display: block; font-weight: 500">{{ s.name }}</span><span style="display: block; font-size: 12px; color: #a39f94">{{ s.use }}</span></span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{ s.dot }}"></span>{{ s.status }}</span>
+<span style="color: #a39f94">{{ s.last }}</span>
+<span style="text-align: right">{{ s.ms }}</span>
+<span>{{ s.used }}</span>
+<span role="img" aria-label="{{ s.aria }}" style="display: flex; gap: 2px">
+<sc-for list="{{ s.days }}" as="d" hint-placeholder-count="14">
+<span style="flex: 1 1 0; height: 18px; border-radius: 2px; background: {{ d }}"></span>
+</sc-for>
+</span>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 24px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">What it costs</h2>
+<div style="margin-top: 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px">
+<span><span style="font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600">{{ costTotal }}</span> <span style="color: #a39f94">{{ costWords }}</span></span>
+<span style="font-size: 14px; color: #a39f94">{{ costMonth }}</span>
+</div>
+</div>
+<div role="group" aria-label="Cost view" style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{views}}" as="r" hint-placeholder-count="2">
+<button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; background: {{ r.bg }}; color: {{ r.fg }}">{{ r.label }}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 14px">
+<sc-for list="{{legend}}" as="l" hint-placeholder-count="3">
+<span style="display: flex; align-items: center; gap: 8px"><span style="width: 10px; height: 10px; border-radius: 2px; background: {{ l.color }}"></span>{{ l.label }} <span style="font-weight: 600">{{ l.total }}</span></span>
+</sc-for>
+</div>
+
+<div style="padding-left: 52px">
+<div style="position: relative; height: 200px">
+<sc-for list="{{ticks}}" as="t" hint-placeholder-count="3">
+<div style="position: absolute; left: 0; right: 0; top: {{ t.top }}; border-top: 1px solid #2b2925"><span style="position: absolute; left: -52px; top: -9px; font-size: 12px; color: #a39f94; font-variant-numeric: tabular-nums">{{ t.label }}</span></div>
+</sc-for>
+<sc-if value="{{ perDay }}" hint-placeholder-val="{{ true }}">
+<div role="img" aria-label="Cost per day for the last 30 days, stacked by job" style="position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 4px">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="30">
+<div title="{{ d.tip }}" style="flex: 1 1 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px">
+<div style="height: {{ d.h3 }}; background: #c9a24a; border-radius: 2px 2px 0 0"></div>
+<div style="height: {{ d.h2 }}; background: #84b9f3"></div>
+<div style="height: {{ d.h1 }}; background: #257de0"></div>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ running }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; top: {{ budgetTop }}; border-top: 1px dashed #f2efe6"><span style="position: absolute; right: 0; top: -22px; font-size: 12px; background: #171613; padding-left: 6px">Budget, €20 a month</span></div>
+<svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-label="Running total of agent cost this month against the monthly budget" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible">
+<path d="{{ runArea }}" style="fill: #c9a24a; fill-opacity: 0.1; stroke: none"></path>
+<path d="{{ runLine }}" style="fill: none; stroke: #c9a24a; stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke"></path>
+<path d="{{ runAhead }}" style="fill: none; stroke: #8f8b80; stroke-width: 2px; stroke-dasharray: 2 6; vector-effect: non-scaling-stroke"></path>
+</svg>
+</sc-if>
+</div>
+<div style="display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: #a39f94">
+<span>{{ axisStart }}</span><span>{{ axisMid }}</span><span>{{ axisEnd }}</span>
+</div>
+</div>
+<p style="margin: 0; font-size: 13px; color: #a39f94">Agent runs are valued at list prices per token, so jobs can be compared. The data plan fee is not included. Price refreshes use no agent and cost nothing here.</p>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 1 1 340px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px">
+<h2 style="margin: 0 0 10px; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Stored data</h2>
+<sc-for list="{{store}}" as="o" hint-placeholder-count="6">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #2b2925"><span style="color: #a39f94">{{ o.label }}</span><span style="font-weight: 500; text-align: right; font-variant-numeric: tabular-nums">{{ o.value }}</span></div>
+</sc-for>
+</section>
+<section style="flex: 1 1 340px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Warnings</h2>
+<span style="font-size: 13px; color: #a39f94">Last 7 days · 3 warnings, 0 failures</span>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0">
+<li style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #2b2925"><span style="flex: none; width: 96px; font-size: 13px; color: #a39f94">Today, 12:00</span><span><span style="font-weight: 600">EODHD news slow.</span> <span style="color: #c9c5b9">Answered after 2 retries, the scan finished 14 seconds late.</span></span></li>
+<li style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #2b2925"><span style="flex: none; width: 96px; font-size: 13px; color: #a39f94">2 Dec, 05:31</span><span><span style="font-weight: 600">Broker report late.</span> <span style="color: #c9c5b9">Arrived 4 minutes after the morning run started. The run waited for it.</span></span></li>
+<li style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid #2b2925"><span style="flex: none; width: 96px; font-size: 13px; color: #a39f94">30 Nov, 16:20</span><span><span style="font-weight: 600">One symbol without a price.</span> <span style="color: #c9c5b9">SpaceX had no price for 20 minutes. The last known price was shown, marked as old.</span></span></li>
+</ul>
+</section>
+</div>
+
+<p style="margin: 0; font-size: 12px; color: #a39f94">Every figure, time and warning on this page is invented for the mockup.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2300}}'>
+class Component extends DCLogic {
+  costs() {
+    if (this._c) return this._c;
+    var s = 37, rand = function () { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    var reads = { 25: 0.88, 23: 0.79, 16: 0.93, 3: 0.84 }, out = [];
+    for (var back = 29; back >= 0; back--) out.push({ back: back, morning: 0.16 + rand() * 0.1, news: 0.14 + rand() * 0.12, read: reads[back] || 0 });
+    this._c = out;
+    return out;
+  }
+  renderVals() {
+    var self = this, st = this.state || {}, view = st.view || 'Per day';
+    var GREEN = '#53c556', GOLD = '#c9a24a', FINE = '#2f7d36', FAIL = '#f08f90';
+    var money = function (x) { return '€' + x.toFixed(2); };
+    var day = function (back) { return new Date(2026, 11, 6 - back).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+    var C = this.costs(), sum = function (list, key) { return list.reduce(function (t, d) { return t + d[key]; }, 0); };
+    var month = C.filter(function (d) { return d.back < 6; });
+    var tot30 = sum(C, 'morning') + sum(C, 'news') + sum(C, 'read'), totMonth = sum(month, 'morning') + sum(month, 'news') + sum(month, 'read');
+    var perDay = view === 'Per day', ticks = [], days = [], runLine = '', runArea = '', runAhead = '', budgetTop = '0%';
+    if (perDay) {
+      var top = 1.5;
+      [0, 0.5, 1, 1.5].forEach(function (t) { ticks.push({ top: (100 - t / top * 100).toFixed(2) + '%', label: money(t) }); });
+      days = C.map(function (d) {
+        var h = function (v) { return (v / top * 100).toFixed(2) + '%'; };
+        return { h1: h(d.morning), h2: h(d.news), h3: h(d.read), tip: day(d.back) + ': ' + money(d.morning + d.news + d.read) + (d.read ? ', with an earnings read' : '') };
+      });
+    } else {
+      var cap = 24, X = function (dd) { return (dd - 1) / 30 * 1000; }, Y = function (v) { return 200 - v / cap * 200; };
+      [0, 5, 10, 15, 20].forEach(function (t) { ticks.push({ top: (100 - t / cap * 100).toFixed(2) + '%', label: '€' + t }); });
+      var run = 0, pts = ['M0 200'];
+      month.slice().reverse().forEach(function (d, i) { run += d.morning + d.news + d.read; pts.push('L' + X(i + 2).toFixed(1) + ' ' + Y(run).toFixed(1)); });
+      runLine = pts.join(' ');
+      runArea = runLine + ' L' + X(7).toFixed(1) + ' 200 Z';
+      var rate = tot30 / 30;
+      runAhead = 'M' + X(7).toFixed(1) + ' ' + Y(run).toFixed(1) + ' L1000 ' + Y(run + rate * 25).toFixed(1);
+      budgetTop = (100 - 20 / cap * 100).toFixed(2) + '%';
+    }
+    var strip = function (marks) { var out = []; for (var i = 0; i < 14; i++) out.push(marks[i] === 1 ? GOLD : marks[i] === 2 ? FAIL : FINE); return out; };
+    var src = function (name, use, status, state, last, ms, used, marks) {
+      var warn = 0, fail = 0;
+      for (var k in marks) { if (marks[k] === 1) warn++; else fail++; }
+      return { name: name, use: use, status: status, dot: state ? GOLD : GREEN, last: last, ms: ms, used: used, days: strip(marks), aria: 'Last 14 days: ' + (14 - warn - fail) + ' fine, ' + warn + ' slow, ' + fail + ' failed' };
+    };
+    var step = function (n, time, name, out, note, warn) { return { n: n, time: time, name: name, out: out, note: note, border: warn ? GOLD : '#2b2925', badge: warn ? GOLD : GREEN, noteColor: warn ? GOLD : '#a39f94' }; };
+    var run2 = function (when, job, took, result, cost, warn) { return { when: when, job: job, took: took, result: result, cost: cost, dot: warn ? GOLD : GREEN }; };
+    var button = function (label) { var on = label === view; return { label: label, on: on, bg: on ? GOLD : 'transparent', fg: on ? '#171613' : '#f2efe6', pick: function () { self.setState({ view: label }); } }; };
+
+    return {
+      tiles: [
+        { label: 'Pipeline', value: 'Idle', sub: 'next price refresh 22:15' },
+        { label: 'Last full run', value: '05:30', sub: '4 min 28 s · all steps fine' },
+        { label: 'Storage used', value: '1.4 GB', sub: 'prices, news and reads' },
+        { label: 'Agent cost, December', value: money(totMonth), sub: 'of €20 budget' }
+      ],
+      steps: [
+        step(1, '05:30:02 · 6 s', 'Positions', '11 positions read', 'no change since yesterday'),
+        step(2, '05:30:08 · 21 s', 'Prices', '19 symbols', 'all priced'),
+        step(3, '05:30:29 · 14 s', 'Filings', '9 companies checked on EDGAR', '1 new filing'),
+        step(4, '05:30:43 · 1 min 05 s', 'News', '38 arrived linked to your symbols', '46 general read, 5 linked by plutos'),
+        step(5, '05:31:48 · 1 min 48 s', 'Write', '5 entries written', 'no read due'),
+        step(6, '05:33:36 · 52 s', 'Sceptic check', '14 claims checked', '1 claim removed', true),
+        step(7, '05:34:28 · 2 s', 'Publish', 'Overview updated', '5 new entries live')
+      ],
+      runs: [
+        run2('Today, 22:00', 'Price refresh', '3 s', '19 symbols priced', '€0.00'),
+        run2('Today, 18:00', 'News scan', '58 s', '31 articles read, 2 entries', money(C[29].news * 0.33)),
+        run2('Today, 12:00', 'News scan', '1 min 12 s', 'EODHD news slow, 2 retries, 1 entry', money(C[29].news * 0.36), true),
+        run2('Today, 05:30', 'Morning run', '4 min 28 s', '5 entries, 1 claim removed', money(C[29].morning)),
+        run2('3 Dec, 01:10', 'Earnings read, CrowdStrike', '9 min 30 s', 'Read written, 2 claims removed', money(C[26].read)),
+        run2('2 Dec, 05:30', 'Morning run', '8 min 41 s', 'Waited 4 min for the broker report', money(C[25].morning), true)
+      ],
+      sources: [
+        src('EODHD', 'Prices and news', 'News slow, 2 retries', 1, '22:00', '180 ms', '1,064 price calls · 3 news scans', { 3: 1, 6: 1, 10: 2, 13: 1 }),
+        src('IBKR Flex query', 'Positions and buys', 'Fine', 0, '05:30', '2.1 s', '1 report', { 9: 1 }),
+        src('BitBox02 wallet', 'Amount held and buys', 'Fine', 0, '22:00', '310 ms', '56 checks', {}),
+        src('SEC EDGAR', 'Company figures and reports', 'Fine', 0, '05:30', '620 ms', '9 companies checked', {}),
+        src('Claude', 'Agents', 'Fine', 0, '18:00', 'n/a', '3 runs · ' + money(C[29].morning + C[29].news * 0.69), {})
+      ],
+      views: [button('Per day'), button('This month against budget')],
+      perDay: perDay, running: !perDay, ticks: ticks, days: days, runLine: runLine, runArea: runArea, runAhead: runAhead, budgetTop: budgetTop,
+      costTotal: perDay ? money(tot30) : money(totMonth), costWords: perDay ? 'in the last 30 days' : 'so far in December',
+      costMonth: perDay ? money(totMonth) + ' so far in December · budget €20 a month' : 'on course for about ' + money(totMonth + tot30 / 30 * 25) + ' by 31 Dec · budget €20',
+      legend: [
+        { label: 'Morning run', color: '#257de0', total: money(sum(perDay ? C : month, 'morning')) },
+        { label: 'News scans', color: '#84b9f3', total: money(sum(perDay ? C : month, 'news')) },
+        { label: 'Earnings reads', color: '#c9a24a', total: money(sum(perDay ? C : month, 'read')) }
+      ],
+      axisStart: perDay ? day(29) : '1 Dec', axisMid: perDay ? day(15) : '16 Dec', axisEnd: perDay ? 'Today' : '31 Dec',
+      store: [
+        { label: 'plutos version', value: '0.4.0 · updated 28 Nov' },
+        { label: 'Storage used', value: '1.4 GB' },
+        { label: 'Price points stored', value: '2.1 million' },
+        { label: 'News entries kept', value: '212' },
+        { label: 'Earnings reads kept', value: '9' },
+        { label: 'Last backup', value: 'Today, 03:00 · fine' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

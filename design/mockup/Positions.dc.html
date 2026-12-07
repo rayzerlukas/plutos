@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>plutos positions</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;background:#0e0d0b}
+a{color:#f2efe6}a:hover{color:#c9a24a}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #0e0d0b; color: #f2efe6; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; padding: 0 20px 48px">
+<div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-top: 12px; border-bottom: 1px solid rgba(255,255,255,0.10)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 32px">
+<span style="display: flex; align-items: center; gap: 10px; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600; letter-spacing: -0.02em"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px; fill: none; stroke: #c9a24a; stroke-width: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H9"></path></svg>plutos</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 0 22px">
+<a href="Main.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Overview</a>
+<a href="#top" style="padding: 14px 0 12px; font-weight: 600; text-decoration: none; border-bottom: 2px solid #c9a24a">Positions</a>
+<a href="Reports.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Reports</a>
+<a href="Market.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Market</a>
+<a href="System.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">System</a>
+<a href="Settings.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Settings</a>
+</nav>
+</div>
+<span style="font-size: 13px; color: #a39f94">Sample data · prices 15 minutes old · positions from 05:30</span>
+</header>
+
+<div id="top" style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding-top: 8px">
+<div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 44px; line-height: 1.05; font-weight: 600; letter-spacing: -0.02em">Positions</h1>
+<p style="margin: 8px 0 0; color: #a39f94">11 positions worth €24,000. Where the money sits, how it is spread and what moved it.</p>
+</div>
+<div role="group" aria-label="Time range for the whole page" style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{ranges}}" as="r" hint-placeholder-count="8">
+<button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-width: 46px; height: 44px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; background: {{ r.bg }}; color: {{ r.fg }}">{{ r.label }}</button>
+</sc-for>
+</div>
+</div>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Where the money sits</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 13px; color: #a39f94">
+<span>Size is value · colour is the price change, {{ rangeText }}</span>
+<span style="display: flex; align-items: center; gap: 6px">fell<span style="display: flex; gap: 2px"><span style="width: 16px; height: 12px; border-radius: 2px; background: #8f2f30"></span><span style="width: 16px; height: 12px; border-radius: 2px; background: #5c2a2a"></span><span style="width: 16px; height: 12px; border-radius: 2px; background: #383838"></span><span style="width: 16px; height: 12px; border-radius: 2px; background: #1f5a2a"></span><span style="width: 16px; height: 12px; border-radius: 2px; background: #2a7a34"></span></span>rose</span>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<div style="flex: 3 1 480px; min-width: 0; position: relative; height: 340px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="11">
+<a href="{{ t.href }}" title="{{ t.tip }}" aria-label="{{ t.tip }}" style="position: absolute; left: {{ t.left }}; top: {{ t.top }}; width: {{ t.width }}; height: {{ t.height }}; box-sizing: border-box; border: 1px solid #171613; border-radius: 4px; background: {{ t.bg }}; overflow: hidden; text-decoration: none; color: #f2efe6; display: flex; flex-direction: column; justify-content: space-between; padding: {{ t.pad }}">
+<sc-if value="{{ t.big }}" hint-placeholder-val="{{ true }}">
+<span style="font-weight: 600; line-height: 1.2">{{ t.name }}</span>
+<span style="font-size: 13px; font-variant-numeric: tabular-nums">{{ t.share }} · {{ t.delta }}</span>
+</sc-if>
+<sc-if value="{{ t.small }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 12px; font-weight: 600">{{ t.tick }}</span>
+</sc-if>
+</a>
+</sc-for>
+</div>
+<div style="flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-content: start">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4">
+<div style="border: 1px solid #2b2925; border-radius: 10px; padding: 12px 14px"><div style="font-size: 12px; color: #a39f94">{{ s.label }}</div><div style="margin-top: 2px; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">{{ s.value }}</div><div style="font-size: 12px; color: #a39f94">{{ s.sub }}</div></div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 1 1 440px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">How it is spread</h2>
+<div role="group" aria-label="Spread by" style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{bys}}" as="r" hint-placeholder-count="4">
+<button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="height: 44px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: {{ r.bg }}; color: {{ r.fg }}">{{ r.label }}</button>
+</sc-for>
+</div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #c9c5b9">{{ spreadHead }}</p>
+<div>
+<sc-for list="{{spread}}" as="g" hint-placeholder-count="6">
+<div title="{{ g.tip }}" style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.6fr) 54px; column-gap: 12px; align-items: center; min-height: 50px; padding: 4px 0; box-sizing: border-box; border-top: 1px solid #2b2925">
+<span><span style="display: block; font-weight: 500">{{ g.label }}</span><span style="display: block; font-size: 12px; color: #a39f94">{{ g.members }}</span></span>
+<span style="display: block; height: 12px"><span style="display: block; width: {{ g.width }}; height: 12px; border-radius: 0 4px 4px 0; background: #338ced"></span></span>
+<span style="text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{ g.share }}</span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="flex: 1 1 440px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">What moved your net worth</h2>
+<span style="font-size: 13px; color: #a39f94">{{ rangeHead }}</span>
+</div>
+<p style="margin: 0; font-size: 14px; color: #c9c5b9"><span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: {{ moveColor }}">{{ moveTotal }}</span> from price moves, in euros per position.</p>
+<div>
+<sc-for list="{{moves}}" as="c" hint-placeholder-count="11">
+<div title="{{ c.tip }}" style="display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) 76px; column-gap: 12px; align-items: center; min-height: 36px; border-top: 1px solid #2b2925">
+<a href="{{ c.href }}" style="font-weight: 500; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ c.name }}</a>
+<span style="position: relative; display: block; height: 36px"><span style="position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid #47443d"></span><span style="position: absolute; top: 11px; left: {{ c.left }}; width: {{ c.width }}; height: 14px; border-radius: {{ c.radius }}; background: {{ c.color }}"></span></span>
+<span style="text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; color: {{ c.color }}">{{ c.value }}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Paid and worth now</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: #a39f94">
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 0 3px 3px 0; background: #338ced"></span>Worth now</span>
+<span style="display: flex; align-items: center; gap: 6px"><span style="width: 2px; height: 14px; background: #f2efe6"></span>What you paid</span>
+<span>Change follows the range: {{ rangeHead }}</span>
+</div>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 920px; font-size: 14px; font-variant-numeric: tabular-nums">
+<div style="display: grid; grid-template-columns: 1.7fr 1.3fr 0.8fr 2fr 0.8fr 1.2fr 1fr 0.8fr; column-gap: 14px; padding-bottom: 8px; font-size: 12px; color: #a39f94">
+<span>Position</span><span>Sector</span><span style="text-align: right">Paid</span><span>Paid against worth</span><span style="text-align: right">Worth now</span><span style="text-align: right">Gain since buying</span><span>{{ rangeHead }}</span><span style="text-align: right">Change</span>
+</div>
+<sc-for list="{{rows}}" as="h" hint-placeholder-count="11">
+<a href="{{ h.href }}" title="{{ h.tip }}" style="display: grid; grid-template-columns: 1.7fr 1.3fr 0.8fr 2fr 0.8fr 1.2fr 1fr 0.8fr; column-gap: 14px; align-items: center; min-height: 48px; border-top: 1px solid #2b2925; text-decoration: none">
+<span><span style="font-weight: 500">{{ h.name }}</span> <span style="color: #a39f94; font-size: 12px">{{ h.tick }}</span></span>
+<span style="color: #a39f94">{{ h.sector }}</span>
+<span style="text-align: right">{{ h.paid }}</span>
+<span style="position: relative; display: block; height: 22px"><span style="position: absolute; left: 0; top: 5px; width: {{ h.bar }}; height: 12px; border-radius: 0 4px 4px 0; background: #338ced"></span><span style="position: absolute; left: {{ h.mark }}; top: 0; width: 2px; height: 22px; background: #f2efe6; box-shadow: 0 0 0 2px #171613"></span></span>
+<span style="text-align: right">{{ h.value }}</span>
+<span style="text-align: right; font-weight: 500; color: {{ h.gColor }}">{{ h.gain }}</span>
+<svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" style="width: 100%; height: 28px; overflow: visible"><path d="{{ h.spark }}" style="fill: none; stroke: #8f8b80; stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke"></path></svg>
+<span style="text-align: right; font-weight: 500; color: {{ h.dColor }}">{{ h.delta }}</span>
+</a>
+</sc-for>
+<div style="display: grid; grid-template-columns: 1.7fr 1.3fr 0.8fr 2fr 0.8fr 1.2fr 1fr 0.8fr; column-gap: 14px; align-items: center; min-height: 48px; border-top: 1px solid #47443d; font-weight: 600">
+<span>All positions</span><span></span><span style="text-align: right">{{ sumPaid }}</span><span></span><span style="text-align: right">€24,000</span><span style="text-align: right; color: {{ sumColor }}">{{ sumGain }}</span><span></span><span></span>
+</div>
+</div>
+</div>
+</section>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">What moves together</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: #a39f94">
+<span>0, moves on its own</span>
+<span style="display: flex; gap: 2px"><sc-for list="{{scale}}" as="c" hint-placeholder-count="5"><span style="width: 22px; height: 12px; border-radius: 2px; background: {{ c }}"></span></sc-for></span>
+<span>1, moves as one</span>
+</div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #c9c5b9">Nvidia, AMD and TSMC move almost as one, and they are 36.3% of your net worth. The gold miners fund moves least with the rest. Daily price moves over the last year.</p>
+<div style="overflow-x: auto">
+<div style="min-width: 780px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-variant-numeric: tabular-nums">
+<div style="display: grid; grid-template-columns: 60px repeat(11, minmax(0, 1fr)); gap: 2px">
+<span></span>
+<sc-for list="{{heatHead}}" as="t" hint-placeholder-count="11"><span style="text-align: center; color: #a39f94; padding-bottom: 4px">{{ t }}</span></sc-for>
+</div>
+<sc-for list="{{heat}}" as="r" hint-placeholder-count="11">
+<div style="display: grid; grid-template-columns: 60px repeat(11, minmax(0, 1fr)); gap: 2px">
+<span style="display: flex; align-items: center; color: #a39f94">{{ r.tick }}</span>
+<sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="11"><span title="{{ c.tip }}" style="display: flex; align-items: center; justify-content: center; height: 30px; border-radius: 2px; background: {{ c.bg }}; color: {{ c.fg }}; font-weight: 500">{{ c.text }}</span></sc-for>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Watchlist and yardsticks</h2>
+<p style="margin: 4px 0 0; font-size: 13px; color: #a39f94">Things you do not own. Together with your positions this is everything plutos fetches prices and news for.</p>
+</div>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">{{ symbolCount }}</span>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 640px; font-size: 14px; font-variant-numeric: tabular-nums">
+<div style="display: grid; grid-template-columns: 2fr 1.3fr 1.4fr 0.8fr 60px; column-gap: 14px; padding-bottom: 8px; font-size: 12px; color: #a39f94">
+<span>Name</span><span>Why it is here</span><span>{{ rangeHead }}</span><span style="text-align: right">Change</span><span></span>
+</div>
+<sc-for list="{{watch}}" as="w" hint-placeholder-count="8">
+<div style="display: grid; grid-template-columns: 2fr 1.3fr 1.4fr 0.8fr 60px; column-gap: 14px; align-items: center; min-height: 46px; border-top: 1px solid #2b2925">
+<span><span style="font-weight: 500">{{ w.name }}</span> <span style="color: #a39f94; font-size: 12px">{{ w.where }}</span></span>
+<span style="color: #a39f94">{{ w.kind }}</span>
+<svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" style="width: 100%; height: 28px; overflow: visible"><path d="{{ w.spark }}" style="fill: none; stroke: #8f8b80; stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke"></path></svg>
+<span style="text-align: right; font-weight: 500; color: {{ w.dColor }}">{{ w.delta }}</span>
+<span style="display: flex; justify-content: flex-end"><sc-if value="{{ w.mine }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ w.drop }}" aria-label="{{ w.aria }}" style="width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #a39f94; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></sc-if></span>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 560px; padding-top: 14px; border-top: 1px solid #2b2925">
+<label for="watch-add" style="font-size: 13px; color: #a39f94">Add to the watchlist by ticker</label>
+<input id="watch-add" type="text" value="{{ draft }}" onChange="{{ typeDraft }}" placeholder="Type a ticker, for example SAP" autocomplete="off" autocapitalize="characters" spellcheck="false" style="height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit; text-transform: uppercase">
+<div style="font-size: 13px; color: #a39f94">Tickers are looked up at EODHD. A ticker is added only if plutos gets prices for its exchange: Nasdaq, NYSE, XETRA, Euronext, London.</div>
+<sc-if value="{{ hasMatches }}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid #47443d; border-radius: 8px; overflow: hidden; background: #24221e">
+<sc-for list="{{matches}}" as="r" hint-placeholder-count="2">
+<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 52px; padding: 0 6px 0 12px; border-bottom: 1px solid #2b2925">
+<span><span style="font-weight: 600; color: {{ r.fg }}">{{ r.ticker }}</span> <span style="color: #c9c5b9">{{ r.name }}</span> <span style="font-size: 13px; color: #a39f94">· {{ r.exchange }}</span></span>
+<sc-if value="{{ r.can }}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{ r.add }}" aria-label="{{ r.aria }}" style="height: 44px; padding: 0 16px; border: 1px solid #c9a24a; border-radius: 8px; background: transparent; color: #f2efe6; font: inherit; font-weight: 500; cursor: pointer">Add</button>
+</sc-if>
+<sc-if value="{{ r.cannot }}" hint-placeholder-val="{{ false }}">
+<span style="padding-right: 8px; font-size: 13px; color: #a39f94">{{ r.why }}</span>
+</sc-if>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+<sc-if value="{{ noMatch }}" hint-placeholder-val="{{ false }}">
+<div style="font-size: 13px; color: #c9a24a">{{ noMatchText }}</div>
+</sc-if>
+</div>
+</section>
+
+<p style="margin: 0; font-size: 12px; color: #a39f94">Every figure on this page is invented for the mockup, including sectors' shares, company sizes and how much positions move together. "What moved your net worth" uses today's amounts for the whole range.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":3200}}'>
+class Component extends DCLogic {
+  walk(seed, drift, vol, end, d1) {
+    var N = 2200, s = seed, v = 1, out = [];
+    for (var i = 0; i < N; i++) { s = (s * 16807) % 2147483647; v = v * (1 + (s / 2147483647 - 0.5 + drift) * vol); out.push(v); }
+    if (d1) out[N - 1] = out[N - 2] * (1 + d1);
+    var k = end / out[N - 1];
+    return out.map(function (x) { return x * k; });
+  }
+  bridge(seed, pts, startV, endV, amp) {
+    var w = [0], s = seed;
+    for (var i = 1; i < pts; i++) { s = (s * 16807) % 2147483647; w.push(w[i - 1] + (s / 2147483647 - 0.5)); }
+    var endW = w[pts - 1];
+    return w.map(function (x, i) { var f = i / (pts - 1); return startV + (endV - startV) * f + (x - endW * f) * amp; });
+  }
+  squarify(items, W, H) {
+    var out = [], rest = items.slice(), x = 0, y = 0, w = W, h = H;
+    while (rest.length) {
+      var side = Math.min(w, h), row = [], sum = 0, best = Infinity;
+      while (rest.length) {
+        var nx = rest[0], s2 = sum + nx.a, mx = row.length ? row[0].a : nx.a;
+        var worst = Math.max(side * side * mx / (s2 * s2), s2 * s2 / (side * side * nx.a));
+        if (row.length && worst > best) break;
+        row.push(rest.shift()); sum = s2; best = worst;
+      }
+      var thick = sum / side, off = 0;
+      for (var i = 0; i < row.length; i++) {
+        var len = row[i].a / thick;
+        out.push(w >= h ? { it: row[i], x: x, y: y + off, w: thick, h: len } : { it: row[i], x: x + off, y: y, w: len, h: thick });
+        off += len;
+      }
+      if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    }
+    return out;
+  }
+  renderVals() {
+    var self = this, st = this.state || {}, range = st.range || '6M', by = st.by || 'Sector';
+    var GREEN = '#53c556', RED = '#eb6263', GREY = '#a39f94', GOLD = '#c9a24a';
+    var eur = function (x) { return (x < 0 ? '−€' : '€') + Math.round(Math.abs(x)).toLocaleString('en-GB'); };
+    var signed = function (x) { return (x >= 0 ? '+' : '−') + '€' + Math.round(Math.abs(x)).toLocaleString('en-GB'); };
+    var pct = function (x) { return (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) + '%'; };
+    var share = function (v) { return (v / 240).toFixed(1) + '%'; };
+    var tone = function (x) { return x >= 0 ? GREEN : RED; };
+    var short = range === '1D' || range === '1W';
+    var spans = { '1D': 1, '1W': 7, '1M': 30, '3M': 90, '6M': 180, '1Y': 365, '5Y': 1826, 'All': 2200 }, n = spans[range];
+    var words = { '1D': 'today', '1W': 'this week', '1M': 'in the last month', '3M': 'in the last 3 months', '6M': 'in the last 6 months', '1Y': 'in the last year', '5Y': 'in the last 5 years', 'All': 'since the start' };
+    var heads = { '1D': 'Today', '1W': 'Last 7 days', '1M': 'Last month', '3M': 'Last 3 months', '6M': 'Last 6 months', '1Y': 'Last year', '5Y': 'Last 5 years', 'All': 'Since the start' };
+    this._w = this._w || {};
+    var series = function (key, seed, drift, vol, end, d1) {
+      var all = self._w[key] || (self._w[key] = self.walk(seed, drift, vol, end, d1)), N = all.length, f0 = short ? N - 1 - n : N - n, s = [];
+      if (range === '1D') s = self.bridge(seed + 3, 30, all[f0], all[N - 1], all[N - 1] * 0.002);
+      else for (var q = 0; q < 30; q++) s.push(all[f0 + Math.round(q / 29 * (N - 1 - f0))]);
+      var lo = Math.min.apply(null, s), hi = Math.max.apply(null, s);
+      return { all: all, chg: (all[N - 1] / all[f0] - 1) * 100, spark: s.map(function (p, q) { return (q ? 'L' : 'M') + (q / 29 * 100).toFixed(1) + ' ' + (26 - (p - lo) / (hi - lo || 1) * 24).toFixed(1); }).join(' ') };
+    };
+
+    // file, name, ticker, value, seed, drift, vol, last-day move, buys, sector, country, currency, company size
+    var US = 'United States', USD = 'US dollar', BIG = 'Above $1tn', MID = '$200bn to $1tn', SMALL = 'Below $200bn', NONE = 'Not a company';
+    var P = [
+      ['Bitcoin', 'Bitcoin', 'BTC', 4900, 71, 0.03, 0.05, 0, null, 'Bitcoin', 'No country', 'Bitcoin', NONE],
+      ['Position', 'Nvidia', 'NVDA', 4200, 29, 0.03, 0.036, 0, [[900, 8], [420, 8], [150, 8], [40, 4]], 'Semiconductors', US, USD, BIG],
+      ['Alphabet', 'Alphabet', 'GOOGL', 3100, 43, 0.02, 0.026, 0, [[1100, 6], [600, 6], [210, 6]], 'Internet and cloud', US, USD, BIG],
+      ['AMD', 'AMD', 'AMD', 2600, 57, 0.02, 0.04, 0, [[700, 8], [330, 7], [95, 5]], 'Semiconductors', US, USD, MID],
+      ['Palantir', 'Palantir', 'PLTR', 2300, 61, 0.03, 0.05, -0.053, [[520, 10], [260, 10], [70, 5]], 'Software', US, USD, MID],
+      ['CrowdStrike', 'CrowdStrike', 'CRWD', 2100, 67, 0.02, 0.04, 0, [[640, 2], [300, 2], [120, 2]], 'Software', US, USD, SMALL],
+      ['TSMC', 'TSMC', 'TSM', 1900, 73, 0.02, 0.03, 0, [[800, 4], [380, 3], [130, 3]], 'Semiconductors', 'Taiwan', USD, BIG],
+      ['GoldMiners', 'Gold miners ETF', 'GDX', 1200, 79, 0.008, 0.03, 0, [[450, 15], [200, 15]], 'Gold mining', 'Several countries', USD, NONE],
+      ['SpaceX', 'SpaceX', 'SPCX', 900, 83, 0.02, 0.04, 0, [[160, 6], [60, 6]], 'Space', US, USD, MID],
+      ['Anthropic', 'Anthropic', 'ANT', 700, 89, 0.025, 0.045, 0, [[110, 3], [30, 2]], 'Software', US, USD, MID],
+      ['InteractiveBrokers', 'Interactive Brokers', 'IBKR', 100, 97, 0.015, 0.025, 0, [[75, 2]], 'Brokers', US, USD, SMALL]
+    ];
+    var maxV = 4900, paidAll = 0;
+    var pos = P.map(function (p) {
+      var shares = 0, cost = 0;
+      if (p[8]) p[8].forEach(function (b) { shares += b[1]; });
+      var S = series(p[0], p[4], p[5], p[6], p[8] ? p[3] / shares : 80065, p[7]), N = S.all.length;
+      if (p[8]) p[8].forEach(function (b) { cost += b[1] * S.all[N - 1 - b[0]]; }); else cost = 3800;
+      paidAll += cost;
+      return { href: p[0] + '.dc.html', name: p[1], tick: p[2], v: p[3], chg: S.chg, spark: S.spark, cost: cost, gain: p[3] - cost, move: p[3] - p[3] / (1 + S.chg / 100), sector: p[9], attr: { Sector: p[9], Country: p[10], Currency: p[11], 'Company size': p[12] } };
+    });
+
+    // treemap: size is value, colour is change in the range
+    var top = Math.max.apply(null, pos.map(function (p) { return Math.abs(p.chg); })) || 1;
+    var fill = function (c) { var r = c / top; return r < -0.5 ? '#8f2f30' : r < -0.1 ? '#5c2a2a' : r <= 0.1 ? '#383838' : r <= 0.5 ? '#1f5a2a' : '#2a7a34'; };
+    var TW = 1000, TH = 450;
+    var tiles = this.squarify(pos.map(function (p) { return { p: p, a: p.v / 24000 * TW * TH }; }), TW, TH).map(function (t) {
+      var p = t.it.p, big = t.w >= 120 && t.h >= 70, small = !big && t.w >= 50 && t.h >= 34;
+      return { href: p.href, name: p.name, tick: p.tick, share: share(p.v), delta: pct(p.chg), bg: fill(p.chg), big: big, small: small, pad: big ? '8px 10px' : small ? '4px 6px' : '0',
+        tip: p.name + ': ' + eur(p.v) + ', ' + share(p.v) + ' of your net worth, ' + pct(p.chg) + ' ' + words[range],
+        left: (t.x / TW * 100).toFixed(3) + '%', top: (t.y / TH * 100).toFixed(3) + '%', width: (t.w / TW * 100).toFixed(3) + '%', height: (t.h / TH * 100).toFixed(3) + '%' };
+    });
+
+    // spread by one attribute, as ranked bars
+    var groupBy = function (key) {
+      var map = {}, list = [];
+      pos.forEach(function (p) { var k = p.attr[key]; if (!map[k]) { map[k] = { label: k, v: 0, names: [] }; list.push(map[k]); } map[k].v += p.v; map[k].names.push(p.name); });
+      if (key === 'Currency') list.push({ label: 'Euro', v: 0, names: [] });
+      return list.sort(function (a, b) { return b.v - a.v; });
+    };
+    var G = groupBy(by), gmax = G[0].v;
+    var spread = G.map(function (g) {
+      return { label: g.label, members: g.names.length ? g.names.join(', ') : 'Nothing', share: share(g.v), width: g.v ? Math.max(1, g.v / gmax * 100).toFixed(1) + '%' : '0%', tip: g.label + ': ' + eur(g.v) + ', ' + share(g.v) + ' of your net worth' };
+    });
+    var notes = { Sector: 'by what the company does.', Country: 'by where the company is based.', Currency: 'by the currency it is priced in. Nothing you own is priced in euros.', 'Company size': 'by market value of the company.' };
+    var sectors = groupBy('Sector');
+
+    // what moved it, as bars from a zero line
+    var sorted = pos.slice().sort(function (a, b) { return b.move - a.move; }), mmax = Math.max.apply(null, pos.map(function (p) { return Math.abs(p.move); })) || 1, moveSum = 0;
+    var moves = sorted.map(function (p) {
+      var w = Math.abs(p.move) / mmax * 50; moveSum += p.move;
+      return { href: p.href, name: p.name, value: signed(p.move), color: tone(p.move), width: Math.max(0.6, w).toFixed(2) + '%', left: p.move >= 0 ? '50%' : (50 - Math.max(0.6, w)).toFixed(2) + '%', radius: p.move >= 0 ? '0 4px 4px 0' : '4px 0 0 4px',
+        tip: p.name + ': ' + pct(p.chg) + ' on ' + eur(p.v) + ' is ' + signed(p.move) + ' ' + words[range] };
+    });
+
+    // table
+    var rows = pos.map(function (p) {
+      return { href: p.href, name: p.name, tick: p.tick, sector: p.sector, paid: eur(p.cost), value: eur(p.v), bar: (p.v / maxV * 100).toFixed(1) + '%', mark: 'calc(' + Math.min(100, p.cost / maxV * 100).toFixed(1) + '% - 1px)',
+        gain: signed(p.gain) + ' (' + pct(p.gain / p.cost * 100) + ')', gColor: tone(p.gain), spark: p.spark, delta: pct(p.chg), dColor: tone(p.chg),
+        tip: p.name + ': paid ' + eur(p.cost) + ', worth ' + eur(p.v) + ' now' };
+    });
+
+    // what moves together: invented, by kind of holding
+    var kind = { BTC: 'b', NVDA: 'c', AMD: 'c', TSM: 'c', GOOGL: 'i', PLTR: 's', CRWD: 's', ANT: 's', GDX: 'g', SPCX: 'x', IBKR: 'f' };
+    var base = function (a, b) {
+      if (a === b) return 0.8;
+      var k = [a, b].sort().join('');
+      if (k.indexOf('g') >= 0) return k === 'bg' ? 0.15 : 0.1;
+      if (k.indexOf('b') >= 0) return k === 'bf' ? 0.25 : 0.3;
+      if (k === 'ci' || k === 'cs' || k === 'is') return 0.6;
+      return k === 'fx' ? 0.3 : 0.4;
+    };
+    var hs = 53, hrand = function () { hs = (hs * 16807) % 2147483647; return hs / 2147483647; };
+    var ticks = pos.map(function (p) { return p.tick; }), C = ticks.map(function () { return []; });
+    for (var i = 0; i < ticks.length; i++) for (var j = i + 1; j < ticks.length; j++) { C[i][j] = C[j][i] = base(kind[ticks[i]], kind[ticks[j]]) + (hrand() - 0.5) * 0.06; }
+    var lum = function (r, g, b) { var f = function (c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    var shade = function (t) {
+      var r = Math.round(26 + 131 * t), g = Math.round(36 + 164 * t), b = Math.round(51 + 196 * t), L = lum(r, g, b);
+      return { bg: 'rgb(' + r + ',' + g + ',' + b + ')', fg: (0.91 / (L + 0.05)) >= ((L + 0.05) / 0.054) ? '#f2efe6' : '#0e0d0b' };
+    };
+    var heat = ticks.map(function (a, i) {
+      return { tick: a, cells: ticks.map(function (b, j) {
+        if (i === j) return { bg: '#171613', fg: GREY, text: '', tip: a };
+        var s = shade(C[i][j]);
+        return { bg: s.bg, fg: s.fg, text: C[i][j].toFixed(2), tip: a + ' and ' + b + ': ' + C[i][j].toFixed(2) };
+      }) };
+    });
+
+    // watchlist and yardsticks
+    var EX = ['Nasdaq', 'NYSE', 'XETRA', 'Euronext', 'London'];
+    var BOOK = [['MSFT', 'Microsoft', 'Nasdaq'], ['ASML', 'ASML Holding', 'Nasdaq'], ['ASML', 'ASML Holding', 'Euronext'], ['TSLA', 'Tesla', 'Nasdaq'], ['AAPL', 'Apple', 'Nasdaq'], ['AMZN', 'Amazon', 'Nasdaq'], ['META', 'Meta Platforms', 'Nasdaq'], ['NFLX', 'Netflix', 'Nasdaq'],
+      ['SAP', 'SAP', 'XETRA'], ['SAP', 'SAP', 'NYSE'], ['SIE', 'Siemens', 'XETRA'], ['RHM', 'Rheinmetall', 'XETRA'], ['AIR', 'Airbus', 'Euronext'], ['SHEL', 'Shell', 'London'], ['7203', 'Toyota Motor', 'Tokyo'], ['BABA', 'Alibaba', 'Hong Kong']];
+    var list = st.watch || ['MSFT@Nasdaq', 'ASML@Nasdaq', 'TSLA@Nasdaq'], draft = st.draft || '';
+    var line = function (name, where, kindText, seed, vol, mine, i) {
+      var S = series('w' + name + where, seed, 0.012, vol, 1);
+      return { name: name, where: where, kind: kindText, spark: S.spark, delta: pct(S.chg), dColor: tone(S.chg), mine: !!mine, aria: 'Remove ' + name, drop: function () { self.setState({ watch: list.filter(function (_, k) { return k !== i; }) }); } };
+    };
+    var watch = [line('World stock index', '', 'Yardstick', 131, 0.014), line('EUR / USD', '', 'Yardstick', 137, 0.006), line('Gold', '', 'Commodity', 139, 0.013), line('Silver', '', 'Commodity', 149, 0.022), line('Oil (Brent)', '', 'Commodity', 151, 0.026)]
+      .concat(list.map(function (id, i) {
+        var part = id.split('@'), hit = BOOK.filter(function (b) { return b[0] === part[0] && b[2] === part[1]; })[0], seed = 200;
+        for (var c = 0; c < id.length; c++) seed += id.charCodeAt(c) * (c + 1);
+        return line(hit ? hit[1] : part[0], part[0] + ' · ' + part[1], 'Watchlist', seed, 0.03, true, i);
+      }));
+    var q = draft.trim().toUpperCase();
+    var matches = !q ? [] : BOOK.filter(function (b) { return b[0].indexOf(q) === 0; }).slice(0, 5).map(function (b) {
+      var id = b[0] + '@' + b[2], have = list.indexOf(id) >= 0, can = EX.indexOf(b[2]) >= 0 && !have;
+      return { ticker: b[0], name: b[1], exchange: b[2], can: can, cannot: !can, fg: can ? '#f2efe6' : GREY, why: have ? 'On the watchlist' : 'Exchange not covered', aria: 'Add ' + b[0] + ' on ' + b[2], add: function () { self.setState({ watch: list.concat([id]), draft: '' }); } };
+    });
+
+    var hhi = 0;
+    pos.forEach(function (p) { hhi += Math.pow(p.v / 24000, 2); });
+    var button = function (label, on, pick) { return { label: label, on: on, bg: on ? GOLD : 'transparent', fg: on ? '#171613' : '#f2efe6', pick: pick }; };
+    return {
+      ranges: ['1D', '1W', '1M', '3M', '6M', '1Y', '5Y', 'All'].map(function (r) { return button(r, r === range, function () { self.setState({ range: r }); }); }),
+      bys: ['Sector', 'Country', 'Currency', 'Company size'].map(function (b) { return button(b, b === by, function () { self.setState({ by: b }); }); }),
+      rangeText: words[range], rangeHead: heads[range], tiles: tiles,
+      stats: [
+        { label: 'Largest position', value: share(pos[0].v), sub: pos[0].name },
+        { label: 'Three largest', value: share(pos[0].v + pos[1].v + pos[2].v), sub: pos[0].name + ', ' + pos[1].name + ', ' + pos[2].name },
+        { label: 'Largest sector', value: share(sectors[0].v), sub: sectors[0].label + ', ' + sectors[0].names.length + ' positions' },
+        { label: 'Spread like', value: (1 / hhi).toFixed(1) + ' equal positions', sub: '11 positions, weighted by size' }
+      ],
+      spread: spread, spreadHead: 'Largest: ' + G[0].label + ' with ' + share(G[0].v) + ' of your net worth, ' + notes[by],
+      moves: moves, moveTotal: signed(moveSum), moveColor: tone(moveSum),
+      rows: rows, sumPaid: eur(paidAll), sumGain: signed(24000 - paidAll) + ' (' + pct((24000 / paidAll - 1) * 100) + ')', sumColor: tone(24000 - paidAll),
+      heatHead: ticks, heat: heat, scale: [0, 0.25, 0.5, 0.75, 1].map(function (t) { return shade(t).bg; }),
+      watch: watch, symbolCount: (pos.length + watch.length) + ' symbols',
+      draft: draft, typeDraft: function (e) { self.setState({ draft: e.target.value }); },
+      matches: matches, hasMatches: matches.length > 0, noMatch: !!q && !matches.length,
+      noMatchText: 'No ticker starting with ' + q + ' found. plutos only adds tickers it can price on a supported exchange.'
+    };
+  }
+}
+</script>
+</body>
+</html>
