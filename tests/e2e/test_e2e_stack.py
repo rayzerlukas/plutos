@@ -1,7 +1,9 @@
 """The real image, three services, a browser's view of them. Tests run in file order."""
 
+import json
+
 import httpx
-from conftest import GOOD_KEY, Stack, wait_for
+from conftest import EODHD_KEY, GOOD_KEY, Stack, wait_for
 
 BAD_KEY = "sk-e2e-made-up-key-that-is-wrong-9999"
 READ_PATHS = ["/api/secrets", "/api/system", "/api/meta", "/api/settings", "/api/net-worth", "/"]
@@ -38,7 +40,14 @@ def finished_test_run(web: httpx.Client, run_id: int) -> dict:
 
 def test_exactly_three_services_plus_the_fakes_are_running(stack: Stack):
     services = stack.compose("ps", "--services", "--status", "running").stdout.split()
-    assert sorted(services) == ["fake-anthropic", "fake-statistics", "postgres", "web", "worker"]
+    assert sorted(services) == [
+        "fake-anthropic",
+        "fake-eodhd",
+        "fake-statistics",
+        "postgres",
+        "web",
+        "worker",
+    ]
 
 
 def test_the_empty_app_opens_with_every_page(web: httpx.Client):
@@ -323,6 +332,112 @@ def test_with_the_key_set_and_every_job_off_nothing_is_sent_to_claude(
 
     # the fake Claude API has seen nothing but the connection tests from before
     assert fake.get("/requests").json()["requests"] == before
+
+
+SAP = "DE0007164600"
+
+
+def test_a_listing_is_looked_up_at_eodhd_watched_and_priced(
+    stack: Stack, web: httpx.Client, prices: httpx.Client
+):
+    # without the key nothing is asked
+    assert web.get("/api/watchlist/lookup", params={"words": "SAP"}).status_code == 409
+    assert prices.get("/requests").json()["requests"] == []
+    assert web.put("/api/secrets/eodhd_api_key", json={"value": EODHD_KEY}).status_code == 200
+
+    # the owner types a ticker and gets the listings to pick from
+    found = web.get("/api/watchlist/lookup", params={"words": "SAP"})
+    assert found.status_code == 200, found.text
+    listings = {c["symbol"]: c for c in found.json()["listings"]}
+    xetra = listings["SAP.XETRA"]
+    assert (xetra["name"], xetra["exchange"], xetra["why_not"]) == ("SAP SE", "Xetra", None)
+    assert any(c["why_not"] for c in listings.values())  # not every listing can be watched
+
+    # picked, it is on the watchlist and gets prices at once
+    added = web.post("/api/watchlist", json={"isin": SAP, "symbol": "SAP.XETRA"})
+    assert added.status_code == 201, added.text
+    assert [r["name"] for r in added.json()["rows"]] == ["SAP SE"]
+
+    def priced() -> dict | None:
+        page = web.get(f"/api/watchlist/{SAP}").json()
+        return page if page["price"] is not None and page["points"] else None
+
+    page = wait_for(priced, what="the watched listing to get its prices")
+    assert (page["name"], page["ticker"], page["priced_from"]) == ("SAP SE", "SAP", "SAP.XETRA")
+    assert page["price"] == 191.5 and len(page["points"]) > 10
+    row = web.get("/api/watchlist").json()["rows"][0]
+    assert row["change_pct"] is not None and len(row["spark"]) > 10
+    # the news switch is off, so there is no news for it either
+    assert web.get(f"/api/watchlist/{SAP}/brief").json()["news"]["available"] is False
+    assert "<title>plutos</title>" in web.get(f"/watchlist/{SAP}").text
+
+    # it is watched, not owned: no position, no net worth
+    assert web.get("/api/positions").json()["available"] is False
+    assert web.get("/api/net-worth").json()["available"] is False
+    assert web.get(f"/api/positions/{SAP}").status_code == 404
+
+    # both the lookup and the add are on the System page; the key is nowhere
+    lookups = [r for r in web.get("/api/system").json()["runs"] if r["job"] == "ticker_lookup"]
+    assert [r["result"] for r in lookups[:2]] == [
+        "SAP SE added to the watchlist",
+        "6 listings found",
+    ]
+    asked = prices.get("/requests").json()["requests"]
+    assert {"path": "search/SAP", "query": {"limit": "12", "fmt": "json"}} in asked
+    assert any(r["path"] == "eod/SAP.XETRA" for r in asked)
+    for text in (web.get("/api/system").text, json.dumps(asked), stack.logs()):
+        assert EODHD_KEY not in text
+
+
+def test_a_wrong_eodhd_key_fails_the_lookup_with_the_reason_and_without_the_key(
+    web: httpx.Client,
+):
+    wrong = "eodhd-e2e-made-up-key-that-is-wrong-8888"
+    assert web.put("/api/secrets/eodhd_api_key", json={"value": wrong}).status_code == 200
+    refused = web.get("/api/watchlist/lookup", params={"words": "SAP"})
+    assert refused.status_code == 502
+    assert wrong not in refused.text
+    run = latest_run(web, "ticker_lookup")
+    assert run is not None and run["status"] == "failed" and wrong not in str(run)
+    assert web.put("/api/secrets/eodhd_api_key", json={"value": EODHD_KEY}).status_code == 200
+
+
+def test_the_backup_restored_into_an_empty_database_is_the_same(stack: Stack, web: httpx.Client):
+    # the database holds runs, statistics, a watched listing and its prices by now
+    result = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "check-backup", check=False
+    )
+    print(result.stdout)  # shown with `pytest -s`
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.strip().splitlines()
+    lines = lines[next(i for i, line in enumerate(lines) if line.startswith("Backup plutos-")) :]
+    assert lines[0].endswith("restored and compared:")
+    tables = {line.split()[0]: line.split() for line in lines[1:-1]}
+    assert {"runs", "watchlist", "instruments", "prices", "alembic_version"} <= set(tables)
+    assert all(row[-1] == "same" for row in tables.values())
+    assert tables["watchlist"][1:3] == ["1", "rows"]
+    assert int(tables["prices"][1]) > 20 and int(tables["runs"][1]) > 10
+    assert f"all {len(tables)} tables the same" in lines[-1]
+
+    # the copy is gone again, the backup file is kept, the check is a run like any other
+    left = stack.compose(
+        "exec", "-T", "postgres", "psql", "-U", "plutos", "-d", "postgres", "-Atc",
+        "select count(*) from pg_database where datname = 'plutos_restore_check'",
+    )  # fmt: skip
+    assert left.stdout.strip() == "0"
+    assert ".dump" in stack.compose("exec", "-T", "worker", "ls", "/data/backups").stdout
+    run = latest_run(web, "backup_check")
+    assert run is not None and run["status"] == "ok" and run["label"] == "Backup check"
+    assert run["result"] == lines[-1]
+
+
+def test_a_watched_listing_is_removed_again_and_the_key_too(web: httpx.Client):
+    removed = web.delete(f"/api/watchlist/{SAP}")
+    assert removed.status_code == 200 and removed.json()["rows"] == []
+    assert web.get(f"/api/watchlist/{SAP}").status_code == 404
+    assert web.delete(f"/api/watchlist/{SAP}").status_code == 404
+    assert web.delete("/api/secrets/eodhd_api_key").status_code == 200
+    assert secrets(web)["eodhd_api_key"]["is_set"] is False
 
 
 def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: httpx.Client):

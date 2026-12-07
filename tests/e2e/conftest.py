@@ -1,5 +1,5 @@
-"""End-to-end test stack: the real image via docker compose, with a fake Anthropic API
-and a fake of the statistics offices.
+"""End-to-end test stack: the real image via docker compose, with a fake Anthropic API,
+a fake of the statistics offices and a fake EODHD.
 
 Run:  uv run pytest tests/e2e          (needs Docker; builds the image)
 Env:  E2E_NO_BUILD=1   use the existing image `plutos:dev`
@@ -7,9 +7,9 @@ Env:  E2E_NO_BUILD=1   use the existing image `plutos:dev`
                        `docker compose -p plutos-e2e down -v`)
 
 The stack runs as compose project `plutos-e2e` on ports 18090 (web), 18089 (fake
-Anthropic API), 18088 (fake statistics offices) and 15442 (postgres), with its own
-volumes, so it never touches the development stack or its data. No real source is called
-and no real key is used.
+Anthropic API), 18088 (fake statistics offices), 18087 (fake EODHD) and 15442
+(postgres), with its own volumes, so it never touches the development stack or its
+data. No real source is called and no real key is used.
 """
 
 import os
@@ -37,12 +37,16 @@ WEB_URL = "http://127.0.0.1:18090"
 FAKE_URL = "http://127.0.0.1:18089"
 OFFICES_URL = "http://127.0.0.1:18088"
 GOOD_KEY = "sk-e2e-made-up-key-0001"  # the one key the fake API accepts
+EODHD_URL = "http://127.0.0.1:18087"
+EODHD_KEY = "eodhd-e2e-made-up-key-0002"  # the one key the fake EODHD accepts
 ENV = {
     "PLUTOS_WEB_PUBLISH_PORT": "18090",
     "PLUTOS_DB_PUBLISH_PORT": "15442",
     "FAKE_ANTHROPIC_PUBLISH_PORT": "18089",
     "FAKE_STATISTICS_PUBLISH_PORT": "18088",
     "FAKE_ANTHROPIC_KEY": GOOD_KEY,
+    "FAKE_EODHD_PUBLISH_PORT": "18087",
+    "FAKE_EODHD_KEY": EODHD_KEY,
 }
 
 
@@ -105,6 +109,13 @@ def offices(stack: Stack) -> Iterator[httpx.Client]:
     with httpx.Client(base_url=OFFICES_URL, timeout=10) as client:
         yield client
         client.post("/mend")
+
+
+@pytest.fixture
+def prices(stack: Stack) -> Iterator[httpx.Client]:
+    """The fake EODHD."""
+    with httpx.Client(base_url=EODHD_URL, timeout=10) as client:
+        yield client
 
 
 def wait_for(probe: Callable[[], Any], timeout: float = 60, what: str = "condition") -> Any:
