@@ -106,6 +106,10 @@ class Watch:
     """EODHD's code of the listing's exchange."""
     currency: str
     added: dt.date
+    main_symbol: str | None = None
+    """The company's main listing, where it has one: its figures are valued at that
+    listing's price, as for a position."""
+    main_currency: str | None = None
 
 
 def line_key(isin: str, exchange: str, currency: str) -> str:
@@ -916,11 +920,13 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
             portfolio.watched[watch.isin] = Watch(
                 watch.isin, paper.name, paper.kind, watch.symbol, watch.exchange,
                 watch.currency, watch.added_at.astimezone(tz).date(),
+                paper.main_symbol, paper.main_currency,
             )  # fmt: skip
 
     symbols = {line.price_symbol for line in portfolio.lines if line.price_symbol}
     symbols |= {p.main_symbol for p in portfolio.papers.values() if p.main_symbol}
     symbols |= {w.symbol for w in portfolio.watched.values()}
+    symbols |= {w.main_symbol for w in portfolio.watched.values() if w.main_symbol}
     closes: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
     adjusted: list[tuple[dt.date, float]] = []
     wanted = [*symbols, eodhd.YARDSTICK]

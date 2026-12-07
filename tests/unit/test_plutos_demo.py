@@ -312,6 +312,17 @@ def test_the_key_figures_are_the_mockups():
     assert r["your_dividends"].change.note == "before tax"
 
 
+def test_a_watched_company_has_key_figures_like_a_held_one():
+    microsoft = figure_rows("US5949181045")
+    assert microsoft["revenue_quarter"].value == pytest.approx(78e9)
+    assert microsoft["market_value"].value == pytest.approx(3300e9)
+    assert microsoft["current_ratio"].value is not None
+    assert "your_dividends" not in microsoft  # nothing is received on what is only watched
+    assert all(len(row.trend) == 8 for row in microsoft.values())
+    asml = demo.figures("USN070592100")  # reports like TSMC: no quarterly figures
+    assert asml is not None and (asml.available, asml.blocks) == (False, [])
+
+
 def test_the_known_gaps_are_gaps_in_the_sample_data_too():
     for isin in (TSMC, ANTHROPIC, FUND):
         out = demo.figures(isin)

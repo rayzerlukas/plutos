@@ -157,6 +157,12 @@ _WATCHED: tuple[tuple[str, str, str, Kind, float, int], ...] = (
 """The mockup's watchlist: ISIN, name, ticker, kind, euros a share now and the days
 since it was added. All three are watched on their US listing."""
 
+
+def _watched_seed(ticker: str) -> int:
+    """The mockup's seed of a watched line: its id, letter by letter."""
+    return 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
+
+
 _DOLLARS_PER_EURO = 1.083
 _INTRADAY_POINTS = 85
 
@@ -223,13 +229,15 @@ def portfolio() -> Portfolio:
             worth[i] += held * euros[i]
     for isin, name, ticker, kind, price, days in _WATCHED:
         symbol = f"{ticker}.US"
-        # the mockup's seed of a watched line: its id, letter by letter
-        seed = 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
+        seed = _watched_seed(ticker)
         euros = _walk(seed, 0.012, 0.03, price, 0.0, _INTERNET)
         dollars = [e / r for e, r in zip(euros, rate, strict=True)]
         out.watched[isin] = Watch(
-            isin, name, kind, symbol, "US", "USD", TODAY - dt.timedelta(days=days)
+            isin, name, kind, symbol, "US", "USD", TODAY - dt.timedelta(days=days), symbol, "USD"
         )
+        books = _BOOKS.get(isin)
+        if books:
+            out.shares_outstanding[isin] = books.market_value * 1e9 / dollars[last]
         out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
         out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])
         path = _bridge(
@@ -299,10 +307,15 @@ _BOOKS: dict[str, _Books] = {
                            1.15, 24, missing=("gross_profit",), only=(2, 3, 6, 7)),
     "US45841N1072": _Books(1.4, 18, 90, 72, 58, 60, 1, 2, 0, 4, 0, 85, 40, 0.5, 0.3, 0,
                            0.9, 47, missing=_NO_MARGINS),
+    "US5949181045": _Books(78, 15, 69, 45, 36, 30, 22, 4, 12, 80, 45, 3300, 14, 0.7, -0.4, 20,
+                           1.05, 40),
+    "US88160R1014": _Books(26, 4, 18, 6, 5, 5, 10, 2, 5, 37, 6, 1050, 20, 0, 1.0, 0,
+                           0.8, 45),
 }  # fmt: skip
 """The mockup's companies with figures. TSMC (quarterly figures are not available),
 Anthropic (no quarterly report yet) and the fund have none, as the build plan says;
-SpaceX has reported on four quarters."""
+SpaceX has reported on four quarters. The last two are watched, not held; the third
+watched company has no quarterly figures, like TSMC."""
 
 _ORDERS: dict[str, float] = {
     "US02079K3059": 1.6,
@@ -330,17 +343,20 @@ def company(isin: str) -> figure_rules.Company | None:
     mockup's eight quarters (the same seeded numbers, ported from its JavaScript) as
     single figures per quarter, and a plain history before them."""
     book = portfolio()
-    paper = book.papers.get(isin)
+    paper = book.papers.get(isin) or book.watched.get(isin)
     if paper is None:
         return None
-    sample = next(s for s in _SAMPLES if s.isin == isin)
+    sample = next((s for s in _SAMPLES if s.isin == isin), None)
     prices = book.prices(paper.main_symbol) if paper.main_symbol else []
-    out = figure_rules.Company(isin, paper.kind, TODAY, prices=prices, price_currency="USD")
+    out = figure_rules.Company(
+        isin, paper.kind, TODAY, prices=prices, price_currency="USD", held=sample is not None
+    )
     spec = _BOOKS.get(isin)
     if spec is None:
         return out
 
-    state = sample.walk[0] * 7919
+    seed = sample.walk[0] if sample else _watched_seed((paper.main_symbol or "").split(".")[0])
+    state = seed * 7919
 
     def rand() -> float:
         nonlocal state
@@ -461,9 +477,10 @@ def company(isin: str) -> figure_rules.Company | None:
     # what the owner received: a payment a quarter on the shares held that day
     euros = book.euros(paper.main_symbol or "", "USD")
     received: list[tuple[dt.date, float]] = []
-    for days_back in _PAYOUT_DAYS if spec.dividend_yield else ():
+    buys = sample.buys if sample else ()  # nothing is received on what is only watched
+    for days_back in _PAYOUT_DAYS if spec.dividend_yield and buys else ():
         day = TODAY - dt.timedelta(days=days_back)
-        held = sum(n for bought, n in sample.buys if bought >= days_back)
+        held = sum(n for bought, n in buys if bought >= days_back)
         price = rules.at_or_before(euros, day)
         if held and price:
             received.append((day, held * price * spec.dividend_yield / 100 / 4))

@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from plutos import jobs, runs, settings_store
 from plutos.common.logging import get_logger
 from plutos.config import Settings
-from plutos.db.models import ClaudeBatch, Filing, FilingKind
+from plutos.db.models import ClaudeBatch, Filing, FilingKind, Listing, Position
 from plutos.secrets import SecretStore
 from plutos.settings_store import PriceRefresh
 
@@ -132,10 +132,17 @@ async def _again(session: AsyncSession, job: str, last: dt.datetime, now: dt.dat
 
 
 async def _results_since(session: AsyncSession, since: dt.datetime) -> bool:
-    """True if a company has published results since `since`: its next date is open."""
+    """True if a company held has published results since `since`: its next date is
+    open. A watched company's announcement is stored too, but no date is looked up for
+    it."""
+    held = select(Listing.isin).join(Position, Position.listing_id == Listing.id)
     found = await session.scalar(
         select(Filing.accession)
-        .where(Filing.kind == FilingKind.RESULTS, Filing.accepted_at > since)
+        .where(
+            Filing.kind == FilingKind.RESULTS,
+            Filing.accepted_at > since,
+            Filing.isin.in_(held),
+        )
         .limit(1)
     )
     return found is not None

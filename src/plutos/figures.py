@@ -83,6 +83,9 @@ class Company:
     price_currency: str | None = None
     dividends: Sequence[tuple[dt.date, float]] = ()
     """Euros received from this paper by day, before tax."""
+    held: bool = True
+    """False for a company that is watched: the card then has no row about the owner's
+    own dividends."""
 
 
 class Change(BaseModel):
@@ -478,7 +481,7 @@ def build(company: Company) -> FiguresOut:
                 row("buybacks_12m", "Buybacks, 12 months", "money", sums["buybacks"],
                     neutral=True),
                 ratio("dividend_yield", "Dividend yield", "percent2", averaged=False),
-                yours,
+                *([yours] if company.held else []),
             ],
         ),
     ]  # fmt: skip
@@ -505,9 +508,11 @@ async def load(
     today: dt.date,
     prices: Series,
     price_currency: str | None,
+    *,
+    held: bool = True,
 ) -> Company:
     """A company as the EDGAR collector and the broker's report stored it."""
-    company = Company(isin, kind, today, prices=prices, price_currency=price_currency)
+    company = Company(isin, kind, today, prices=prices, price_currency=price_currency, held=held)
     rows = (
         await session.scalars(
             select(models.CompanyFigure)

@@ -1,6 +1,6 @@
 """SEC EDGAR: company figures and filings (`checks/edgar_check.txt`).
 
-What a run does, for every company held:
+What a run does, for every company held or watched:
 
 1. **Number.** The company's EDGAR number is looked up once, by the ticker of its main
    listing in EDGAR's list of companies, and kept on the instrument.
@@ -39,13 +39,22 @@ from enum import StrEnum
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos import labels, rules
 from plutos.collectors import stats
-from plutos.db.models import CompanyFigure, Filing, FilingKind, Instrument, Kind, Listing, Position
+from plutos.db.models import (
+    CompanyFigure,
+    Filing,
+    FilingKind,
+    Instrument,
+    Kind,
+    Listing,
+    Position,
+    Watched,
+)
 from plutos.errors import JobError
 from plutos.rules import Reported
 
@@ -666,13 +675,15 @@ def _ticker(main_symbol: str | None) -> str | None:
     return main_symbol.rsplit(".", 1)[0].upper() if main_symbol else None
 
 
-async def _held_companies(session: AsyncSession) -> list[_Company]:
+async def _companies(session: AsyncSession) -> list[_Company]:
+    """Every company held or watched."""
+    held = select(Listing.isin).join(Position, Position.listing_id == Listing.id)
     rows = await session.execute(
         select(Instrument)
-        .join(Listing, Listing.isin == Instrument.isin)
-        .join(Position, Position.listing_id == Listing.id)
-        .where(Instrument.kind == Kind.COMPANY)
-        .distinct()
+        .where(
+            Instrument.kind == Kind.COMPANY,
+            or_(Instrument.isin.in_(held), Instrument.isin.in_(select(Watched.isin))),
+        )
         .order_by(Instrument.isin)
     )
     return [_Company(i.isin, i.name, _ticker(i.main_symbol), i.cik) for i in rows.scalars().all()]
@@ -785,11 +796,11 @@ def _no_label(answer: About) -> list[str]:
 
 
 async def collect(sessions: async_sessionmaker[AsyncSession], client: Client) -> Outcome:
-    """Ask EDGAR about every company held. A company that cannot be asked does not stop
-    the others; a refusal stops the run."""
+    """Ask EDGAR about every company held or watched. A company that cannot be asked
+    does not stop the others; a refusal stops the run."""
     outcome = Outcome()
     async with sessions() as session:
-        companies = await _held_companies(session)
+        companies = await _companies(session)
     if any(c.cik is None and c.ticker for c in companies):
         numbers = await client.company_numbers()
         async with sessions() as session:

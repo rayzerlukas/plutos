@@ -15,7 +15,7 @@ import pytest
 from plutos import figures, jobs, portfolio
 from plutos.collectors import edgar, eodhd, flex
 from plutos.config import Settings
-from plutos.db.models import Kind
+from plutos.db.models import Instrument, Kind, Watched
 from plutos.figures import Company, Point
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
@@ -229,6 +229,14 @@ def test_shares_and_payouts():
     none = rows(figures.build(company()))["your_dividends"]
     assert none.value == 0 and none.change is not None
     assert none.change.note == "none received"
+
+
+def test_a_watched_company_has_the_same_card_without_the_owners_dividends():
+    held, watched = figures.build(company()), figures.build(company(held=False))
+    assert "your_dividends" not in rows(watched)
+    assert [b.id for b in watched.blocks] == [b.id for b in held.blocks]
+    for mine, theirs in zip(held.blocks, watched.blocks, strict=True):
+        assert theirs.rows == [row for row in mine.rows if row.id != "your_dividends"]
 
 
 # --- what is not there ---
@@ -450,6 +458,32 @@ async def test_the_position_page_gets_the_figures_the_collector_stored(api):
     r = {row["id"]: row for block in crowdstrike["blocks"] for row in block["rows"]}
     assert r["revenue_quarter"]["value"] is None and r["revenue_quarter"]["trend"] == []
     assert r["operating_income"]["value"] == -1 * M
+
+
+async def test_a_watched_company_gets_its_key_figures_too(api, sessions, fake_edgar):
+    amd = "US0079031078"
+    async with sessions() as session:
+        session.add(
+            Instrument(
+                isin=amd, name="AMD", kind=Kind.COMPANY, main_symbol="AMD.US", main_currency="USD"
+            )
+        )
+        session.add(Watched(isin=amd, symbol="AMD.US", exchange="US", currency="USD"))
+        await session.commit()
+    async with fake_edgar.client() as http:
+        await edgar.collect(sessions, edgar.Client(http, fake_edgar.contact, lambda: None, no_wait))
+
+    body = (await api.get(f"/api/watchlist/{amd}/figures")).json()
+    assert body["available"] and body["currency"] == "USD"
+    r = {row["id"]: row for block in body["blocks"] for row in block["rows"]}
+    assert r["revenue_quarter"]["value"] is not None
+    assert "your_dividends" not in r
+    # what is held has its figures on its position page, not here
+    held = await api.get(f"/api/watchlist/{NVIDIA}/figures")
+    assert (held.status_code, held.json()) == (
+        404,
+        {"detail": "This is not on the watchlist."},
+    )
 
 
 async def test_a_fund_and_a_company_edgar_does_not_know_have_no_figures(api):

@@ -27,6 +27,7 @@ from plutos.db.models import (
     Kind,
     Listing,
     Position,
+    Watched,
 )
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
@@ -531,6 +532,28 @@ async def filings_of(sessions, isin: str, kind: FilingKind) -> list[Filing]:
             .order_by(Filing.filed.desc(), Filing.accession.desc())
         )
         return list(rows.all())
+
+
+async def watch(sessions, isin: str, name: str, main: str, kind: Kind = Kind.COMPANY) -> None:
+    """Put something on the watchlist, as the Positions page does."""
+    async with sessions() as session:
+        session.add(Instrument(isin=isin, name=name, kind=kind, main_symbol=main))
+        session.add(Watched(isin=isin, symbol=main, exchange="US", currency="USD"))
+        await session.commit()
+
+
+async def test_a_watched_company_is_asked_like_a_held_one(held, tmp_path, fake_edgar):
+    await watch(held, "US0079031078", "AMD", "AMD.US")
+    await watch(held, "IE00B4L5Y983", "A watched fund", "IWDA.US", Kind.FUND)
+    run = await check(held, tmp_path, fake_edgar)
+    assert (run.result or "").startswith("5 companies checked")
+    assert len(fake_edgar.asked("/submissions/")) == 5
+    amd = await figures_of(held, "US0079031078")
+    assert amd["revenue"] and amd["cash"]
+    assert await filings_of(held, "US0079031078", FilingKind.REPORT)
+    async with held() as session:
+        fund = await session.get_one(Instrument, "IE00B4L5Y983")
+        assert fund.cik is None  # a fund is not a company: nothing is asked about it
 
 
 async def test_a_run_stores_numbers_filings_and_figures(held, tmp_path, fake_edgar):

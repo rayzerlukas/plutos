@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError, type Range, type Watched as WatchedData } from "../api/client";
 import { useMeta, useUnwatch, useWatched, useWatchedBrief } from "../api/hooks";
 import { type Measure, PRICE_STEPS } from "../components/chart";
+import { KeyFigures } from "../components/KeyFigures";
 import { LineChart } from "../components/LineChart";
 import { NewsList } from "../components/NewsList";
 import { calendarDay, pct, price, priceShort, signedPrice } from "../format";
@@ -11,7 +12,8 @@ import { RANGES, WORDS, whenOf } from "../ranges";
 const KINDS = { company: "Company", fund: "Fund" } as const;
 const tone = (value: number) => (value >= 0 ? "up" : "down");
 
-/** The page of something watched: a position's page without the owner's own figures. */
+/** The page of something watched: a position's page without the owner's own figures.
+ * A company's key figures are the company's, so they are here too. */
 export function Watched() {
   const { isin = "" } = useParams();
   const [range, setRange] = useState<Range>("6M");
@@ -93,6 +95,7 @@ export function Watched() {
         </div>
       </div>
       <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
+      <KeyFigures isin={data.isin} watched />
       {brief.data ? (
         <section className="card news-card">
           <h2>News and drivers for {data.name}</h2>

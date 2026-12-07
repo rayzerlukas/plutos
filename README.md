@@ -97,7 +97,7 @@ no key, so their collectors run from the first start.
 |---|---|---|---|
 | IBKR Flex report (positions, trades, dividends, daily stock value) | `ibkr-flex` | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
 | Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | every day by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30. On Saturdays and Sundays the first run of the day is a whole one and the later ones fetch only what trades at the weekend (Bitcoin) |
-| Filings check (SEC EDGAR: for every company held, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
+| Filings check (SEC EDGAR: for every company held or watched, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
 | News collection (EODHD: the newest items filed under every ticker held or watched) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
 | US rate (New York Fed: the Federal Reserve's target range for the federal funds rate, as stated with each day of its rate table) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
 | US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
@@ -190,8 +190,11 @@ added. Needs the EODHD API key; each lookup and each add is a run on the System 
 
 A watched listing gets prices with the next price refresh (one is queued at once), a
 row with its change over the chosen range, and a page of its own with the price in
-euros, the price chart and its news. It has no buys, no value and no share of net
-worth. "Remove" takes it off the list; what was fetched for it stays. Something
+euros, the price chart and its news. A watched company also has the "Key figures" card
+of a position, without the row about your own dividends: the filings check asks SEC
+EDGAR about it like about a company held, so the card fills with the next check (the
+next morning). No report date is looked up and no read is written for it. It has no
+buys, no value and no share of net worth. "Remove" takes it off the list; what was fetched for it stays. Something
 watched that is bought later shows as a position and no longer on the watchlist.
 
 ## Backups

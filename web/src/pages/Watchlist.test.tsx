@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "../App";
 import {
   DEMO_META,
+  figures,
   LOOKUP,
   META,
   NEWS,
@@ -137,6 +138,7 @@ describe("The page of something watched", () => {
       body: watched(url.searchParams.get("range") as "6M"),
     }),
     "GET /api/watchlist/{isin}/brief": { news: NEWS },
+    "GET /api/watchlist/{isin}/figures": figures(),
   });
 
   it("shows the price, the chart and the news, and none of the owner's own figures", async () => {
@@ -160,7 +162,7 @@ describe("The page of something watched", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "News and drivers for Gamma Software" }),
     ).toBeInTheDocument();
-    for (const absent of ["Your value", "Shares", "Your buys", "Key figures", "Next earnings"]) {
+    for (const absent of ["Your value", "Shares", "Your buys", "Next earnings"]) {
       expect(screen.queryByText(absent)).not.toBeInTheDocument();
     }
 
@@ -168,6 +170,31 @@ describe("The page of something watched", () => {
     await waitFor(() =>
       expect(sent.map((s) => s.path)).toContain("/api/watchlist/US0000000009?range=1M"),
     );
+  });
+
+  it("shows a watched company's key figures like a position's", async () => {
+    const sent = stubApi(pageRoutes());
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Key figures" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(
+      await within(section).findByText("Quarter to 30 Sep 2026 · reported 19 Nov 2026"),
+    ).toBeInTheDocument();
+    expect(within(section).getByRole("region", { name: "Growth" })).toBeInTheDocument();
+    expect(within(section).getByText("Revenue, quarter")).toBeInTheDocument();
+    expect(sent.map((s) => s.path)).toContain("/api/watchlist/US0000000009/figures");
+    expect(sent.map((s) => s.path)).not.toContain("/api/positions/US0000000009/figures");
+  });
+
+  it('says "Not available" where a watched company has no figures', async () => {
+    stubApi({
+      ...pageRoutes(),
+      "GET /api/watchlist/{isin}/figures": { ...figures(), available: false, blocks: [] },
+    });
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Key figures" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(await within(section).findByText("Not available")).toBeInTheDocument();
   });
 
   it("goes back to the positions once it is removed", async () => {

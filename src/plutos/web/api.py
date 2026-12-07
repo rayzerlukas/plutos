@@ -339,6 +339,24 @@ def create_api(
             raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
         return found
 
+    @api.get("/watchlist/{isin}/figures")
+    async def watched_figures(isin: str) -> figures.FiguresOut:
+        book = await current()
+        watch = book.watched.get(isin)
+        if watch is None:
+            raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
+        if settings.demo:
+            found = demo.figures(isin)
+            if found is None:
+                raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
+            return found
+        prices = book.prices(watch.main_symbol) if watch.main_symbol else []
+        async with sessions() as session:
+            company = await figures.load(
+                session, isin, watch.kind, book.day, prices, watch.main_currency, held=False
+            )
+        return figures.build(company)
+
     @api.get("/watchlist/{isin}/brief")
     async def watched_brief(isin: str) -> WatchedBriefOut:
         book, brief, _ = await stored()

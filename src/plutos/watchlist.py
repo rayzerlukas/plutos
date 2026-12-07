@@ -1,8 +1,9 @@
 """The watchlist: what the owner follows without holding it.
 
 Something watched is one listing of an instrument, picked by the owner. It gets prices
-like a held line (`plutos.collectors.eodhd`), a page of its own and news, and it never
-counts into net worth: it is not in `Portfolio.lines`, only in `Portfolio.watched`.
+like a held line (`plutos.collectors.eodhd`), a page of its own and news, a company also
+its key figures (`plutos.figures`, from what the filings check stored). It never counts
+into net worth: it is not in `Portfolio.lines`, only in `Portfolio.watched`.
 
 Adding takes two steps, and both ask EODHD from the web process, because the answer
 goes straight back to the page. Each is recorded as a run ("Ticker lookup"):

@@ -9,7 +9,7 @@
 - Step 3: `price_refresh` also takes the Market board and the sectors, and five
   collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
 - Step 4: `filings_check` asks SEC EDGAR once a day for the filings and the tagged
-  figures of every company held. It needs the contact address EDGAR asks for.
+  figures of every company held or watched. It needs the contact address EDGAR asks for.
 - Step 5: `news_collect` fetches news from EODHD, and three jobs call Claude:
   `dates_lookup`, `news_link` and `report_reads` (`plutos.claude`). Each of the three
   has a switch in Settings that is off until the owner turns it on (`JobInfo.switch`).

@@ -97,7 +97,9 @@ messages and docs are in English.
 - `plutos.watchlist` – what is watched without being owned: the lookup at EODHD (which
   listings can be added is decided by kind and exchange, with the reason shown for the
   rest), add, remove, and the watchlist rows and the page of one watched listing, built
-  from `Portfolio.watched`. Something watched gets prices and news like a position, has
+  from `Portfolio.watched`. Something watched gets prices and news like a position, a
+  watched company also the filings check and the "Key figures" card (`Company.held` is
+  False: no row about the owner's dividends). It gets no report date and no read, has
   no buys and no value, and never counts into net worth. The lookup and the add are the
   one place where the web process asks a source itself; each is recorded as a run.
 - `plutos.backup` – the daily backup and `check`, which restores today's backup into

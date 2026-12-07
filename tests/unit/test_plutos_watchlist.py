@@ -409,6 +409,9 @@ async def test_demo_mode_shows_the_mockups_watchlist_and_changes_nothing(session
         assert (page["name"], page["price"], page["priced_from"]) == ("Microsoft", 440.0, "MSFT.US")
         assert len(page["points"]) > 100
         assert (await api.get(f"/api/watchlist/{MICROSOFT}/brief")).json()["news"]["items"] == []
+        figures = (await api.get(f"/api/watchlist/{MICROSOFT}/figures")).json()
+        assert figures["available"] and figures["blocks"][0]["title"] == "Growth"
+        assert (await api.get(f"/api/watchlist/{SAP}/figures")).status_code == 404
         for refused in (
             await api.get("/api/watchlist/lookup", params={"words": "SAP"}),
             await api.post("/api/watchlist", json={"isin": SAP, "symbol": "SAP.XETRA"}),

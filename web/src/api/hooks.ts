@@ -35,10 +35,14 @@ export function usePosition(isin: string, range: Range) {
   });
 }
 
-export function useFigures(isin: string) {
+/** The key figures of a company: of a position, or of something watched. */
+export function useFigures(isin: string, watched = false) {
   return useQuery({
-    queryKey: ["figures", isin],
-    queryFn: () => unwrap(api.GET("/api/positions/{isin}/figures", { params: { path: { isin } } })),
+    queryKey: ["figures", isin, watched],
+    queryFn: () =>
+      watched
+        ? unwrap(api.GET("/api/watchlist/{isin}/figures", { params: { path: { isin } } }))
+        : unwrap(api.GET("/api/positions/{isin}/figures", { params: { path: { isin } } })),
   });
 }
 
