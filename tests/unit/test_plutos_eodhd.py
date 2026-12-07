@@ -7,12 +7,22 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from plutos import jobs, runs
 from plutos.collectors import eodhd, flex, overrides
 from plutos.config import Settings
-from plutos.db.models import ExchangeRate, Instrument, Listing, Price, PriceMoment, Quote
+from plutos.db.models import (
+    ExchangeRate,
+    Instrument,
+    Kind,
+    Listing,
+    Price,
+    PriceMoment,
+    Quote,
+    Run,
+    Watched,
+)
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
 
@@ -282,7 +292,13 @@ async def test_prices_during_a_day_are_kept_for_a_week(held, fake_eodhd):
 # --- the job, and failures ---
 
 
-def context(sessions, tmp_path, fake, *, key: str | None = KEY) -> jobs.JobContext:
+MONDAY = dt.datetime(2026, 12, 7, 17, 0, tzinfo=dt.UTC)
+SATURDAY = dt.datetime(2026, 12, 12, 12, 0, tzinfo=dt.UTC)
+
+
+def context(
+    sessions, tmp_path, fake, *, key: str | None = KEY, now: dt.datetime = MONDAY
+) -> jobs.JobContext:
     secrets = SecretStore(tmp_path)
     if key:
         secrets.set("eodhd_api_key", key)
@@ -292,6 +308,7 @@ def context(sessions, tmp_path, fake, *, key: str | None = KEY) -> jobs.JobConte
         secrets=secrets,
         claude=lambda key: pytest.fail("no Claude in a collector"),
         http=fake.client,
+        clock=lambda: now,
     )
 
 
@@ -309,6 +326,51 @@ async def test_the_first_run_of_a_day_takes_history_the_later_ones_do_not(
     fake_eodhd.requests.clear()
     await jobs.price_refresh(ctx, handle())
     assert fake_eodhd.paths("eod") == []
+
+
+async def test_at_the_weekend_only_the_first_run_of_a_day_is_a_whole_one(
+    held, fake_eodhd, tmp_path
+):
+    ctx = context(held, tmp_path, fake_eodhd, now=SATURDAY)
+    async with held() as session:
+        first = await runs.start(session, jobs.PRICE_REFRESH, "eodhd")
+    run = RunHandle(first.id, first.job)
+    await jobs.price_refresh(ctx, run)
+    await runs.finish(held, run)
+    assert run.result is not None and "market: 9 of 9 tiles, 11 of 11 sectors" in run.result
+    async with held() as session:  # the run was on that Saturday
+        await session.execute(update(Run).values(started_at=SATURDAY))
+        await session.commit()
+
+    # later that day: the exchanges are closed, Bitcoin trades
+    fake_eodhd.requests.clear()
+    later = handle()
+    await jobs.price_refresh(ctx, later)
+    assert later.result == "weekend: 1 of 1 symbols that trade every day priced"
+    assert not later.warning
+    assert fake_eodhd.paths("real-time") == ["BTC-USD.CC"]
+    assert fake_eodhd.paths("eod") == []
+    assert later.usage == {"requests": 1}  # one quote; nothing else is asked
+
+    # a listing put on the watchlist has no price yet: the next run is a whole one again
+    async with held() as session:
+        session.add(Instrument(isin="DE0007164600", name="SAP SE", kind=Kind.COMPANY))
+        await session.flush()
+        session.add(
+            Watched(isin="DE0007164600", symbol="SAP.XETRA", exchange="XETRA", currency="EUR")
+        )
+        await session.commit()
+    fake_eodhd.requests.clear()
+    whole = handle()
+    await jobs.price_refresh(ctx, whole)
+    assert whole.result is not None and "market: 9 of 9 tiles" in whole.result
+    assert "SAP.XETRA" in fake_eodhd.paths("eod")
+
+
+def test_what_trades_every_day_is_told_by_its_exchange():
+    assert eodhd.trades_every_day("BTC-USD.CC")
+    assert not any(eodhd.trades_every_day(symbol) for symbol in eodhd.SECTORS.values())
+    assert [id_ for id_, s in eodhd.BOARD.items() if eodhd.trades_every_day(s)] == ["bitcoin"]
 
 
 async def test_without_a_key_the_job_says_so_and_asks_nothing(held, fake_eodhd, tmp_path):

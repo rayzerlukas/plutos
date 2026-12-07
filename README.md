@@ -96,7 +96,7 @@ no key, so their collectors run from the first start.
 | Collector | Command | Needs | When |
 |---|---|---|---|
 | IBKR Flex report (positions, trades, dividends, daily stock value) | `ibkr-flex` | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
-| Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
+| Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | every day by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30. On Saturdays and Sundays the first run of the day is a whole one and the later ones fetch only what trades at the weekend (Bitcoin) |
 | Filings check (SEC EDGAR: for every company held, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
 | News collection (EODHD: the newest items filed under every ticker held or watched) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
 | US rate (New York Fed: the Federal Reserve's target range for the federal funds rate, as stated with each day of its rate table) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |

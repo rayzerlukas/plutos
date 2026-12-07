@@ -8,11 +8,12 @@ The worker looks once a minute (`tick`) and starts a collector when it is due:
 
 "Due to start" is a moment on the clock: half past five for the broker's report, twenty
 to six for the filings at SEC EDGAR, half past four in the afternoon for the statistics
-offices (which need no key), and for
-prices the last full quarter hour, full hour or 22:30, depending on the refresh setting,
-on weekdays between 8:00 and 22:15. So a collector also runs soon after its key is typed
-in or after the server was off, and a failed run waits for the next moment instead of
-asking again every minute.
+offices (which need no key), and for prices the last full quarter hour, full hour or
+22:30, depending on the refresh setting, between 8:00 and 22:15, on every day of the
+week (at the weekend the runs after the day's first only fetch what trades then, see
+`jobs.price_refresh`). So a collector also runs soon after its key is typed in or after
+the server was off, and a failed run waits for the next moment instead of asking again
+every minute.
 
 Step 5 adds four jobs that have a switch in Settings (`JobInfo.switch`) and are never
 due while it is off: news from EODHD three times a day and, ten minutes later, the news
@@ -59,10 +60,8 @@ def last_daily(now: dt.datetime, at: dt.time) -> dt.datetime:
 def last_price_slot(now: dt.datetime, refresh: PriceRefresh) -> dt.datetime:
     """The last moment prices were due, at or before `now` (a local time)."""
     step = STEP_MINUTES[refresh]
-    for back in range(8):
+    for back in range(2):
         day = (now - dt.timedelta(days=back)).date()
-        if day.isoweekday() > 5:
-            continue  # exchanges are closed at the weekend
         if step is None:
             slots = [DAILY_PRICES]
         else:
@@ -73,7 +72,7 @@ def last_price_slot(now: dt.datetime, refresh: PriceRefresh) -> dt.datetime:
             moment = dt.datetime.combine(day, slot, tzinfo=now.tzinfo)
             if moment <= now:
                 return moment
-    raise AssertionError("a week without a weekday")
+    raise AssertionError("no moment since yesterday")
 
 
 def last_slot(now: dt.datetime, slots: tuple[dt.time, ...]) -> dt.datetime:
