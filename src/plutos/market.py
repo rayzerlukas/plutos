@@ -172,6 +172,8 @@ class EconomyBlock(BaseModel):
 
 
 class MarketOut(BaseModel):
+    as_of: dt.datetime
+    """The server's clock; in demo mode the fixed moment of the sample data."""
     range: Range
     board: list[TileOut]
     sectors: list[SectorOut]
@@ -378,6 +380,7 @@ def build(market: Market, range_: Range) -> MarketOut:
         default=None,
     )
     return MarketOut(
+        as_of=market.now,
         range=range_,
         board=[_tile(market, tile, range_) for tile in TILES],
         sectors=[

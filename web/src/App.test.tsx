@@ -5,6 +5,7 @@ import { App } from "./App";
 import {
   DEMO_META,
   META,
+  market,
   NOT_AVAILABLE,
   netWorth,
   positions,
@@ -47,6 +48,7 @@ describe("the shell", () => {
       "GET /api/meta": META,
       "GET /api/net-worth": NOT_AVAILABLE,
       "GET /api/positions": positions("6M"),
+      "GET /api/market": market(),
       "GET /api/system": SYSTEM,
       "GET /api/secrets": SECRETS,
       "GET /api/settings": SETTINGS,
@@ -59,12 +61,14 @@ describe("the shell", () => {
     expect(
       await screen.findByRole("heading", { name: "Where the money sits" }),
     ).toBeInTheDocument();
-    for (const page of ["Reports", "Market"]) {
-      await userEvent.click(within(nav).getByRole("link", { name: page }));
-      expect(screen.getByRole("heading", { level: 1, name: page })).toBeInTheDocument();
-      expect(screen.getByRole("main").textContent).toBe(page);
-      expect(within(nav).getByRole("link", { name: page })).toHaveAttribute("aria-current", "page");
-    }
+    await userEvent.click(within(nav).getByRole("link", { name: "Reports" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeInTheDocument();
+    expect(screen.getByRole("main").textContent).toBe("Reports");
+    const reports = within(nav).getByRole("link", { name: "Reports" });
+    expect(reports).toHaveAttribute("aria-current", "page");
+    await userEvent.click(within(nav).getByRole("link", { name: "Market" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Market" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sectors" })).toBeInTheDocument();
     await userEvent.click(within(nav).getByRole("link", { name: "System" }));
     expect(screen.getByRole("heading", { level: 1, name: "System" })).toBeInTheDocument();
     await userEvent.click(within(nav).getByRole("link", { name: "Settings" }));

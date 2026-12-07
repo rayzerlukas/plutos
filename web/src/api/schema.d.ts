@@ -304,6 +304,11 @@ export interface components {
         };
         /** MarketOut */
         MarketOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Board */
             board: components["schemas"]["TileOut"][];
             /** Economy */

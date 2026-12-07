@@ -20,6 +20,10 @@ export type SplitPart = Schemas["SplitPart"];
 export type Together = Schemas["Together"];
 export type Position = Schemas["PositionOut"];
 export type Buy = Schemas["Buy"];
+export type Market = Schemas["MarketOut"];
+export type MarketTile = Schemas["TileOut"];
+export type Region = Schemas["RegionOut"];
+export type EconomyRow = Schemas["EconomyRow"];
 
 export const api = createClient<paths>({
   baseUrl: window.location.origin,

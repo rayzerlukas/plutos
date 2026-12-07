@@ -35,6 +35,14 @@ export function usePosition(isin: string, range: Range) {
   });
 }
 
+export function useMarket(range: Range) {
+  return useQuery({
+    queryKey: ["market", range],
+    queryFn: () => unwrap(api.GET("/api/market", { params: { query: { range } } })),
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useSystem() {
   return useQuery({
     queryKey: ["system"],

@@ -187,6 +187,7 @@ def test_the_board_shows_the_mockups_levels_with_the_moment_they_are_from():
         ("Oil (Brent)", pytest.approx(68.20)),
         ("Bitcoin", pytest.approx(93196)),
     ]
+    assert out.as_of == demo.NOW
     board = {t.id: t for t in out.board}
     friday = dt.datetime(2026, 12, 4, 22, 0, tzinfo=demo.TZ)
     # the demo clock stands on a Sunday: exchanges closed on Friday, Bitcoin trades

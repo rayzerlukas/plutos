@@ -43,6 +43,34 @@ export function cents(value: number): string {
   return `${value < 0 ? MINUS : ""}€${text}`;
 }
 
+/**
+ * A level on the Market board: 6,912 · $36.40 · 1.164. From a thousand up it is written
+ * without digits behind the point.
+ */
+export function level(value: number, prefix: string, decimals: number): string {
+  const text =
+    Math.abs(value) >= 1000
+      ? Math.round(Math.abs(value)).toLocaleString("en-GB")
+      : Math.abs(value).toFixed(decimals);
+  return `${value < 0 ? MINUS : ""}${prefix}${text}`;
+}
+
+/** A policy rate: 3.89%, 2.5%, 4.0%. */
+export function ratePct(value: number): string {
+  return `${value.toFixed(2).replace(/0$/, "")}%`;
+}
+
+/** An index value as it was published: 71, 51.5. */
+export function indexValue(value: number): string {
+  return `${value < 0 ? MINUS : ""}${Math.abs(value).toFixed(1).replace(/\.0$/, "")}`;
+}
+
+/** A change in points: +0.5 pts, −5 points, unchanged. */
+export function pointsChange(value: number, unit: string): string {
+  if (Math.abs(value) < 0.05) return "unchanged";
+  return `${value >= 0 ? "+" : MINUS}${indexValue(Math.abs(value))} ${unit}`;
+}
+
 /** An axis label for a share price: €150, €2.5, €1.2K. */
 export function priceShort(value: number): string {
   return Math.abs(value) >= 1000 ? `€${value / 1000}K` : `€${value}`;
@@ -88,6 +116,8 @@ function parts(at: Date, timeZone: string, options: Intl.DateTimeFormatOptions) 
   for (const part of new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).formatToParts(at)) {
     out[part.type] = part.value;
   }
+  // en-GB shortens September to four letters; every month here has three, as in the mockup
+  if (out.month === "Sept") out.month = "Sep";
   return out;
 }
 
@@ -111,6 +141,15 @@ export function calendarDay(day: string): string {
     year: "numeric",
   });
   return `${p.day} ${p.month} ${p.year}`;
+}
+
+/** The month of a calendar day as the API gives it: Nov 2026, or November 2026. */
+export function calendarMonth(day: string, long = false): string {
+  const p = parts(new Date(`${day}T12:00:00Z`), "UTC", {
+    month: long ? "long" : "short",
+    year: "numeric",
+  });
+  return `${p.month} ${p.year}`;
 }
 
 /** Dec 2025 */

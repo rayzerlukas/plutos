@@ -110,6 +110,7 @@ def test_a_tile_nothing_was_stored_for_is_not_available():
         assert (t.value, t.change_pct, t.spark, t.as_of, t.live) == (None, None, [], None, False)
     assert len(out.sectors) == 11 and all(s.change_pct is None for s in out.sectors)
     assert out.sectors_as_of is None
+    assert out.as_of == NOW  # the page writes "Today" and "Yesterday" by this clock
     for region in out.rates:
         assert (region.rate, region.inflation) == (None, None) and len(region.months) == 36
         assert all(m.rate is None and m.inflation is None for m in region.months)
