@@ -94,6 +94,58 @@ export function useRead(isin: string | undefined) {
   });
 }
 
+// --- the watchlist ---
+
+export function useWatchlist(range: Range) {
+  return useQuery({
+    queryKey: ["watchlist", range],
+    queryFn: () => unwrap(api.GET("/api/watchlist", { params: { query: { range } } })),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useWatched(isin: string, range: Range) {
+  return useQuery({
+    queryKey: ["watched", isin, range],
+    queryFn: () =>
+      unwrap(api.GET("/api/watchlist/{isin}", { params: { path: { isin }, query: { range } } })),
+    placeholderData: (previous) => (previous?.isin === isin ? previous : undefined),
+  });
+}
+
+export function useWatchedBrief(isin: string) {
+  return useQuery({
+    queryKey: ["watched-brief", isin],
+    queryFn: () => unwrap(api.GET("/api/watchlist/{isin}/brief", { params: { path: { isin } } })),
+  });
+}
+
+/** Asks EODHD for the listings of a ticker or a name; started by the owner, never by typing. */
+export function useLookup() {
+  return useMutation({
+    mutationFn: (words: string) =>
+      unwrap(api.GET("/api/watchlist/lookup", { params: { query: { words } } })),
+  });
+}
+
+export function useWatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (picked: { isin: string; symbol: string }) =>
+      unwrap(api.POST("/api/watchlist", { body: picked })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["watchlist"] }),
+  });
+}
+
+export function useUnwatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (isin: string) =>
+      unwrap(api.DELETE("/api/watchlist/{isin}", { params: { path: { isin } } })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["watchlist"] }),
+  });
+}
+
 export function useSystem() {
   return useQuery({
     queryKey: ["system"],

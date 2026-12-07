@@ -42,6 +42,11 @@ export type Kept = Schemas["KeptOut"];
 export type Reaction = Schemas["ReactionOut"];
 export type Verdict = NonNullable<Read["word"]>;
 export type CostDay = Schemas["CostDay"];
+export type Watchlist = Schemas["WatchlistOut"];
+export type WatchRow = Schemas["WatchRow"];
+export type Watched = Schemas["WatchedOut"];
+export type Lookup = Schemas["LookupOut"];
+export type Candidate = Schemas["Candidate"];
 
 export const api = createClient<paths>({
   baseUrl: window.location.origin,

@@ -2974,3 +2974,73 @@ h2.read-name {
 .said-list > div.stacked > .muted {
   font-size: 13px;
 }
+
+/* --- the watchlist on the Positions page --- */
+
+.table.watch {
+  min-width: 640px;
+}
+
+.table.watch .row,
+.table.watch .head {
+  grid-template-columns: 2fr 0.8fr 1.4fr 0.8fr 96px;
+  column-gap: 14px;
+}
+
+.table.watch .row {
+  min-height: 48px;
+}
+
+.table.watch .row a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.table.watch .row a:hover {
+  text-decoration: underline;
+}
+
+.table.watch .actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.watch-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 640px;
+}
+
+.watch-found {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--raised);
+}
+
+.watch-found li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 52px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.watch-found li:last-child {
+  border-bottom: 0;
+}
+
+.watch-found .name {
+  color: var(--soft);
+}
+
+.watch-found .why {
+  padding-right: 8px;
+}
