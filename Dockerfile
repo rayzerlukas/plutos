@@ -37,6 +37,8 @@ RUN apt-get update \
     && chown app:app /data
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=web /web/dist /opt/plutos/web
+# Small data files that ship with plutos (the listing override list)
+COPY config /opt/plutos/config
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 APP_VERSION=${APP_VERSION} \
     PLUTOS_DATA_DIR=/data PLUTOS_WEB_DIR=/opt/plutos/web
 USER app
