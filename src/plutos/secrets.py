@@ -12,6 +12,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from plutos.collectors import wallet
+
 FILE_NAME = "secrets.json"
 MAX_LENGTH = 512
 ENDING_LENGTH = 4
@@ -64,6 +66,13 @@ def clean(name: str, value: str) -> str:
         raise InvalidSecret(f"the value is longer than {MAX_LENGTH} characters")
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise InvalidSecret("the value contains line breaks or control characters")
+    if name == "wallet_public_key":
+        # refused here already, so a private key or a form plutos cannot read is never
+        # stored; the reason says what to type instead and never holds the value
+        try:
+            wallet.accounts(value)
+        except wallet.KeyRefused as refused:
+            raise InvalidSecret(str(refused)) from None
     return value
 
 
