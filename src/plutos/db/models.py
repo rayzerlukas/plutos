@@ -1,8 +1,14 @@
 """Database models.
 
-Step 0 has two tables: `runs` (every collector and pipeline run; also the job queue)
-and `settings` (non-secret settings chosen on the Settings page). Secrets are not in
-the database: they live in the data directory (`plutos.secrets`).
+- Step 0: `runs` (every collector and pipeline run; also the job queue) and `settings`
+  (non-secret settings chosen on the Settings page).
+- Step 1: what the IBKR Flex report and EODHD deliver. `instruments` (one row per ISIN)
+  with their `listings`, `trades`, `dividends` and `positions` as IBKR reports them,
+  `prices` (daily closes), `quotes` (the latest quote), `exchange_rates` and
+  `net_worth_days` (IBKR's own daily stock value in euros).
+
+Secrets are not in the database: they live in the data directory (`plutos.secrets`).
+Money columns are exact decimals; the rules (`plutos.rules`) compute in floats for display.
 """
 
 import datetime as dt
@@ -13,14 +19,17 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Date,
     DateTime,
     Enum,
+    ForeignKey,
     Identity,
     Index,
     MetaData,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -117,3 +126,145 @@ class Setting(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+# --- step 1: positions and prices ---
+
+Amount = Numeric(20, 6)
+"""Shares, prices and money in a listing's currency."""
+Rate = Numeric(20, 10)
+"""Euros for one unit of a currency."""
+
+
+class Kind(StrEnum):
+    """What a position is. Code may branch on this, never on a ticker."""
+
+    COMPANY = "company"
+    FUND = "fund"
+
+
+class Instrument(Base):
+    """Everything held under one ISIN is one position."""
+
+    __tablename__ = "instruments"
+
+    isin: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[Kind] = mapped_column(_str_enum(Kind))
+    main_symbol: Mapped[str | None] = mapped_column(String(32))
+    """The main (US) listing at EODHD, found by ISIN, e.g. `NVDA.US`; null if there is none."""
+    main_currency: Mapped[str | None] = mapped_column(String(3))
+
+
+class Listing(Base):
+    """One exchange an ISIN is or was held on, as IBKR names it."""
+
+    __tablename__ = "listings"
+    __table_args__ = (UniqueConstraint("isin", "exchange", "currency"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"))
+    exchange: Mapped[str] = mapped_column(String(16))
+    """IBKR's code of the listing exchange, e.g. `IBIS` for Xetra."""
+    symbol: Mapped[str] = mapped_column(String(32))
+    """IBKR's symbol on that exchange."""
+    currency: Mapped[str] = mapped_column(String(3))
+    price_symbol: Mapped[str | None] = mapped_column(String(32))
+    """The EODHD listing the price is taken from; null means "no price"."""
+    price_from: Mapped[str | None] = mapped_column(String(16))
+    """How `price_symbol` was found: `isin` (ISIN and exchange) or `override` (the list)."""
+
+
+class Trade(Base):
+    """A share trade as IBKR reports it."""
+
+    __tablename__ = "trades"
+    __table_args__ = (Index("ix_trades_listing_id_trade_date", "listing_id", "trade_date"),)
+
+    transaction_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id"))
+    trade_date: Mapped[dt.date] = mapped_column(Date)
+    quantity: Mapped[Decimal] = mapped_column(Amount)
+    """Shares: positive for a buy, negative for a sell."""
+    price: Mapped[Decimal] = mapped_column(Amount)
+    net_cash: Mapped[Decimal] = mapped_column(Amount)
+    """What the trade moved in the listing's currency, fees included: negative for a buy."""
+    fx_to_eur: Mapped[Decimal] = mapped_column(Rate)
+    """IBKR's exchange rate of the trade: euros for one unit of the currency."""
+
+
+class DividendKind(StrEnum):
+    DIVIDEND = "dividend"
+    IN_LIEU = "in_lieu"  # payment in lieu of a dividend
+    TAX = "tax"  # withholding tax (negative) or its refund
+
+
+class Dividend(Base):
+    """A dividend payment or the tax withheld from it, as IBKR reports it."""
+
+    __tablename__ = "dividends"
+
+    transaction_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"))
+    day: Mapped[dt.date] = mapped_column(Date)
+    kind: Mapped[DividendKind] = mapped_column(_str_enum(DividendKind))
+    currency: Mapped[str] = mapped_column(String(3))
+    amount: Mapped[Decimal] = mapped_column(Amount)
+    fx_to_eur: Mapped[Decimal] = mapped_column(Rate)
+
+
+class Position(Base):
+    """An open line of the latest IBKR report: the shares held on one listing."""
+
+    __tablename__ = "positions"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id"), primary_key=True)
+    report_date: Mapped[dt.date] = mapped_column(Date)
+    quantity: Mapped[Decimal] = mapped_column(Amount)
+    mark_price: Mapped[Decimal] = mapped_column(Amount)
+    """IBKR's closing price of the report date, in the listing's currency."""
+    fx_to_eur: Mapped[Decimal] = mapped_column(Rate)
+
+
+class Price(Base):
+    """A daily close of an EODHD symbol, in the symbol's own currency."""
+
+    __tablename__ = "prices"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    close: Mapped[Decimal] = mapped_column(Amount)
+    adjusted_close: Mapped[Decimal] = mapped_column(Amount)
+    """The close with dividends reinvested and splits taken out."""
+
+
+class Quote(Base):
+    """The latest quote of an EODHD symbol (15 to 20 minutes behind)."""
+
+    __tablename__ = "quotes"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    price: Mapped[Decimal] = mapped_column(Amount)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    """The time of the quote, as the source states it."""
+
+
+class ExchangeRate(Base):
+    """Euros for one unit of a currency on a day."""
+
+    __tablename__ = "exchange_rates"
+
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    eur_per_unit: Mapped[Decimal] = mapped_column(Rate)
+    source: Mapped[str] = mapped_column(String(16))
+    """`ibkr_flex` (IBKR's rate of the day; wins) or `eodhd`."""
+
+
+class NetWorthDay(Base):
+    """Net worth on one day. Stocks are IBKR's own daily stock value in euros."""
+
+    __tablename__ = "net_worth_days"
+
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    stocks: Mapped[Decimal] = mapped_column(Numeric(20, 2))
