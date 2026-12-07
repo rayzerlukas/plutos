@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import type { Position as PositionData, Range } from "../api/client";
+import { ApiError, type Position as PositionData, type Range } from "../api/client";
 import { useMeta, usePosition } from "../api/hooks";
 import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
 import { LineChart } from "../components/LineChart";
@@ -32,14 +32,23 @@ export function Position() {
 
   if (!data) {
     return (
-      <div className="page-head" aria-busy={held.isPending}>
-        <div>
-          <Link className="back" to="/positions">
-            Back to all positions
-          </Link>
-          {held.isError ? <p className="error">{held.error.message}</p> : null}
+      <>
+        <div className="page-head" aria-busy={held.isPending}>
+          <div>
+            <Link className="back" to="/positions">
+              Back to all positions
+            </Link>
+          </div>
         </div>
-      </div>
+        {held.isError ? (
+          <section className="card">
+            <h1 className="big-number none">Not available</h1>
+            {held.error instanceof ApiError && held.error.status === 404 ? null : (
+              <p className="error">{held.error.message}</p>
+            )}
+          </section>
+        ) : null}
+      </>
     );
   }
 
