@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: plutos
+          POSTGRES_PASSWORD: plutos
+          POSTGRES_DB: plutos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U plutos"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      PLUTOS_TEST_DATABASE_URL: postgresql+asyncpg://plutos:plutos@localhost:5432/plutos_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # diff-cover compares against the base branch
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      # Tests never call a real source: no key is set here, and none is needed.
+      - run: uv run pytest -rs --cov --cov-report=xml --cov-report=term
+      - name: Coverage of changed lines (>= 90 %)
+        if: github.event_name == 'pull_request'
+        run: uv run diff-cover coverage.xml --compare-branch=origin/${{ github.base_ref }} --fail-under=90
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  api-types:
+    # The frontend's API types are generated from the backend; a stale file fails here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: uv sync --locked
+      - run: uv run python scripts/export_openapi.py
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run gen:api
+        working-directory: web
+      - name: Generated API types are up to date
+        run: git diff --exit-code -- web/src/api/schema.d.ts
