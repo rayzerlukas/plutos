@@ -1,11 +1,17 @@
-# Lines whose exchange EODHD does not carry: the listing that prices them instead.
+# Example of a listing override list. plutos never reads this file: it shows the
+# layout, with the one line of the sample data that the tests use.
 #
-# plutos finds the price of a line by its ISIN and the exchange it is held on. Only where
-# that finds nothing does it look here. The listing named here must be one EODHD lists
-# for the same ISIN, in the line's own currency (there is no currency conversion).
+# The list plutos reads is `listing_overrides.yaml` in the app's data folder, next to
+# the keys typed into Settings. It is not part of this repository. Without that file
+# the list is empty.
 #
-# Layout: ISIN, then IBKR's code of the exchange the line is held on, then the EODHD
-# listing. Adding a line is the whole work for a new case.
+# plutos finds the price of a line by its ISIN and the exchange the line is on. Only
+# where that finds nothing does it look into the list. The listing named there must be
+# one EODHD lists for the same ISIN, in the line's own currency (there is no currency
+# conversion).
+#
+# Layout: ISIN, then IBKR's code of the line's exchange, then the EODHD listing. Adding
+# a line is the whole work for a new case.
 
-US22788C1053:      # CrowdStrike
-  IBIS: 45C.F      # held on Xetra, priced from Frankfurt (euros)
+US22788C1053:      # sample data: a line on Xetra (IBKR's code IBIS)
+  IBIS: 45C.F      # priced from the Frankfurt listing, in euros

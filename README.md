@@ -139,10 +139,14 @@ docker compose -f docker-compose.dev.yml exec worker python -m plutos collect us
 The other four statistics collectors run the same way, with the command from the table.
 
 Every line of the IBKR report is matched to a price by its ISIN and the exchange it is
-held on. Where EODHD lists it under another code there,
-[config/listing_overrides.yaml](config/listing_overrides.yaml) names the listing to
-use. There is no automatic fallback: a line without a price shows "no price" and a
-warning on the System page.
+held on. Where EODHD lists it under another code there, a short list names the
+listing to use: `listing_overrides.yaml` in the app's data folder (`PLUTOS_DATA_DIR`,
+`/data` in the containers), next to the keys. That file is the owner's and is not part
+of this repository; without it the list is empty.
+[config/listing_overrides.yaml](config/listing_overrides.yaml) is an example of the
+layout with the one line of the sample data, and is never read by plutos. There is no
+automatic fallback: a line without a price shows "no price" and a warning on the
+System page.
 
 Every price fetch also keeps the price it brought as a point of its day, for a week.
 The range "1D" is drawn from these points: the close of the day before, then every
@@ -342,7 +346,7 @@ Settings of the processes are listed in [.env.example](.env.example).
 | Path | What |
 |---|---|
 | `src/plutos/` | The Python package: worker, collectors, rules, API, database, Claude client, demo data |
-| `config/` | Small data files that ship with the image (`listing_overrides.yaml`) |
+| `config/` | An example of the listing override list (`listing_overrides.yaml`); the list plutos reads lies in the data folder |
 | `web/` | The frontend (React, Vite, TypeScript) |
 | `tests/` | `unit/` (with database), `scripts/` (compose files), `e2e/` (Docker) |
 | `docker-compose.dev.yml` | This machine, built from the working copy |

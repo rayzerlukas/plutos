@@ -1,16 +1,9 @@
 import datetime as dt
 from pathlib import Path
 
-from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from plutos.common.config import BaseAppSettings
-
-
-def _default_config_dir() -> Path:
-    """`/opt/plutos/config` in the image; the repository's `config/` when run from source."""
-    installed = Path("/opt/plutos/config")
-    return installed if installed.is_dir() else Path(__file__).resolve().parents[2] / "config"
 
 
 class Settings(BaseAppSettings):
@@ -21,7 +14,8 @@ class Settings(BaseAppSettings):
 
     data_dir: Path = Path("/data")
     """The app's data directory: the secrets file written by the Settings page
-    (`secrets.json`) and the database backups (`backups/`)."""
+    (`secrets.json`), the owner's listing override list (`listing_overrides.yaml`) and
+    the database backups (`backups/`)."""
 
     timezone: str = "Europe/Berlin"
     """Timezone for scheduled times and for the times shown in the pages."""
@@ -60,9 +54,6 @@ class Settings(BaseAppSettings):
     statistics_time: dt.time = dt.time(16, 30)
     """Local time from which the statistics offices are asked, once a day: after the
     day's releases in Europe and the morning ones in the US."""
-
-    config_dir: Path = Field(default_factory=_default_config_dir)
-    """Small data files that ship with plutos (`listing_overrides.yaml`)."""
 
     anthropic_base_url: str | None = None
     """Claude API server. Only changed for tests (fake Anthropic API)."""

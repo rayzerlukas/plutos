@@ -78,8 +78,9 @@ messages and docs are in English.
   never into a branch for one company. The first listed tag a company uses gives the
   figure, unless its newest period is older than the company's latest report.
   `overrides` reads
-  `config/listing_overrides.yaml`: the only way a line gets a price from another
-  listing than ISIN plus held exchange gives.
+  `<data dir>/listing_overrides.yaml`, the owner's own list: the only way a line gets
+  a price from another listing than ISIN plus held exchange gives. The repository
+  ships an example of the layout (`config/listing_overrides.yaml`) that is never read.
 - `plutos.labels` – sector and country of a company: the two tables that turn EDGAR's
   industry code (SIC) and the code of its business address into one of the Market
   page's eleven sectors and into a country. Valid for all companies: a new code goes

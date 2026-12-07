@@ -191,7 +191,7 @@ async def ibkr_flex_report(ctx: JobContext, run: RunHandle) -> None:
 
 async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     (key,) = ctx.need(PRICE_REFRESH)
-    table = overrides.load(ctx.settings.config_dir)
+    table = overrides.load(ctx.settings.data_dir)
     # daily closes are fetched by the first run of a day; the later ones only take quotes
     now = ctx.clock().astimezone(ZoneInfo(ctx.settings.timezone))
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)

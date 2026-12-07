@@ -58,9 +58,46 @@ async def listings(sessions) -> dict[str, Listing]:
 # --- the override list ---
 
 
-def test_the_shipped_override_list_prices_crowdstrikes_xetra_line_from_frankfurt():
-    assert overrides.load(REPO / "config") == {("US22788C1053", "IBIS"): "45C.F"}
-    assert Settings().config_dir == REPO / "config"  # found when run from the source tree
+EXAMPLE = REPO / "config" / overrides.FILE_NAME
+
+
+def test_the_shipped_example_has_the_layout_and_the_sample_datas_one_line(tmp_path):
+    (tmp_path / overrides.FILE_NAME).write_text(EXAMPLE.read_text())
+    assert overrides.load(tmp_path) == OVERRIDES
+
+
+async def price_run(sessions, fake_eodhd, data_dir: Path) -> RunHandle:
+    """The price refresh as the worker runs it, with this folder as the data folder."""
+    run = handle()
+    await jobs.price_refresh(context(sessions, data_dir, fake_eodhd), run)
+    return run
+
+
+async def test_without_a_list_in_the_data_folder_nothing_is_overridden(held, fake_eodhd, tmp_path):
+    # the example in the repository exists, and the worker does not read it
+    assert EXAMPLE.is_file() and overrides.load(tmp_path) == {}
+    run = await price_run(held, fake_eodhd, tmp_path)
+    assert (await listings(held))["45C"].price_symbol is None
+    assert "no price for 45C on IBIS, MWK on IBIS" in (run.result or "")
+    assert "45C.F" not in fake_eodhd.paths("eod")
+
+
+async def test_the_list_in_the_data_folder_is_the_one_that_counts(held, fake_eodhd, tmp_path):
+    (tmp_path / overrides.FILE_NAME).write_text("US22788C1053:\n  IBIS: 45C.F\n")
+    run = await price_run(held, fake_eodhd, tmp_path)
+    found = (await listings(held))["45C"]
+    assert (found.price_symbol, found.price_from) == ("45C.F", "override")
+    assert "no price for MWK on IBIS" in (run.result or "")
+
+
+async def test_with_both_files_only_the_data_folders_entries_are_used(held, fake_eodhd, tmp_path):
+    # the owner's list names another line; the example's line is not added to it
+    (tmp_path / overrides.FILE_NAME).write_text("DE000MADEUP1:\n  IBIS: MWK.F\n")
+    assert overrides.load(tmp_path) == {("DE000MADEUP1", "IBIS"): "MWK.F"}
+    assert overrides.load(EXAMPLE.parent) == OVERRIDES  # what the example would have added
+    await price_run(held, fake_eodhd, tmp_path)
+    assert (await listings(held))["45C"].price_symbol is None
+    assert "45C.F" not in fake_eodhd.paths("eod")
 
 
 def test_a_missing_override_list_is_empty_and_a_broken_one_stops_the_run(tmp_path):
@@ -123,17 +160,8 @@ async def test_an_override_into_another_currency_is_not_used(held, fake_eodhd):
 
 
 async def test_a_line_with_no_listing_at_all_has_no_price_and_warns(held, fake_eodhd, tmp_path):
-    secrets = SecretStore(tmp_path)
-    secrets.set("eodhd_api_key", KEY)
-    ctx = jobs.JobContext(
-        settings=Settings(data_dir=tmp_path),
-        sessions=held,
-        secrets=secrets,
-        claude=lambda key: pytest.fail("no Claude in a collector"),
-        http=fake_eodhd.client,
-    )
-    run = handle()
-    await jobs.price_refresh(ctx, run)
+    (tmp_path / overrides.FILE_NAME).write_text(EXAMPLE.read_text())
+    run = await price_run(held, fake_eodhd, tmp_path)
     assert (await listings(held))["MWK"].price_symbol is None
     assert run.warning
     assert run.result == (
@@ -321,7 +349,8 @@ async def test_the_first_run_of_a_day_takes_history_the_later_ones_do_not(
     run = RunHandle(first.id, first.job)
     await jobs.price_refresh(ctx, run)
     await runs.finish(held, run)
-    assert len(fake_eodhd.paths("eod")) == 8 + len(eodhd.BOARD) + len(eodhd.SECTORS)
+    # seven symbols of the lines: there is no override list in this data folder
+    assert len(fake_eodhd.paths("eod")) == 7 + len(eodhd.BOARD) + len(eodhd.SECTORS)
 
     fake_eodhd.requests.clear()
     await jobs.price_refresh(ctx, handle())
