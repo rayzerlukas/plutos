@@ -27,7 +27,8 @@ how every figure is defined.
 
 ## Sources
 
-All of them were checked on 6 Dec 2026 (`checks/`). "Live" means it answered with the
+All of them were checked on 6 Dec 2026 (`checks/`, a folder on the development machine
+that is not part of the repository). "Live" means it answered with the
 owner's own key or without one.
 
 | Source | What plutos takes from it | Checked |
@@ -111,8 +112,8 @@ In plain words, the tables are:
 
 ### Demo mode
 
-The mockup's invented data becomes a fixed demo data set behind the same API. Tests,
-screenshots and anything shown in public use demo mode; real data never leaves the Umbrel.
+The mockup's invented data becomes a fixed demo data set behind the same API. Tests
+and screenshots use demo mode; real data never leaves the Umbrel.
 
 ## Definitions
 
