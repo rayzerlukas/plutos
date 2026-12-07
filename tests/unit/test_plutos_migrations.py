@@ -1,0 +1,37 @@
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import inspect
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from plutos.app import build_parser
+from plutos.db.models import Base
+
+
+async def test_migrations_match_models(migrated_db):
+    """Fails if a model changed without a matching Alembic migration."""
+    engine = create_async_engine(migrated_db)
+
+    def diff(conn):
+        ctx = MigrationContext.configure(conn, opts={"compare_type": True})
+        return compare_metadata(ctx, Base.metadata)
+
+    async with engine.connect() as conn:
+        changes = await conn.run_sync(diff)
+    await engine.dispose()
+    assert changes == [], f"models and migrations differ, create a migration: {changes}"
+
+
+async def test_step_0_has_only_runs_and_settings(migrated_db):
+    """Tables of later steps are created by their own steps."""
+    engine = create_async_engine(migrated_db)
+    async with engine.connect() as conn:
+        tables = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
+    await engine.dispose()
+    assert tables == {"runs", "settings", "alembic_version"}
+
+
+def test_cli_commands():
+    parser = build_parser()
+    assert parser.parse_args([]).command is None
+    assert parser.parse_args(["web"]).command == "web"
+    assert parser.parse_args(["health", "worker"]).component == "worker"

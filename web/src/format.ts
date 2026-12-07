@@ -1,0 +1,90 @@
+// How figures and times are written, the same on every page. The words and layouts are
+// the mockup's (`design/mockup/`): en-GB, the euro sign in front, a real minus sign.
+
+const MINUS = "−";
+
+export function eur(value: number): string {
+  const rounded = Math.round(value);
+  return `${rounded < 0 ? MINUS : ""}€${Math.abs(rounded).toLocaleString("en-GB")}`;
+}
+
+export function signedEur(value: number): string {
+  return `${value >= 0 ? "+" : MINUS}${eur(Math.abs(value))}`;
+}
+
+export function pct(value: number): string {
+  if (Math.abs(value) < 0.05) return "0.0%";
+  return `${value >= 0 ? "+" : MINUS}${Math.abs(value).toFixed(1)}%`;
+}
+
+/** An axis label: €24K, €23.5K, €500. */
+export function eurShort(value: number): string {
+  const rounded = Math.round(value);
+  return Math.abs(rounded) >= 1000 ? `€${rounded / 1000}K` : `€${rounded}`;
+}
+
+/** What a Claude run cost. The API bills in US dollars. */
+export function usd(value: number): string {
+  if (value > 0 && value < 0.01) return "<$0.01";
+  return `$${value.toFixed(2)}`;
+}
+
+/** How long something took: 310 ms, 3 s, 2.1 s, 4 min 12 s. */
+export function took(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 10 && Math.round(seconds * 10) % 10 !== 0) return `${seconds.toFixed(1)} s`;
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const whole = Math.round(seconds);
+  const rest = whole % 60;
+  return rest ? `${Math.floor(whole / 60)} min ${rest} s` : `${Math.floor(whole / 60)} min`;
+}
+
+function parts(at: Date, timeZone: string, options: Intl.DateTimeFormatOptions) {
+  const out: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).formatToParts(at)) {
+    out[part.type] = part.value;
+  }
+  return out;
+}
+
+/** 22:05, in the app's time zone (not the browser's). */
+export function clock(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `${p.hour}:${p.minute}`;
+}
+
+/** 6 Dec */
+export function dayMonth(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { day: "numeric", month: "short" });
+  return `${p.day} ${p.month}`;
+}
+
+/** Dec 2025 */
+export function monthYear(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { month: "short", year: "numeric" });
+  return `${p.month} ${p.year}`;
+}
+
+/** Sun, 6 Dec, 22:00 */
+export function weekdayClock(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { weekday: "short", day: "numeric", month: "short" });
+  return `${p.weekday}, ${p.day} ${p.month}, ${clock(at, timeZone)}`;
+}
+
+/** The calendar day as 2026-12-06, in the app's time zone. */
+export function isoDay(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { year: "numeric", month: "2-digit", day: "2-digit" });
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Today 22:00 · Yesterday 05:30 · 3 Dec 01:10 */
+export function dayAndClock(at: Date, now: Date, timeZone: string): string {
+  const day = isoDay(at, timeZone);
+  let label = dayMonth(at, timeZone);
+  if (day === isoDay(now, timeZone)) label = "Today";
+  else if (day === isoDay(new Date(now.getTime() - DAY_MS), timeZone)) label = "Yesterday";
+  return `${label} ${clock(at, timeZone)}`;
+}

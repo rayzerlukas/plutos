@@ -1,0 +1,391 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import {
+  DEMO_META,
+  META,
+  NOT_AVAILABLE,
+  netWorth,
+  renderAt,
+  SECRETS,
+  SETTINGS,
+  SYSTEM,
+  stubApi,
+} from "./test/api";
+
+const KEY = "made-up-key-ABCDEFGH-0123456789-wxyz";
+
+describe("the shell", () => {
+  it("has the six pages of the mockup in its navigation", async () => {
+    stubApi({ "GET /api/meta": META, "GET /api/net-worth": NOT_AVAILABLE });
+    renderAt("/", <App />);
+
+    const nav = screen.getByRole("navigation", { name: "Pages" });
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual([
+      "Overview",
+      "Positions",
+      "Reports",
+      "Market",
+      "System",
+      "Settings",
+    ]);
+    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("plutos")).toBeInTheDocument();
+    // real mode says nothing about sample data
+    await screen.findByText("Not available");
+    expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
+  });
+
+  it("opens every page; the ones of later steps are empty", async () => {
+    stubApi({
+      "GET /api/meta": META,
+      "GET /api/net-worth": NOT_AVAILABLE,
+      "GET /api/system": SYSTEM,
+      "GET /api/secrets": SECRETS,
+      "GET /api/settings": SETTINGS,
+    });
+    renderAt("/", <App />);
+    const nav = screen.getByRole("navigation", { name: "Pages" });
+
+    for (const page of ["Positions", "Reports", "Market"]) {
+      await userEvent.click(within(nav).getByRole("link", { name: page }));
+      expect(screen.getByRole("heading", { level: 1, name: page })).toBeInTheDocument();
+      expect(screen.getByRole("main").textContent).toBe(page);
+      expect(within(nav).getByRole("link", { name: page })).toHaveAttribute("aria-current", "page");
+    }
+    await userEvent.click(within(nav).getByRole("link", { name: "System" }));
+    expect(screen.getByRole("heading", { level: 1, name: "System" })).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole("link", { name: "Settings" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("says so when a page does not exist", () => {
+    stubApi({ "GET /api/meta": META });
+    renderAt("/nowhere", <App />);
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  });
+});
+
+describe("Overview", () => {
+  it('shows "Not available" while there is no net worth yet', async () => {
+    stubApi({ "GET /api/meta": META, "GET /api/net-worth": NOT_AVAILABLE });
+    renderAt("/", <App />);
+    expect(await screen.findByText("Not available")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Net worth" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /Time range/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the sample net worth with its chart in demo mode", async () => {
+    const sent = stubApi({
+      "GET /api/meta": DEMO_META,
+      "GET /api/net-worth": (_, url) => ({
+        body: netWorth(url.searchParams.get("range") as "6M"),
+      }),
+    });
+    renderAt("/", <App />);
+
+    expect(await screen.findByText("€24,000")).toBeInTheDocument();
+    expect(await screen.findByText("Sample data")).toBeInTheDocument();
+    expect(screen.getByText("+€2,100")).toHaveClass("up");
+    expect(screen.getByText("+4.0%")).toBeInTheDocument();
+    expect(screen.getByText("performance in the last 6 months")).toBeInTheDocument();
+    expect(
+      screen.getByText("€1,200 added by you, not counted in the % · +€900 from prices"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "6M" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("2 Dec")).toBeInTheDocument(); // where the line starts
+    expect(screen.getByText("Today")).toBeInTheDocument();
+
+    // another range asks the API again and changes the wording
+    await userEvent.click(screen.getByRole("button", { name: "1D" }));
+    expect(await screen.findByText("performance today")).toBeInTheDocument();
+    expect(sent.map((s) => s.path)).toContain("/api/net-worth?range=1D");
+    expect(screen.getByText("08:00")).toBeInTheDocument();
+    expect(screen.getByText("Now")).toBeInTheDocument();
+    expect(screen.queryByText(/added by you/)).not.toBeInTheDocument();
+  });
+
+  it("measures between two clicked points of the sample line", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 260,
+      width: 1000,
+      height: 260,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    stubApi({ "GET /api/meta": DEMO_META, "GET /api/net-worth": netWorth("6M") });
+    renderAt("/", <App />);
+    const plot = await screen.findByRole("button", { name: /^Net worth over/ });
+
+    fireEvent.pointerMove(plot, { clientX: 500 });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("4 Dec · €23,100");
+
+    fireEvent.click(plot, { clientX: 0, detail: 1 });
+    fireEvent.click(plot, { clientX: 1000, detail: 1 });
+    const result = screen.getByRole("status");
+    expect(result).toHaveTextContent("2 Dec · €21,900");
+    expect(result).toHaveTextContent("6 Dec · €24,000");
+    expect(result).toHaveTextContent("+€2,100 · +4.0% performance");
+  });
+});
+
+describe("Settings", () => {
+  const routes = () => ({
+    "GET /api/meta": META,
+    "GET /api/secrets": SECRETS,
+    "GET /api/settings": SETTINGS,
+  });
+
+  it("lists every key with its state and at most its ending", async () => {
+    stubApi(routes());
+    renderAt("/settings", <App />);
+
+    expect(await screen.findByText("•••• 3f9a")).toBeInTheDocument();
+    expect(screen.getAllByText("Not set")).toHaveLength(2);
+    expect(screen.getByText("••••")).toBeInTheDocument(); // set, too short to show an ending
+    expect(screen.getAllByText("Saved")).toHaveLength(2);
+    expect(screen.getAllByText("Missing")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Remove EODHD · API key" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Remove Claude API · API key" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sends a typed key once and never shows it again", async () => {
+    const sent = stubApi({
+      ...routes(),
+      "PUT /api/secrets/{name}": () => ({
+        body: { ...SECRETS[3], is_set: true, ending: "wxyz" },
+      }),
+    });
+    const { container } = renderAt("/settings", <App />);
+    await screen.findByText("•••• 3f9a");
+
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled(); // nothing typed yet
+    await userEvent.selectOptions(screen.getByLabelText("Key for"), "Claude API · API key");
+    const input = screen.getByLabelText("Paste the key");
+    expect(input).toHaveAttribute("type", "password");
+    await userEvent.type(input, KEY);
+    await userEvent.click(save);
+
+    expect(
+      await screen.findByText("Saved: Claude API · API key, ends in wxyz."),
+    ).toBeInTheDocument();
+    expect(sent.filter((s) => s.method === "PUT")).toEqual([
+      { method: "PUT", path: "/api/secrets/anthropic_api_key", body: { value: KEY } },
+    ]);
+    expect(input).toHaveValue("");
+    expect(container.innerHTML).not.toContain(KEY);
+    // the key travels in the request body only, never in an address
+    expect(sent.some((s) => s.path.includes(KEY))).toBe(false);
+  });
+
+  it("shows why a key was refused, without the key", async () => {
+    stubApi({
+      ...routes(),
+      "PUT /api/secrets/{name}": () => ({
+        status: 422,
+        body: { detail: "The value has characters that cannot be part of a key." },
+      }),
+    });
+    renderAt("/settings", <App />);
+    await screen.findByText("•••• 3f9a");
+    await userEvent.type(screen.getByLabelText("Paste the key"), KEY);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const note = await screen.findByText("The value has characters that cannot be part of a key.");
+    expect(note).toHaveClass("error");
+    expect(note.textContent).not.toContain(KEY);
+  });
+
+  it("removes a key only after asking", async () => {
+    const sent = stubApi({
+      ...routes(),
+      "DELETE /api/secrets/{name}": () => ({
+        body: { ...SECRETS[0], is_set: false, ending: null },
+      }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderAt("/settings", <App />);
+    const remove = await screen.findByRole("button", { name: "Remove EODHD · API key" });
+
+    await userEvent.click(remove);
+    expect(confirm).toHaveBeenCalledWith("Remove EODHD · API key?");
+    expect(sent.some((s) => s.method === "DELETE")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(remove);
+    expect(await screen.findByText("Removed: EODHD · API key.")).toBeInTheDocument();
+    expect(sent.filter((s) => s.method === "DELETE").map((s) => s.path)).toEqual([
+      "/api/secrets/eodhd_api_key",
+    ]);
+  });
+
+  it("puts a key to replace into the form", async () => {
+    stubApi(routes());
+    renderAt("/settings", <App />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Replace IBKR Flex query · Flex query id" }),
+    );
+    expect(screen.getByLabelText("Key for")).toHaveValue("ibkr_flex_query_id");
+    expect(screen.getByLabelText("Paste the key")).toHaveFocus();
+  });
+
+  it("saves the price refresh interval", async () => {
+    const sent = stubApi({
+      ...routes(),
+      "PUT /api/settings": (body) => ({ body }),
+    });
+    renderAt("/settings", <App />);
+    const group = await screen.findByRole("group", { name: "Price refresh interval" });
+    await waitFor(() =>
+      expect(within(group).getByRole("button", { name: "15 min" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+
+    await userEvent.click(within(group).getByRole("button", { name: "Once a day" }));
+    await waitFor(() =>
+      expect(within(group).getByRole("button", { name: "Once a day" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ price_refresh: "daily" });
+  });
+
+  it("is read only with sample data", async () => {
+    const sent = stubApi({ ...routes(), "GET /api/meta": DEMO_META });
+    renderAt("/settings", <App />);
+    await screen.findByText("Sample data");
+    await screen.findByText("•••• 3f9a");
+
+    expect(screen.getByLabelText("Paste the key")).toBeDisabled();
+    expect(screen.getByLabelText("Key for")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove EODHD · API key" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Once a day" })).toBeDisabled();
+    expect(sent.every((s) => s.method === "GET")).toBe(true);
+  });
+});
+
+describe("System", () => {
+  const routes = () => ({ "GET /api/meta": META, "GET /api/system": SYSTEM });
+
+  it("lists the sources with status, use and their last 14 days", async () => {
+    stubApi(routes());
+    renderAt("/system", <App />);
+
+    expect(await screen.findByText("Prices, exchange rates, news")).toBeInTheDocument();
+    expect(screen.getByText("1 of 3 sources fine")).toBeInTheDocument();
+    expect(screen.getByText("1 without a run yet")).toBeInTheDocument();
+    expect(screen.getByText("EODHD: Slow, answered after 2 retries")).toBeInTheDocument();
+    expect(screen.getByText("59 runs · 1,069 calls")).toBeInTheDocument();
+    expect(screen.getByText("22:00")).toBeInTheDocument(); // answered today
+    expect(screen.getByText("5 Dec 18:01")).toBeInTheDocument(); // answered yesterday
+    expect(screen.getByText("No run yet")).toBeInTheDocument();
+
+    const strip = screen.getByRole("img", {
+      name: "Last 14 days: 12 fine, 1 slow or retried, 1 failed, 0 without a run",
+    });
+    expect(strip.querySelectorAll("i")).toHaveLength(14);
+    expect(strip.querySelectorAll("i.day-failed")).toHaveLength(1);
+  });
+
+  it("lists the runs with time, duration, outcome and cost", async () => {
+    stubApi(routes());
+    renderAt("/system", <App />);
+
+    const refresh = (await screen.findByText("Price refresh", { selector: ".job" })).closest(
+      ".row",
+    ) as HTMLElement;
+    expect(within(refresh).getByText("Today 22:00")).toBeInTheDocument();
+    expect(within(refresh).getByText("×56")).toBeInTheDocument();
+    expect(within(refresh).getByText("3 s")).toBeInTheDocument();
+    expect(within(refresh).getByText("19 symbols priced")).toBeInTheDocument();
+
+    const read = screen.getByText("Read a report, CrowdStrike").closest(".row") as HTMLElement;
+    expect(within(read).getByText("3 Dec 01:10")).toBeInTheDocument();
+    expect(within(read).getByText("9 min 30 s")).toBeInTheDocument();
+    expect(within(read).getByText("$0.84")).toBeInTheDocument();
+
+    const failed = screen.getByText("AuthenticationError: invalid x-api-key").closest(".row");
+    expect(failed?.querySelector(".dot.failed")).not.toBeNull();
+    expect(screen.getByText("$1.87")).toBeInTheDocument(); // Claude cost of the month
+    expect(screen.getByText("Claude cost, Dec 2026")).toBeInTheDocument();
+  });
+
+  it("shows the newest twelve runs until asked for all", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...SYSTEM.runs[0],
+      id: 100 - i,
+      label: `Job ${i + 1}`,
+      repeats: 0,
+    }));
+    stubApi({ ...routes(), "GET /api/system": { ...SYSTEM, runs: many } });
+    renderAt("/system", <App />);
+
+    expect(await screen.findByText("Job 12")).toBeInTheDocument();
+    expect(screen.queryByText("Job 13")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 30" }));
+    expect(screen.getByText("Job 30")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.queryByText("Job 13")).not.toBeInTheDocument();
+  });
+
+  it("starts the Claude connection test", async () => {
+    const sent = stubApi({
+      ...routes(),
+      "POST /api/jobs/claude-connection-test": () => ({ status: 202, body: { run_id: 5 } }),
+    });
+    renderAt("/system", <App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Test Claude connection" }));
+    await waitFor(() =>
+      expect(sent.filter((s) => s.method === "POST").map((s) => s.path)).toEqual([
+        "/api/jobs/claude-connection-test",
+      ]),
+    );
+  });
+
+  it("offers no test without a key, and shows a running one", async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/system": { ...SYSTEM, claude_test_available: false, runs: [] },
+    });
+    const first = renderAt("/system", <App />);
+    expect(await screen.findByRole("button", { name: "Test Claude connection" })).toBeDisabled();
+    expect(screen.getByText("No runs yet")).toHaveClass("empty-row");
+    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    first.unmount();
+
+    stubApi({ ...routes(), "GET /api/system": { ...SYSTEM, claude_test_running: true } });
+    renderAt("/system", <App />);
+    expect(
+      await screen.findByRole("button", { name: "Testing the Claude connection" }),
+    ).toBeDisabled();
+  });
+
+  it("says why the test could not start", async () => {
+    stubApi({
+      ...routes(),
+      "POST /api/jobs/claude-connection-test": () => ({
+        status: 409,
+        body: { detail: "No Claude API key is set." },
+      }),
+    });
+    renderAt("/system", <App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Test Claude connection" }));
+    expect(await screen.findByText("No Claude API key is set.")).toHaveClass("error");
+  });
+});

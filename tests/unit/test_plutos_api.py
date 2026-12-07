@@ -1,0 +1,231 @@
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from plutos import jobs
+from plutos.config import Settings
+from plutos.db.models import Run, RunStatus
+from plutos.secrets import FIELDS, SecretStore
+from plutos.web.api import create_app
+
+KEY = "made-up-key-ABCDEFGH-0123456789-wxyz"
+READ_PATHS = ["/api/health", "/api/meta", "/api/secrets", "/api/system", "/api/settings",
+              "/api/net-worth", "/api/openapi.json"]  # fmt: skip
+
+
+def client_for(settings: Settings, sessions) -> httpx.AsyncClient:
+    app = create_app(settings, sessions, SecretStore(settings.data_dir))
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://plutos.test")
+
+
+@pytest.fixture
+async def api(sessions, tmp_path) -> AsyncIterator[httpx.AsyncClient]:
+    settings = Settings(data_dir=tmp_path, web_dir=tmp_path / "no-frontend")
+    async with client_for(settings, sessions) as client:
+        yield client
+
+
+@pytest.fixture
+async def demo_api(sessions, tmp_path) -> AsyncIterator[httpx.AsyncClient]:
+    settings = Settings(data_dir=tmp_path, web_dir=tmp_path / "no-frontend", demo=True)
+    async with client_for(settings, sessions) as client:
+        yield client
+
+
+# --- keys ---
+
+
+async def test_a_saved_key_is_never_sent_back_in_full(api, tmp_path, caplog, capsys):
+    caplog.set_level(logging.DEBUG)
+    before = (await api.get("/api/secrets")).json()
+    assert [s["name"] for s in before] == [f.name for f in FIELDS]
+    assert not any(s["is_set"] for s in before)
+
+    saved = await api.put("/api/secrets/eodhd_api_key", json={"value": KEY})
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "name": "eodhd_api_key",
+        "label": "API key",
+        "source": "eodhd",
+        "source_name": "EODHD",
+        "is_set": True,
+        "ending": "wxyz",
+    }
+    assert SecretStore(tmp_path).get("eodhd_api_key") == KEY  # it is in the data directory
+
+    for path in READ_PATHS:
+        response = await api.get(path)
+        assert response.status_code == 200, path
+        assert KEY not in response.text, path
+        assert KEY[:12] not in response.text, path
+    captured = capsys.readouterr()
+    assert KEY not in caplog.text + captured.out + captured.err
+
+
+async def test_a_key_can_be_replaced_and_removed(api):
+    await api.put("/api/secrets/anthropic_api_key", json={"value": KEY})
+    replaced = await api.put(
+        "/api/secrets/anthropic_api_key", json={"value": "other-made-up-key-9999"}
+    )
+    assert replaced.json()["ending"] == "9999"
+    removed = await api.delete("/api/secrets/anthropic_api_key")
+    assert removed.json()["is_set"] is False
+    listed = {s["name"]: s for s in (await api.get("/api/secrets")).json()}
+    assert listed["anthropic_api_key"] == {
+        "name": "anthropic_api_key",
+        "label": "API key",
+        "source": "claude",
+        "source_name": "Claude API",
+        "is_set": False,
+        "ending": None,
+    }
+
+
+async def test_invalid_keys_are_refused_without_echoing_the_value(api):
+    unknown = await api.put("/api/secrets/not_a_key", json={"value": KEY})
+    assert unknown.status_code == 422 and KEY not in unknown.text
+    blank = await api.put("/api/secrets/eodhd_api_key", json={"value": "   "})
+    assert blank.status_code == 422
+    too_long = await api.put("/api/secrets/eodhd_api_key", json={"value": "k" * 600})
+    assert too_long.status_code == 422 and "k" * 600 not in too_long.text
+    assert (await api.delete("/api/secrets/not_a_key")).status_code == 422
+
+
+# --- settings ---
+
+
+async def test_settings_default_and_survive_in_the_database(api, sessions, tmp_path):
+    assert (await api.get("/api/settings")).json() == {"price_refresh": "15min"}
+    saved = await api.put("/api/settings", json={"price_refresh": "daily"})
+    assert saved.status_code == 200
+    settings = Settings(data_dir=tmp_path, web_dir=tmp_path / "no-frontend")
+    async with client_for(settings, sessions) as restarted:  # a new web process
+        assert (await restarted.get("/api/settings")).json() == {"price_refresh": "daily"}
+    assert (await api.put("/api/settings", json={"price_refresh": "5min"})).status_code == 422
+
+
+# --- System page and the connection test ---
+
+
+async def test_the_system_page_lists_the_sources_before_anything_ran(api):
+    body = (await api.get("/api/system")).json()
+    assert len(body["sources"]) == 6
+    assert body["runs"] == []
+    assert body["claude_test_available"] is False
+
+
+async def test_the_connection_test_needs_a_key(api, sessions):
+    refused = await api.post("/api/jobs/claude-connection-test")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "No Claude API key is set."
+    async with sessions() as session:
+        assert await session.scalar(select(Run.id)) is None
+
+
+async def test_the_connection_test_is_queued_once(api, sessions):
+    await api.put("/api/secrets/anthropic_api_key", json={"value": KEY})
+    assert (await api.get("/api/system")).json()["claude_test_available"] is True
+
+    started = await api.post("/api/jobs/claude-connection-test")
+    assert started.status_code == 202
+    async with sessions() as session:
+        run = await session.get(Run, started.json()["run_id"])
+    assert run is not None
+    assert (run.job, run.source, run.status) == (
+        jobs.CLAUDE_CONNECTION_TEST,
+        "claude",
+        RunStatus.QUEUED,
+    )
+
+    again = await api.post("/api/jobs/claude-connection-test")
+    assert again.status_code == 409
+    body = (await api.get("/api/system")).json()
+    assert body["claude_test_running"] is True
+    assert [(r["label"], r["status"]) for r in body["runs"]] == [
+        ("Claude connection test", "queued")
+    ]
+
+
+# --- net worth ---
+
+
+async def test_net_worth_is_not_available_before_step_1(api):
+    body = (await api.get("/api/net-worth", params={"range": "1Y"})).json()
+    assert body == {
+        "range": "1Y",
+        "available": False,
+        "intraday": False,
+        "summary": None,
+        "points": [],
+    }
+    assert (await api.get("/api/net-worth", params={"range": "2Y"})).status_code == 422
+
+
+# --- demo mode ---
+
+
+async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
+    meta = (await demo_api.get("/api/meta")).json()
+    assert meta["demo"] is True and meta["now"].startswith("2026-12-06T22:06")
+    worth = (await demo_api.get("/api/net-worth")).json()
+    assert worth["range"] == "6M" and worth["available"] and len(worth["points"]) == 180
+    assert round(worth["summary"]["net_worth"]) == 24000
+    body = (await demo_api.get("/api/system")).json()
+    assert [s["status"] for s in body["sources"]] == ["ok"] * 6
+    assert body["runs"][0]["label"] == "Price refresh"
+    assert body["claude_test_available"] is False
+    secrets = (await demo_api.get("/api/secrets")).json()
+    assert all(s["is_set"] for s in secrets)
+
+
+async def test_demo_mode_changes_nothing_and_hides_real_keys(demo_api, sessions, tmp_path):
+    SecretStore(tmp_path).set("eodhd_api_key", KEY)  # a real key on the same machine
+    listed = {s["name"]: s for s in (await demo_api.get("/api/secrets")).json()}
+    assert listed["eodhd_api_key"]["ending"] == "3f9a"  # the sample ending, not "wxyz"
+
+    for response in [
+        await demo_api.put("/api/secrets/eodhd_api_key", json={"value": "another-made-up-key"}),
+        await demo_api.delete("/api/secrets/eodhd_api_key"),
+        await demo_api.put("/api/settings", json={"price_refresh": "daily"}),
+        await demo_api.post("/api/jobs/claude-connection-test"),
+    ]:
+        assert response.status_code == 409
+    assert SecretStore(tmp_path).get("eodhd_api_key") == KEY
+    async with sessions() as session:
+        assert await session.scalar(select(Run.id)) is None
+
+
+# --- frontend ---
+
+
+async def test_the_built_frontend_is_served_for_every_page_path(sessions, tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>plutos</title>")
+    (web / "assets" / "app.js").write_text("console.log('plutos')")
+    (web / "favicon.svg").write_text("<svg/>")
+    (tmp_path / "secrets.json").write_text("{}")
+    settings = Settings(data_dir=tmp_path, web_dir=web)
+    async with client_for(settings, sessions) as client:
+        for path in ["/", "/system", "/settings", "/positions/anything"]:
+            page = await client.get(path)
+            assert page.status_code == 200 and "<title>plutos</title>" in page.text, path
+            assert page.headers["cache-control"] == "no-cache"
+        assert (await client.get("/assets/app.js")).text == "console.log('plutos')"
+        assert (await client.get("/favicon.svg")).text == "<svg/>"
+        assert (await client.get("/api/nothing")).status_code == 404
+        assert (await client.get("/api/health")).json() == {"status": "ok"}
+        # nothing outside the frontend directory is ever served
+        outside = await client.get("/../secrets.json")
+        assert "<title>plutos</title>" in outside.text or outside.status_code == 404
+        encoded = await client.get("/%2e%2e/secrets.json")
+        assert "<title>plutos</title>" in encoded.text or encoded.status_code == 404
+
+
+async def test_without_a_built_frontend_only_the_api_answers(api):
+    assert (await api.get("/")).status_code == 404
+    assert Path("/opt/plutos/web").name == Settings().web_dir.name

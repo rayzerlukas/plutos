@@ -1,0 +1,137 @@
+"""Fixtures for plutos tests. Tests never call a real source: Claude is a fake client.
+
+Database tests need a Postgres instance; set PLUTOS_TEST_DATABASE_URL, e.g.
+    postgresql+asyncpg://plutos:plutos@localhost:5442/plutos_test
+(`docker compose -f docker-compose.dev.yml up -d postgres` provides one). It is read from
+the environment or, failing that, from the `.env` file in the repository root. Without
+it, database tests are skipped (pytest lists skips because of `-rs` in the addopts). The
+database is wiped at the start of the run.
+"""
+
+import os
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anthropic.types import Message
+from dotenv import dotenv_values
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from plutos.db import migrate
+from plutos.db.models import Base
+from plutos.db.session import create_sessionmaker
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_test_database_url(environ: dict[str, str], env_file: Path) -> str | None:
+    """PLUTOS_TEST_DATABASE_URL from the environment, else from the `.env` file."""
+    if url := environ.get("PLUTOS_TEST_DATABASE_URL"):
+        return url
+    if env_file.is_file():
+        return dotenv_values(env_file).get("PLUTOS_TEST_DATABASE_URL") or None
+    return None
+
+
+TEST_DB_URL = resolve_test_database_url(dict(os.environ), REPO_ROOT / ".env")
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    if not TEST_DB_URL:
+        pytest.skip("PLUTOS_TEST_DATABASE_URL not set (environment or .env)")
+    return TEST_DB_URL
+
+
+@pytest.fixture(scope="session")
+def migrated_db(database_url: str) -> str:
+    """Reset the schema once per test run and apply all migrations."""
+    import asyncio
+
+    async def reset() -> None:
+        engine = create_async_engine(database_url)
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
+        await engine.dispose()
+
+    asyncio.run(reset())
+    migrate.upgrade(database_url)
+    return database_url
+
+
+@pytest.fixture
+async def sessions(migrated_db: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """A session factory on a clean database (all tables truncated before the test)."""
+    engine = create_async_engine(migrated_db)
+    tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    yield create_sessionmaker(engine)
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncSession]:
+    """A session on a clean database."""
+    async with sessions() as s:
+        yield s
+
+
+def make_message(
+    model: str = "claude-haiku-5-5",
+    text: str = "ok",
+    input_tokens: int = 14,
+    output_tokens: int = 5,
+    **usage: Any,
+) -> Message:
+    """An answer of the Messages API as the SDK returns it (made-up ids and counts)."""
+    return Message.model_validate(
+        {
+            "id": "msg_test_0001",
+            "type": "message",
+            "role": "assistant",
+            "model": model,
+            "content": [{"type": "text", "text": text}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens, **usage},
+        }
+    )
+
+
+class FakeMessages:
+    def __init__(self, answer: Message | Exception) -> None:
+        self.answer = answer
+        self.calls: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> Message:
+        self.calls.append(kwargs)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class FakeAnthropic:
+    """Stands in for `anthropic.AsyncAnthropic`: records calls, returns a fixed answer."""
+
+    def __init__(self, answer: Message | Exception | None = None) -> None:
+        self.messages = FakeMessages(answer if answer is not None else make_message())
+        self.closed = False
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def message() -> Callable[..., Message]:
+    """Factory: `message(input_tokens=..., output_tokens=...)` -> an SDK `Message`."""
+    return make_message
+
+
+@pytest.fixture
+def fake_anthropic() -> Callable[..., FakeAnthropic]:
+    """Factory: `fake_anthropic(answer_or_exception)` -> a fake SDK client."""
+    return FakeAnthropic

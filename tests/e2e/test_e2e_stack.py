@@ -1,0 +1,160 @@
+"""The real image, three services, a browser's view of them. Tests run in file order."""
+
+import httpx
+from conftest import GOOD_KEY, Stack, wait_for
+
+BAD_KEY = "sk-e2e-made-up-key-that-is-wrong-9999"
+READ_PATHS = ["/api/secrets", "/api/system", "/api/meta", "/api/settings", "/api/net-worth", "/"]
+
+
+def secrets(web: httpx.Client) -> dict[str, dict]:
+    return {s["name"]: s for s in web.get("/api/secrets").json()}
+
+
+def latest_run(web: httpx.Client) -> dict | None:
+    runs = web.get("/api/system").json()["runs"]
+    return runs[0] if runs else None
+
+
+def finished_test_run(web: httpx.Client, run_id: int) -> dict:
+    def probe() -> dict | None:
+        run = next((r for r in web.get("/api/system").json()["runs"] if r["id"] == run_id), None)
+        return run if run and run["status"] in ("ok", "warning", "failed") else None
+
+    return wait_for(probe, what=f"run {run_id} to finish")
+
+
+def test_exactly_three_services_plus_the_fake_are_running(stack: Stack):
+    services = stack.compose("ps", "--services", "--status", "running").stdout.split()
+    assert sorted(services) == ["fake-anthropic", "postgres", "web", "worker"]
+
+
+def test_the_empty_app_opens_with_every_page(web: httpx.Client):
+    for path in ["/", "/positions", "/reports", "/market", "/system", "/settings"]:
+        page = web.get(path)
+        assert page.status_code == 200, path
+        assert "<title>plutos</title>" in page.text, path
+    script = web.get("/").text.split('src="')[1].split('"')[0]
+    assert web.get(script).status_code == 200
+    meta = web.get("/api/meta").json()
+    assert meta["demo"] is False and meta["timezone"] == "Europe/Berlin"
+    assert web.get("/api/net-worth").json()["available"] is False
+
+
+def test_the_system_page_lists_the_sources_and_no_test_without_a_key(web: httpx.Client):
+    body = web.get("/api/system").json()
+    assert [s["name"] for s in body["sources"]] == [
+        "IBKR Flex query",
+        "EODHD",
+        "SEC EDGAR",
+        "Bitcoin node",
+        "Official statistics",
+        "Claude API",
+    ]
+    assert body["claude_test_available"] is False
+    assert web.post("/api/jobs/claude-connection-test").status_code == 409
+
+
+def test_a_saved_key_is_set_but_never_sent_back(web: httpx.Client):
+    saved = web.put("/api/secrets/anthropic_api_key", json={"value": GOOD_KEY})
+    assert saved.status_code == 200
+    assert saved.json()["is_set"] is True and saved.json()["ending"] == "0001"
+    assert GOOD_KEY not in saved.text
+    for path in READ_PATHS:
+        assert GOOD_KEY not in web.get(path).text, path
+
+
+def test_the_connection_test_runs_in_the_worker_and_records_usage_and_cost(
+    web: httpx.Client, fake: httpx.Client
+):
+    started = web.post("/api/jobs/claude-connection-test")
+    assert started.status_code == 202
+    run = finished_test_run(web, started.json()["run_id"])
+
+    assert run["status"] == "ok", run
+    assert run["label"] == "Claude connection test"
+    assert run["model"] == "claude-haiku-5-5"
+    assert run["result"] == "Answered (end_turn) · 14 tokens in, 4 out"
+    # 14 tokens in and 4 out at Haiku 5.5 prices: a fraction of a cent, but not nothing
+    assert 0 < run["cost_usd"] < 0.001
+
+    system = web.get("/api/system").json()
+    claude = system["sources"][-1]
+    assert (claude["status"], claude["status_text"]) == ("ok", "Fine")
+    assert claude["used_today"].startswith("1 run")
+    assert system["claude_cost_month_usd"] > 0
+    assert system["claude_test_running"] is False
+
+    [request] = fake.get("/requests").json()["requests"]
+    assert request["authorized"] is True
+    assert (request["path"], request["model"]) == ("/v1/messages", "claude-haiku-5-5")
+
+
+def test_the_key_and_the_runs_survive_stopping_and_starting_the_containers(
+    stack: Stack, web: httpx.Client
+):
+    before = latest_run(web)
+    assert stack.compose("down").returncode == 0  # containers gone, volumes kept
+    up = stack.up()
+    assert up.returncode == 0, up.stderr
+
+    assert secrets(web)["anthropic_api_key"] == {
+        "name": "anthropic_api_key",
+        "label": "API key",
+        "source": "claude",
+        "source_name": "Claude API",
+        "is_set": True,
+        "ending": "0001",
+    }
+    assert latest_run(web) == before
+    assert web.get("/api/system").json()["claude_test_available"] is True
+
+
+def test_a_wrong_key_fails_the_test_with_the_reason_and_without_the_key(web: httpx.Client):
+    assert web.put("/api/secrets/anthropic_api_key", json={"value": BAD_KEY}).status_code == 200
+    started = web.post("/api/jobs/claude-connection-test")
+    run = finished_test_run(web, started.json()["run_id"])
+
+    assert run["status"] == "failed", run
+    assert "invalid x-api-key" in run["result"]
+    assert run["cost_usd"] is None
+    claude = web.get("/api/system").json()["sources"][-1]
+    assert claude["status"] == "failed"
+    assert BAD_KEY not in web.get("/api/system").text
+
+
+def test_settings_survive_too(web: httpx.Client):
+    assert web.put("/api/settings", json={"price_refresh": "60min"}).status_code == 200
+    assert web.get("/api/settings").json() == {"price_refresh": "60min"}
+
+
+def test_a_backup_can_be_written_into_the_data_directory(stack: Stack):
+    result = stack.compose("exec", "-T", "worker", "python", "-m", "plutos", "backup", check=False)
+    assert result.returncode == 0, result.stderr
+    listing = stack.compose("exec", "-T", "worker", "ls", "/data/backups").stdout
+    assert listing.startswith("plutos-") and listing.strip().endswith(".dump")
+
+
+def test_no_key_ever_reaches_the_logs(stack: Stack):
+    logs = stack.logs()
+    assert "worker started" in logs  # these are the right logs
+    assert GOOD_KEY not in logs
+    assert BAD_KEY not in logs
+
+
+def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: httpx.Client):
+    up = stack.up(PLUTOS_DEMO="true")  # recreates worker and web with the switch set
+    assert up.returncode == 0, up.stderr
+
+    assert web.get("/api/meta").json()["demo"] is True
+    worth = web.get("/api/net-worth", params={"range": "1Y"}).json()
+    assert worth["available"] is True and len(worth["points"]) > 100
+    assert round(worth["summary"]["net_worth"]) == 24000
+    system = web.get("/api/system").json()
+    assert all(s["status"] == "ok" for s in system["sources"])
+    assert len(system["runs"]) > 20
+    # the real key saved above is neither shown nor changed
+    assert secrets(web)["anthropic_api_key"]["ending"] != "9999"
+    assert web.put("/api/secrets/eodhd_api_key", json={"value": GOOD_KEY}).status_code == 409
+    assert web.post("/api/jobs/claude-connection-test").status_code == 409
+    assert "<title>plutos</title>" in web.get("/").text

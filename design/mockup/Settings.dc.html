@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>plutos settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;background:#0e0d0b}
+a{color:#f2efe6}a:hover{color:#c9a24a}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #0e0d0b; color: #f2efe6; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.45; padding: 0 20px 48px">
+<div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-top: 12px; border-bottom: 1px solid rgba(255,255,255,0.10)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0 32px">
+<span style="display: flex; align-items: center; gap: 10px; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600; letter-spacing: -0.02em"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px; fill: none; stroke: #c9a24a; stroke-width: 2px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H9"></path></svg>plutos</span>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 0 22px">
+<a href="Main.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Overview</a>
+<a href="Positions.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Positions</a>
+<a href="Reports.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Reports</a>
+<a href="Market.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">Market</a>
+<a href="System.dc.html" style="padding: 14px 0 12px; color: #a39f94; text-decoration: none">System</a>
+<a href="#top" style="padding: 14px 0 12px; font-weight: 600; text-decoration: none; border-bottom: 2px solid #c9a24a">Settings</a>
+</nav>
+</div>
+<span style="font-size: 13px; color: #a39f94">Sample data · stored on your Umbrel only</span>
+</header>
+
+<div id="top" style="padding-top: 8px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 44px; line-height: 1.05; font-weight: 600; letter-spacing: -0.02em">Settings</h1>
+<p style="margin: 8px 0 0; color: #a39f94">Where the data comes from, how often it is fetched and what the agents may spend.</p>
+</div>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Price refresh</h2>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div id="refresh-label" style="font-size: 13px; color: #a39f94">Price refresh interval</div>
+<div role="group" aria-labelledby="refresh-label" style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{refreshes}}" as="r" hint-placeholder-count="3">
+<button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-width: 76px; height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; background: {{ r.bg }}; color: {{ r.fg }}">{{ r.label }}</button>
+</sc-for>
+</div>
+<div style="font-size: 13px; color: #a39f94">{{ refreshNote }}</div>
+</div>
+</section>
+
+<section style="background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 16px; display: flex; flex-direction: column; gap: 12px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Connections and keys</h2>
+<p style="margin: 4px 0 0; font-size: 13px; color: #a39f94">A key is shown once when you save it, afterwards only its last four characters. plutos reads from these sources and never places an order.</p>
+</div>
+<div style="overflow-x: auto">
+<div style="min-width: 820px">
+<div style="display: grid; grid-template-columns: 2fr 1.6fr 1.8fr 170px; column-gap: 16px; padding-bottom: 8px; font-size: 12px; color: #a39f94">
+<span>Source</span><span>Key</span><span>Status</span><span></span>
+</div>
+<sc-for list="{{sources}}" as="s" hint-placeholder-count="7">
+<div style="display: grid; grid-template-columns: 2fr 1.6fr 1.8fr 170px; column-gap: 16px; align-items: center; min-height: 60px; border-top: 1px solid #2b2925">
+<span><span style="display: block; font-weight: 500">{{ s.name }}</span><span style="display: block; font-size: 13px; color: #a39f94">{{ s.use }}</span></span>
+<span style="font-size: 14px; font-variant-numeric: tabular-nums; color: {{ s.keyColor }}">{{ s.key }}</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{ s.dot }}"></span>{{ s.status }}</span>
+<span style="display: flex; justify-content: flex-end; gap: 6px">
+<sc-if value="{{ s.hasKey }}" hint-placeholder-val="{{ true }}">
+<button type="button" style="height: 44px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; background: transparent; color: #f2efe6; font: inherit; font-size: 14px; cursor: pointer">{{ s.action }}</button>
+<button type="button" style="height: 44px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; background: transparent; color: #f2efe6; font: inherit; font-size: 14px; cursor: pointer">Test</button>
+</sc-if>
+</span>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding-top: 16px; border-top: 1px solid #2b2925">
+<div style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px">
+<label for="key-source" style="font-size: 13px; color: #a39f94">Key for</label>
+<select id="key-source" style="height: 44px; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+<option>EODHD</option><option>IBKR Flex query</option><option>BitBox02 wallet</option>
+</select>
+</div>
+<div style="flex: 3 1 320px; display: flex; flex-direction: column; gap: 6px">
+<label for="key-value" style="font-size: 13px; color: #a39f94">Paste the key</label>
+<input id="key-value" type="password" autocomplete="off" placeholder="Shown once, then hidden" style="height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+</div>
+<button type="button" style="height: 44px; padding: 0 18px; border: 1px solid #c9a24a; border-radius: 8px; background: #c9a24a; color: #171613; font: inherit; font-weight: 600; cursor: pointer">Save and test</button>
+</div>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<section style="flex: 3 1 480px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 14px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Pipeline and budget</h2>
+<p style="margin: 4px 0 0; font-size: 13px; color: #a39f94">When the agents run and what they may use. The System page shows what they actually did.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px">
+<div style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 6px">
+<label for="run-time" style="font-size: 13px; color: #a39f94">Morning run, every day at</label>
+<input id="run-time" type="time" value="05:30" style="height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit; color-scheme: dark">
+</div>
+<div style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 6px">
+<label for="scan-every" style="font-size: 13px; color: #a39f94">Scan the news</label>
+<select id="scan-every" style="height: 44px; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+<option>Every 6 hours</option><option>Every 2 hours</option><option>Every 12 hours</option><option>With the morning run only</option>
+</select>
+</div>
+<div style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 6px">
+<label for="budget" style="font-size: 13px; color: #a39f94">Agent budget a month, in euros</label>
+<input id="budget" type="number" value="20" min="0" step="1" style="height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+</div>
+</div>
+<div>
+<sc-for list="{{pipeToggles}}" as="x" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid #2b2925">
+<div><div style="font-weight: 500">{{ x.label }}</div><div style="font-size: 13px; color: #a39f94">{{ x.note }}</div></div>
+<button type="button" role="switch" aria-checked="{{ x.on }}" aria-label="{{ x.label }}" onClick="{{ x.flip }}" style="flex: none; position: relative; width: 48px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer"><span style="position: absolute; left: 0; top: 9px; width: 48px; height: 26px; border-radius: 13px; background: {{ x.bg }}"></span><span style="position: absolute; left: {{ x.knob }}; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: {{ x.knobBg }}"></span></button>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section style="flex: 2 1 340px; min-width: 0; box-sizing: border-box; background: #171613; border: 1px solid rgba(255,255,255,0.10); border-radius: 14px; padding: 24px 24px 12px; display: flex; flex-direction: column; gap: 14px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Display</h2>
+<p style="margin: 4px 0 0; font-size: 13px; color: #a39f94">How figures are shown on every page.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="bench" style="font-size: 13px; color: #a39f94">Compare me against</label>
+<select id="bench" style="height: 44px; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+<option>World stock index</option><option>US 500 largest companies</option><option>US technology index</option>
+</select>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<div style="flex: 1 1 130px; display: flex; flex-direction: column; gap: 6px">
+<label for="currency" style="font-size: 13px; color: #a39f94">Show amounts in</label>
+<select id="currency" style="height: 44px; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+<option>Euro</option><option>US dollar</option>
+</select>
+</div>
+<div style="flex: 1 1 130px; display: flex; flex-direction: column; gap: 6px">
+<label for="language" style="font-size: 13px; color: #a39f94">Language</label>
+<select id="language" style="height: 44px; padding: 0 12px; border: 1px solid #47443d; border-radius: 8px; background: #24221e; color: #f2efe6; font: inherit">
+<option>English</option><option>Deutsch</option>
+</select>
+</div>
+</div>
+<div>
+<sc-for list="{{showToggles}}" as="x" hint-placeholder-count="1">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid #2b2925">
+<div><div style="font-weight: 500">{{ x.label }}</div><div style="font-size: 13px; color: #a39f94">{{ x.note }}</div></div>
+<button type="button" role="switch" aria-checked="{{ x.on }}" aria-label="{{ x.label }}" onClick="{{ x.flip }}" style="flex: none; position: relative; width: 48px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer"><span style="position: absolute; left: 0; top: 9px; width: 48px; height: 26px; border-radius: 13px; background: {{ x.bg }}"></span><span style="position: absolute; left: {{ x.knob }}; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: {{ x.knobBg }}"></span></button>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<p style="margin: 0; font-size: 12px; color: #a39f94">Sources, call counts and key endings on this page are sample values for the mockup.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var self = this, st = this.state || {};
+    var GREEN = '#53c556', RED = '#eb6263', GOLD = '#c9a24a', GREY = '#a39f94';
+    var button = function (label, on, pick, off) {
+      return { label: label, on: on, off: !!off, pick: pick, cursor: off ? 'not-allowed' : 'pointer', bg: on ? GOLD : 'transparent', fg: on ? '#171613' : off ? '#6f6c64' : '#f2efe6' };
+    };
+
+    // one setting: how often prices are fetched while markets are open
+    var R = [['Once a day', 1, 'the last closing price'], ['60 min', 14, 'up to an hour old'], ['15 min', 56, 'up to 15 minutes old']];
+    var pick = typeof st.refresh === 'number' ? st.refresh : 2;
+    var refreshes = R.map(function (r, i) { return button(r[0], i === pick, function () { self.setState({ refresh: i }); }); });
+    // symbols come from the Positions page: 11 positions, 5 yardsticks, 3 on the watchlist
+    var symbols = 19, perDay = symbols * R[pick][1];
+
+    // switches
+    var flags = Object.assign({ reads: true, sceptic: true, pause: true, demo: false }, st.flags || {});
+    var tog = function (key, label, note) {
+      var on = flags[key];
+      return { label: label, note: note, on: on, bg: on ? GOLD : '#2b2925', knob: on ? '25px' : '3px', knobBg: on ? '#171613' : '#a39f94', flip: function () { var f = Object.assign({}, flags); f[key] = !on; self.setState({ flags: f }); } };
+    };
+    var src = function (name, use2, key, status, state, action) {
+      return { name: name, use: use2, key: key, keyColor: state === 'off' ? GREY : '#f2efe6', status: status, dot: state === 'ok' ? GREEN : state === 'warn' ? GOLD : '#6f6c64', hasKey: !!action, action: action || '' };
+    };
+
+    return {
+      refreshes: refreshes,
+      refreshNote: (pick ? 'While markets are open. Prices are ' + R[pick][2] : 'Fetched once after the markets close. You see ' + R[pick][2]) + ' when you open plutos. That is about ' + perDay.toLocaleString('en-GB') + ' data calls on a trading day for ' + symbols + ' symbols; far below the 100,000 a day the EODHD plan allows. Share prices arrive 15 minutes late there, so a faster refresh would show nothing new.',
+      sources: [
+        src('EODHD', 'Prices, EUR / USD, gold, silver, oil and news', 'key ends in 3f9a', 'Connected · checked 2 min ago', 'ok', 'Replace'),
+        src('IBKR Flex query', 'Your positions and buys, once a day', 'token ends in 71c2 · query 884213', 'Connected · last report 05:30', 'ok', 'Replace'),
+        src('BitBox02 wallet', 'Amount held and incoming buys, from the public key only', 'public key ends in k9w2', 'Connected · 0.0612 BTC', 'ok', 'Replace'),
+        src('SEC EDGAR', 'Company figures and filed reports', 'No key needed', 'Reachable', 'ok'),
+        src('Claude', 'The agents that write reads and entries', 'Signed in on the Umbrel', 'Connected', 'ok')
+      ],
+      pipeToggles: [
+        tog('reads', 'Write a read after each earnings report', 'Runs in the night after the report, ready by morning.'),
+        tog('sceptic', 'Sceptic check', 'A second agent removes every claim it cannot find in a source.'),
+        tog('pause', 'Pause agents when the budget is reached', 'Prices and positions keep updating. Reads and news wait for next month.')
+      ],
+      showToggles: [tog('demo', 'Demo mode', 'Replaces your amounts with invented ones, so you can show plutos to others.')]
+    };
+  }
+}
+</script>
+</body>
+</html>

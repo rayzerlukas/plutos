@@ -1,0 +1,206 @@
+"""The JSON API under `/api`, and the built frontend for every other path.
+
+The API has no authentication of its own: plutos is reached through the Umbrel login
+inside the tailnet. In demo mode every route answers from `plutos.demo` and nothing is
+written. The frontend's TypeScript types are generated from this module's OpenAPI schema
+(`scripts/export_openapi.py`), so response models here are the contract.
+"""
+
+import datetime as dt
+from pathlib import Path
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from plutos import demo, jobs, networth, runs, settings_store, system
+from plutos.common.version import app_version
+from plutos.config import Settings
+from plutos.secrets import MAX_LENGTH, InvalidSecret, SecretStatus, SecretStore
+from plutos.sources import SOURCES
+
+DEMO_READ_ONLY = "Demo mode shows sample data and cannot be changed."
+
+
+class MetaOut(BaseModel):
+    version: str
+    demo: bool
+    timezone: str
+    """IANA name; the pages show times in this timezone."""
+    now: dt.datetime
+    """The server's clock; in demo mode the fixed moment of the sample data."""
+
+
+class SecretOut(BaseModel):
+    name: str
+    label: str
+    source: str
+    """Id of the source the key belongs to."""
+    source_name: str
+    is_set: bool
+    ending: str | None
+    """The last characters of a set value, if it is long enough to show any."""
+
+
+class SecretIn(BaseModel):
+    value: str = Field(min_length=1, max_length=MAX_LENGTH)
+
+
+class JobStarted(BaseModel):
+    run_id: int
+
+
+def _secret_out(status: SecretStatus) -> SecretOut:
+    source_names = {s.id: s.name for s in SOURCES}
+    return SecretOut(
+        name=status.field.name,
+        label=status.field.label,
+        source=status.field.source,
+        source_name=source_names[status.field.source],
+        is_set=status.is_set,
+        ending=status.ending,
+    )
+
+
+def create_api(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession], secrets: SecretStore
+) -> APIRouter:
+    api = APIRouter(prefix="/api")
+    tz = ZoneInfo(settings.timezone)
+
+    def refuse_in_demo() -> None:
+        if settings.demo:
+            raise HTTPException(status_code=409, detail=DEMO_READ_ONLY)
+
+    @api.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @api.get("/meta")
+    async def meta() -> MetaOut:
+        return MetaOut(
+            version=app_version(),
+            demo=settings.demo,
+            timezone=str(demo.TZ) if settings.demo else settings.timezone,
+            now=demo.NOW if settings.demo else dt.datetime.now(dt.UTC),
+        )
+
+    @api.get("/net-worth")
+    async def net_worth(
+        range_: Annotated[networth.Range, Query(alias="range")] = "6M",
+    ) -> networth.NetWorthOut:
+        if settings.demo:
+            return demo.net_worth(range_)
+        return networth.not_available(range_)
+
+    @api.get("/system")
+    async def system_page() -> system.SystemOut:
+        if settings.demo:
+            return system.build(
+                list(demo.runs()),
+                demo.NOW,
+                demo.TZ,
+                claude_test_available=False,
+                job_info=demo.DEMO_JOB_INFO | jobs.JOB_INFO,
+            )
+        now = dt.datetime.now(dt.UTC)
+        async with sessions() as session:
+            rows = await system.load_runs(session, now, tz)
+        key_set = secrets.status_of("anthropic_api_key").is_set
+        return system.build(rows, now, tz, claude_test_available=key_set)
+
+    @api.post("/jobs/claude-connection-test", status_code=202)
+    async def start_claude_connection_test() -> JobStarted:
+        refuse_in_demo()
+        if not secrets.status_of("anthropic_api_key").is_set:
+            raise HTTPException(status_code=409, detail="No Claude API key is set.")
+        job = jobs.CLAUDE_CONNECTION_TEST
+        async with sessions() as session:
+            if await runs.has_open(session, job):
+                raise HTTPException(status_code=409, detail="A connection test is already running.")
+            run = await runs.enqueue(session, job, jobs.JOB_INFO[job].source)
+        return JobStarted(run_id=run.id)
+
+    @api.get("/secrets")
+    async def list_secrets() -> list[SecretOut]:
+        statuses = demo.secrets() if settings.demo else secrets.status()
+        return [_secret_out(s) for s in statuses]
+
+    @api.put("/secrets/{name}")
+    async def set_secret(name: str, body: SecretIn) -> SecretOut:
+        refuse_in_demo()
+        try:
+            return _secret_out(secrets.set(name, body.value))
+        except InvalidSecret as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+
+    @api.delete("/secrets/{name}")
+    async def delete_secret(name: str) -> SecretOut:
+        refuse_in_demo()
+        try:
+            return _secret_out(secrets.delete(name))
+        except InvalidSecret as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+
+    @api.get("/settings")
+    async def get_settings() -> settings_store.AppSettings:
+        if settings.demo:
+            return settings_store.AppSettings()
+        async with sessions() as session:
+            return await settings_store.load(session)
+
+    @api.put("/settings")
+    async def put_settings(body: settings_store.AppSettings) -> settings_store.AppSettings:
+        refuse_in_demo()
+        async with sessions() as session:
+            return await settings_store.save(session, body)
+
+    return api
+
+
+def mount_frontend(app: FastAPI, web_dir: Path) -> None:
+    """Serve the built single-page app: its files, and `index.html` for every page path."""
+    index = web_dir / "index.html"
+    app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def page(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        file = (web_dir / path).resolve()
+        if path and file.is_file() and file.is_relative_to(web_dir.resolve()):
+            return FileResponse(file)
+        # never cache the entry page, so a new release is picked up on the next load
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
+    """Say what is wrong with a request without repeating what was sent.
+
+    FastAPI's own answer echoes the rejected input; here that input can be a key.
+    """
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    detail = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", "")} for e in errors]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+def create_app(
+    settings: Settings, sessions: async_sessionmaker[AsyncSession], secrets: SecretStore
+) -> FastAPI:
+    app = FastAPI(
+        title="plutos",
+        version=app_version(),
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.include_router(create_api(settings, sessions, secrets))
+    if (settings.web_dir / "index.html").is_file():
+        mount_frontend(app, settings.web_dir)
+    return app

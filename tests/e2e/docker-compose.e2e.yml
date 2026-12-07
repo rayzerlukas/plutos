@@ -1,0 +1,29 @@
+# Overlay for docker-compose.dev.yml: the same three services, plus a fake Anthropic API
+# that the worker talks to instead of the real one. Used by tests/e2e and for trying the
+# Claude connection test by hand without a real key:
+#   docker compose -p plutos-e2e -f docker-compose.dev.yml -f tests/e2e/docker-compose.e2e.yml up -d
+# Paths are relative to the repository root (the directory of the first compose file).
+services:
+  worker:
+    environment:
+      PLUTOS_ANTHROPIC_BASE_URL: http://fake-anthropic:8089
+    depends_on:
+      fake-anthropic:
+        condition: service_healthy
+
+  fake-anthropic:
+    image: plutos:dev  # only for its Python; the script is mounted
+    pull_policy: never
+    command: ["python", "/fakes/fake_anthropic.py"]
+    environment:
+      FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY:-sk-e2e-made-up-key-0001}
+    volumes:
+      - ./tests/e2e/fakes:/fakes:ro
+    ports:
+      - "127.0.0.1:${FAKE_ANTHROPIC_PUBLISH_PORT:-18089}:8089"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8089/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s

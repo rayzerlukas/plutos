@@ -1,0 +1,32 @@
+name: plutos image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "web/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/plutos-image.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "web/**"
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/_build-image.yml"
+      - ".github/workflows/plutos-image.yml"
+  workflow_dispatch:
+
+jobs:
+  image:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_build-image.yml
