@@ -850,6 +850,8 @@ def reports_book() -> report_rules.Book:
             margin = {i: gross[i] / revenue[i] * 100 for i in gross}
             out_day = TODAY - dt.timedelta(days=spec.reported)
             for i in sorted(spec.only, reverse=True):
+                if any(later not in spec.only for later in range(i, 8)):
+                    break  # figures of a year before, from before the company reported
                 day = out_day - dt.timedelta(days=91 * (7 - i))
                 reads.append(
                     report_rules.QuarterRead(

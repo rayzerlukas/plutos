@@ -324,3 +324,27 @@ def test_the_page_counts_reads_and_guidance_kept_and_names_the_next_report():
     assert (second.has_read, second.word, second.last_report) == (False, None, TODAY)
     assert (third.has_read, third.last_report, third.next_day_pct) == (False, None, None)
     assert not third.next_report.available
+
+
+def test_the_record_puts_every_company_into_columns_of_calendar_quarters():
+    assert reports.calendar_quarter(day("2026-09-30")) == (2026, 3)
+    assert reports.calendar_quarter(day("2026-07-26")) == (2026, 2)  # May to July
+    assert reports.calendar_quarter(day("2027-01-31")) == (2026, 4)  # November to January
+    before = quarter_read(ENDS[1], layout(revenue=(48 * B, 50 * B)), out="2026-07-29")
+    latest = quarter_read(ENDS[2], layout(revenue=(60 * B, 62 * B)))
+    first = company([latest, before], revenue=[40, 44, 54])
+    behind = company([quarter_read(ENDS[1], layout())], revenue=[40, 44, 47])
+    behind.figures.isin, behind.name = OTHER, "Other Corp"
+    behind.figures.figures["revenue"].pop()  # its third quarter is not out yet
+    none = company([])
+    none.figures.isin, none.name = "US0000000003", "No Filer"
+
+    page = reports.page(book(first, behind, none))
+
+    assert page.quarters == ["Q4 24", "Q1 25", "Q2 25", "Q3 25", "Q4 25", "Q1 26", "Q2 26", "Q3 26"]
+    one, two, three = page.record
+    assert one.cells == [None] * 5 + [None, "none", "more"]  # no read of the first quarter
+    assert (one.kept, one.judged) == (1, 1)
+    assert two.cells == [None] * 6 + ["none", None] and (two.kept, two.judged) == (0, 0)
+    assert three.cells == [None] * 8
+    assert reports.page(book()).quarters == []

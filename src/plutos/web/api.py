@@ -302,7 +302,9 @@ def create_api(
     @api.get("/settings")
     async def get_settings() -> settings_store.AppSettings:
         if settings.demo:
-            return settings_store.AppSettings()
+            # the sample shows every block filled, so its switches read as on;
+            # demo mode itself runs no job
+            return settings_store.AppSettings(dates_job=True, news_job=True, reads_job=True)
         async with sessions() as session:
             return await settings_store.load(session)
 

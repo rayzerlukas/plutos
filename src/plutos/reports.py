@@ -280,10 +280,23 @@ class SeasonOut(BaseModel):
     next_day: dt.date | None
 
 
+class RecordRow(BaseModel):
+    isin: str
+    name: str
+    cells: list[Verdict | None]
+    """One per column of `ReportsOut.quarters`; None: no read stored for that quarter."""
+    kept: int
+    judged: int
+    """Quarters with a read and guidance to hold it against."""
+
+
 class ReportsOut(BaseModel):
     today: dt.date
     season: SeasonOut
     lanes: list[LaneOut]
+    quarters: list[str]
+    """The last eight calendar quarters any company has figures for, oldest first."""
+    record: list[RecordRow]
 
 
 # --- held against its own guidance ---
@@ -420,6 +433,45 @@ def _history(company: Company) -> list[WordOut]:
         )
         for end in ends
     ]
+
+
+def calendar_quarter(end: dt.date) -> tuple[int, int]:
+    """The calendar quarter most of a company's quarter lies in: one that ends on
+    26 July covers May to July and counts as the second quarter."""
+    middle = end - dt.timedelta(days=45)
+    return middle.year, (middle.month - 1) // 3 + 1
+
+
+def _record(companies: Sequence[Company]) -> tuple[list[str], list[RecordRow]]:
+    """Every company's last quarters side by side, in columns of calendar quarters."""
+    histories = {
+        c.isin: {calendar_quarter(w.period_end): w for w in _history(c)} for c in companies
+    }
+    latest = max((q for history in histories.values() for q in history), default=None)
+    if latest is None:
+        return [], []
+    columns: list[tuple[int, int]] = []
+    year, quarter = latest
+    for _ in range(QUARTERS):
+        columns.insert(0, (year, quarter))
+        year, quarter = (year, quarter - 1) if quarter > 1 else (year - 1, 4)
+    rows: list[RecordRow] = []
+    for company in companies:
+        history = histories[company.isin]
+        cells: list[Verdict | None] = [
+            history[q].verdict if q in history else None for q in columns
+        ]
+        judged = [v for v in cells if v in ("more", "as_said", "short")]
+        rows.append(
+            RecordRow(
+                isin=company.isin,
+                name=company.name,
+                cells=cells,
+                kept=sum(v != "short" for v in judged),
+                judged=len(judged),
+            )
+        )
+    return [f"Q{quarter} {year % 100:02d}" for year, quarter in columns], rows
 
 
 def _next_report(book: Book, isin: str) -> NextReportOut:
@@ -561,6 +613,7 @@ def page(book: Book) -> ReportsOut:
     guided = [lane for lane in lanes if lane.word in ("more", "as_said", "short")]
     dated = [lane for lane in lanes if lane.next_report.day is not None]
     soonest = min(dated, key=lambda lane: lane.next_report.day or dt.date.max, default=None)
+    quarters, record = _record(book.companies)
     return ReportsOut(
         today=book.today,
         season=SeasonOut(
@@ -572,6 +625,8 @@ def page(book: Book) -> ReportsOut:
             next_day=soonest.next_report.day if soonest else None,
         ),
         lanes=lanes,
+        quarters=quarters,
+        record=record,
     )
 
 

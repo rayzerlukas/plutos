@@ -352,6 +352,8 @@ async def test_demo_mode_shows_the_blocks_of_the_claude_jobs_without_any_key(dem
     assert len(brief["news"]["items"]) == 2 and brief["read"]["available"]
     fund = (await demo_api.get("/api/positions/US92189F1066/brief")).json()
     assert fund["read"] is None and fund["next_report"]["available"] is False
+    switches = (await demo_api.get("/api/settings")).json()
+    assert (switches["dates_job"], switches["news_job"], switches["reads_job"]) == (True,) * 3
     cost = (await demo_api.get("/api/system")).json()
     assert cost["claude_cap_usd"] == 150.0 and len(cost["claude_cost_days"]) == 14
     # the sample blocks are served without a single job being queued
