@@ -665,8 +665,12 @@ _NEXT_REPORT: dict[str, int | None] = {
     "US84615Q1031": None,
     "US03703U1079": None,
     "US45841N1072": 45,
+    "US5949181045": 51,
+    "USN070592100": 44,
+    "US88160R1014": None,
 }
-"""Days until the next report (Reports.dc.html); None: not announced."""
+"""Days until the next report (Reports.dc.html); None: not announced. The last three
+are the watched companies."""
 
 _ECONOMY: dict[str, tuple[int, str, str]] = {
     "us_rate_decision": (3, "14:00", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"),
@@ -711,8 +715,9 @@ _NEWS: tuple[tuple[int, str, str | None, tuple[str, ...], str, str], ...] = (
 @cache
 def briefing() -> briefing_rules.Briefing:
     out = briefing_rules.Briefing(today=TODAY, tz=TZ)
+    tickers = {s.isin: s.ticker for s in _SAMPLES} | {w[0]: w[2] for w in _WATCHED}
     for isin, days in _NEXT_REPORT.items():
-        ticker = next(s.ticker for s in _SAMPLES if s.isin == isin).lower()
+        ticker = tickers[isin].lower()
         out.dates.append(
             briefing_rules.Coming(
                 DateKind.REPORT,
@@ -758,6 +763,7 @@ _GUIDES: dict[str, tuple[float, float]] = {
     "US69608A1088": (4.1, 1.2),
     "US22788C1053": (2.6, 0.2),
     "US84615Q1031": (-3.2, -1.1),
+    "US5949181045": (1.4, 0.2),
 }
 """Companies that guide: the latest quarter's revenue against the guided midpoint in
 percent, and its gross margin against it in points (Reports.dc.html)."""
@@ -892,24 +898,37 @@ def _sample_read(
 
 @cache
 def reports_book() -> report_rules.Book:
-    """Every sample company with the reads the reads job would have stored. TSMC and
-    Anthropic have none (no quarterly reports at SEC EDGAR), as with real data."""
+    """Every sample company, held or watched, with the reads the reads job would have
+    stored. TSMC, Anthropic and the watched ASML have none (no quarterly reports at SEC
+    EDGAR), as with real data."""
     book = portfolio()
     rows = portfolio_rules.positions(book, "1M").positions
+    samples = {s.isin: s for s in _SAMPLES}
     out = report_rules.Book(
         today=TODAY,
         briefing=briefing(),
         tickers={
-            row.ticker.upper(): briefing_rules.Named(isin=row.isin, name=row.name) for row in rows
+            samples[row.isin].ticker: briefing_rules.Named(isin=row.isin, name=row.name)
+            for row in rows
         },
         share_pct={row.isin: row.share_pct for row in rows},
     )
-    for row in rows:
-        sample = next(s for s in _SAMPLES if s.isin == row.isin)
-        found = company(row.isin)
-        if sample.kind is not Kind.COMPANY or found is None:
+    # what is held, largest first, then what is watched: isin, name, ticker, seed, buys
+    wanted: list[tuple[str, str, str, int, tuple[tuple[int, int], ...]]] = [
+        (s.isin, s.name, s.ticker, s.walk[0], s.buys)
+        for s in (samples[row.isin] for row in rows)
+        if s.kind is Kind.COMPANY
+    ]
+    wanted += [
+        (isin, name, ticker, _watched_seed(ticker), ())
+        for isin, name, ticker, kind, _, _ in _WATCHED
+        if kind is Kind.COMPANY
+    ]
+    for isin, name, ticker, seed, buys in wanted:
+        found = company(isin)
+        if found is None:
             continue
-        spec = _BOOKS.get(row.isin)
+        spec = _BOOKS.get(isin)
         reads: list[report_rules.QuarterRead] = []
         if spec is not None:
             ends = {_quarter(i)[1]: i for i in spec.only}
@@ -933,23 +952,22 @@ def reports_book() -> report_rules.Book:
                         written_at=dt.datetime.combine(
                             day + dt.timedelta(days=1), dt.time(6, 0), tzinfo=TZ
                         ),
-                        layout=_sample_read(row.isin, i, revenue, margin, sample.walk[0]),
-                        results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-release.htm",
+                        layout=_sample_read(isin, i, revenue, margin, seed),
+                        results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{ticker.lower()}-release.htm",
                         report_url=(
-                            f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-report.htm"
+                            f"https://www.sec.gov/Archives/edgar/data/sample/{ticker.lower()}-report.htm"
                             if (TODAY - day).days >= 7
                             else None
                         ),
                     )
                 )
-        buys = sample.buys
-        filed = range(1, 2 + sample.walk[0] % 4) if reads else ()
+        filed = range(1, 2 + seed % 4) if reads else ()
         insiders = [reads[0].results_day + dt.timedelta(days=3 * n) for n in filed]
         out.companies.append(
             report_rules.Company(
                 figures=found,
-                name=sample.name,
-                ticker=sample.ticker,
+                name=name,
+                ticker=ticker,
                 reads=reads,
                 shares_on=lambda day, buys=buys: float(
                     sum(n for back, n in buys if TODAY - dt.timedelta(days=back) <= day)

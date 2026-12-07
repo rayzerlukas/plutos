@@ -6,14 +6,16 @@ import { type Measure, PRICE_STEPS } from "../components/chart";
 import { KeyFigures } from "../components/KeyFigures";
 import { LineChart } from "../components/LineChart";
 import { NewsList } from "../components/NewsList";
+import { Connected, LatestRead, Outlook } from "../components/ReadCards";
 import { calendarDay, pct, price, priceShort, signedPrice } from "../format";
 import { RANGES, WORDS, whenOf } from "../ranges";
 
 const KINDS = { company: "Company", fund: "Fund" } as const;
 const tone = (value: number) => (value >= 0 ? "up" : "down");
 
-/** The page of something watched: a position's page without the owner's own figures.
- * A company's key figures are the company's, so they are here too. */
+/** The page of something watched: a position's page without what needs a purchase
+ * (value, gain, dividends, buys). A watched company has its key figures, its next
+ * report date and its reads like one that is held. */
 export function Watched() {
   const { isin = "" } = useParams();
   const [range, setRange] = useState<Range>("6M");
@@ -25,6 +27,8 @@ export function Watched() {
   const timeZone = meta.data?.timezone ?? "Europe/Berlin";
   const readOnly = meta.data?.demo !== false;
   const data = watched.data;
+  const next = brief.data?.next_report;
+  const read = brief.data?.read;
 
   if (!data) {
     return (
@@ -93,9 +97,33 @@ export function Watched() {
           <div className="value">{calendarDay(data.added)}</div>
           <div className="sub" />
         </div>
+        {data.kind === "company" && next ? (
+          <div className="tile">
+            <div className="label">Next earnings</div>
+            <div className={`value ${next.day ? "" : "none"}`}>
+              {next.day
+                ? calendarDay(next.day)
+                : next.available
+                  ? "Not announced"
+                  : "Not available"}
+            </div>
+            <div className="sub" />
+          </div>
+        ) : null}
       </div>
       <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
       <KeyFigures isin={data.isin} watched />
+      {read ? (
+        <div className="columns">
+          <div className="wide">
+            <LatestRead read={read} />
+          </div>
+          <div className="narrow">
+            <Outlook read={read} />
+            <Connected read={read} />
+          </div>
+        </div>
+      ) : null}
       {brief.data ? (
         <section className="card news-card">
           <h2>News and drivers for {data.name}</h2>

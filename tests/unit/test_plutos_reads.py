@@ -923,6 +923,56 @@ async def test_behind_a_quarter_that_is_only_announced_the_newest_reports_goes_t
     assert [r["custom_id"] for r in requests] == ["US67066G1040_20260726"]
 
 
+# --- a company that is watched, not held ---
+
+
+async def test_a_watched_company_is_read_like_one_held(
+    sessions, hold, watch, fake_edgar, fake_anthropic, layout_answer, claude_context, work
+):
+    await watch(NVIDIA, "Nvidia", "NVDA.US")
+    await watch("US0079031078", "AMD", "AMD.US")
+    await hold(ALPHABET, "Alphabet", "GOOGL.US")
+    ctx = await claude_context(fake_anthropic(), http=fake_edgar.client)
+    assert (await work(ctx, jobs.FILINGS_CHECK)).status is RunStatus.OK
+    fake = fake_anthropic(layout_answer(GOOD))
+    ctx = await claude_context(fake, on=("reads_job",), http=fake_edgar.client)
+
+    row = await work(ctx, jobs.REPORT_READS)
+
+    assert row.status is RunStatus.OK, row.error
+    assert "Nvidia (26 Jul 2026)" in (row.result or "")
+    stored = (await read_rows(sessions))[NVIDIA, QUARTER]
+    assert ReadLayout.model_validate(stored.layout) == ReadLayout.model_validate(GOOD)
+    # a read may name the positions held, never something else that is only watched
+    asked = next(
+        c["messages"][0]["content"]
+        for c in fake.messages.calls
+        if "Company: Nvidia (NVDA)" in c["messages"][0]["content"]
+    )
+    assert "Other positions held:\nGOOGL: Alphabet\n\n<release>" in asked
+
+    zone = ZoneInfo("Europe/Berlin")
+    async with sessions() as session:
+        book = await portfolio.load(session, NOW, zone)
+        stored_dates = await briefing.load(session, book.day, zone)
+        reads_book = await reports.load(session, book, stored_dates)
+    # what is held comes first, then what is watched, without a weight
+    page = reports.page(reads_book)
+    assert [(lane.name, lane.watched) for lane in page.lanes] == [
+        ("Alphabet", False),
+        ("Nvidia", True),
+        ("AMD", True),
+    ]
+    assert all(lane.share_pct is None and lane.position_eur is None for lane in page.lanes[1:])
+    out = reports.read(reads_book, NVIDIA)
+    assert out is not None and out.available and out.watched
+    assert out.verdict is not None and out.verdict.text == GOOD["verdict"]["text"]
+    assert [(c.isin, c.name) for c in out.connections] == [(ALPHABET, "Alphabet")]
+    # nothing that needs shares: no euros gained or lost after the results
+    assert out.reaction is None or out.reaction.position_eur is None
+    assert "your_dividends" not in {row.id for row in out.money}
+
+
 # --- what the Reports page gets ---
 
 

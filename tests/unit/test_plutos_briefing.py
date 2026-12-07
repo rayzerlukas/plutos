@@ -11,6 +11,7 @@ from plutos.db.models import ComingDate, DateKind, NewsItem, NewsLink, NewsScope
 TZ = ZoneInfo("Europe/Berlin")
 TODAY = dt.date(2026, 12, 9)  # a Wednesday
 NVIDIA, IBKR, FUND = "US67066G1040", "US45841N1072", "US92189F1066"
+MICROSOFT, TESLA = "US5949181045", "US88160R1014"  # watched in the sample portfolio
 PAGE = "https://investor.example.com/events"
 BOOK = demo.portfolio()
 
@@ -66,6 +67,22 @@ def test_coming_up_is_twelve_weeks_from_this_weeks_monday():
     assert (decision.day, decision.time) == (day("2026-12-16"), "20:00")
     assert (decision.type, decision.weight_pct, decision.isin) == ("Big picture", None, None)
     assert [n.name for n in out.not_announced] == ["AMD"]
+
+
+def test_coming_up_has_the_dates_of_watched_companies_without_a_weight():
+    out = briefing.coming_up(
+        BOOK,
+        brief(report(NVIDIA, "2026-12-09"), report(MICROSOFT, "2026-12-10"), report(TESLA, None)),
+    )
+    held, watched = out.weeks[0].events
+    assert (held.name, held.watched) == ("Nvidia", False)
+    assert (watched.name, watched.isin, watched.type) == ("Microsoft", MICROSOFT, "Earnings")
+    assert (watched.watched, watched.weight_pct, watched.heavy) == (True, None, False)
+    assert [(n.name, n.watched) for n in out.not_announced] == [("Tesla", True)]
+    # the tile of a watched company's page reads the same stored date
+    assert briefing.next_report(brief(report(MICROSOFT, "2026-12-10")), MICROSOFT).day == day(
+        "2026-12-10"
+    )
 
 
 def test_at_a_weekend_coming_up_starts_with_the_week_ahead():

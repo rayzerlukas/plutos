@@ -338,13 +338,13 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
 async def test_demo_mode_shows_the_blocks_of_the_claude_jobs_without_any_key(demo_api, sessions):
     coming = (await demo_api.get("/api/coming-up")).json()
     assert coming["available"] and coming["weeks"][0]["events"][0]["time"] == "20:00"
-    assert [n["name"] for n in coming["not_announced"]] == ["Anthropic", "SpaceX"]
+    assert [n["name"] for n in coming["not_announced"]] == ["Anthropic", "SpaceX", "Tesla"]
     assert len((await demo_api.get("/api/news")).json()["items"]) == 6
     assert len((await demo_api.get("/api/market/news")).json()["items"]) == 3
     calendar = (await demo_api.get("/api/market/calendar")).json()
     assert calendar["available"] and calendar["rows"][0]["name"] == "Rate decision"
     page = (await demo_api.get("/api/reports")).json()
-    assert (page["season"]["read"], page["season"]["next"]["name"]) == (7, "TSMC")
+    assert (page["season"]["read"], page["season"]["next"]["name"]) == (9, "TSMC")
     read = (await demo_api.get("/api/reports/US67066G1040")).json()
     assert read["available"] and read["word"] == "more" and len(read["history"]) == 8
     brief = (await demo_api.get("/api/positions/US67066G1040/brief")).json()

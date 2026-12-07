@@ -467,7 +467,14 @@ def test_coming_up_shows_the_sample_dates_by_week_with_the_heavy_positions_marke
     ]
     assert [e.name for e in events if e.heavy] == ["Alphabet", "AMD", "Palantir", "Nvidia"]
     assert all(e.weight_pct is None for e in events if e.type == "Big picture")
-    assert [n.name for n in out.not_announced] == ["Anthropic", "SpaceX"]
+    assert [(n.name, n.watched) for n in out.not_announced] == [
+        ("Anthropic", False), ("SpaceX", False), ("Tesla", True),
+    ]  # fmt: skip
+    # what is watched has its dates there too, without a weight
+    assert [(e.name, e.day.isoformat(), e.weight_pct) for e in events if e.watched] == [
+        ("ASML Holding", "2027-01-19", None),
+        ("Microsoft", "2027-01-26", None),
+    ]
 
 
 def test_the_economy_calendar_has_the_six_dates_with_one_not_announced():
@@ -500,8 +507,8 @@ def test_the_sample_news_goes_to_the_overview_the_market_page_and_the_positions(
 
 def test_the_reports_page_counts_the_sample_reads():
     page = reports.page(demo.reports_book())
-    assert (page.season.companies, page.season.read) == (9, 7)
-    assert (page.season.with_guidance, page.season.kept) == (5, 4)
+    assert (page.season.companies, page.season.read) == (12, 9)  # nine held, three watched
+    assert (page.season.with_guidance, page.season.kept) == (6, 5)
     assert page.season.next is not None and page.season.next.name == "TSMC"
     assert page.season.next_day == dt.date(2027, 1, 14)
     lanes = {lane.name: lane for lane in page.lanes}
@@ -510,7 +517,15 @@ def test_the_reports_page_counts_the_sample_reads():
         "Nvidia": "more", "Alphabet": "none", "AMD": "as_said", "Palantir": "more",
         "CrowdStrike": "more", "TSMC": None, "SpaceX": "short", "Anthropic": None,
         "Interactive Brokers": "none",
+        "Microsoft": "as_said", "ASML Holding": None, "Tesla": "none",
     }  # fmt: skip
+    # the watched companies come after everything held, and nothing of them needs shares
+    assert [lane.name for lane in page.lanes if lane.watched] == [
+        "Microsoft", "ASML Holding", "Tesla",
+    ]  # fmt: skip
+    assert [lane.name for lane in page.lanes][9:] == ["Microsoft", "ASML Holding", "Tesla"]
+    assert lanes["Microsoft"].share_pct is None and lanes["Microsoft"].position_eur is None
+    assert lanes["Microsoft"].has_read and not lanes["ASML Holding"].has_read
     assert not lanes["TSMC"].has_read and lanes["TSMC"].last_report is None
     assert lanes["Nvidia"].next_day_pct is not None and lanes["Nvidia"].position_eur is not None
     assert lanes["SpaceX"].next_report.available and lanes["SpaceX"].next_report.day is None

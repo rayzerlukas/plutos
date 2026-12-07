@@ -54,9 +54,10 @@ for the node).
   fetched at the weekend too, for what trades then; a company's sector and country
   come from SEC EDGAR's codes through one table; the balance sheet block is wider and
   has the current ratio; a read is written from the results announcement and again
-  with the report; a watched company has the "Key figures" card; the latest read
-  shows what changed since last quarter and the revenue of eight quarters as bars;
-  and sample data is for development and tests only.
+  with the report; a watched company is treated like one held (key figures, next
+  report date, reads) except for what needs a purchase; the latest read shows what
+  changed since last quarter and the revenue of eight quarters as bars; and sample
+  data is for development and tests only.
 
 Without keys the pages say "Not available", except for the statistics on the Market
 page, which the worker fetches by itself; with sample data the pages show the mockup's
@@ -201,11 +202,15 @@ added. Needs the EODHD API key; each lookup and each add is a run on the System 
 
 A watched listing gets prices with the next price refresh (one is queued at once), a
 row with its change over the chosen range, and a page of its own with the price in
-euros, the price chart and its news. A watched company also has the "Key figures" card
-of a position, without the row about your own dividends: the filings check asks SEC
-EDGAR about it like about a company held, so the card fills with the next check (the
-next morning). No report date is looked up and no read is written for it. It has no
-buys, no value and no share of net worth. "Remove" takes it off the list; what was fetched for it stays. Something
+euros, the price chart and its news. A watched company is treated like one held: it
+has the "Key figures" card (without the row about your own dividends; the filings
+check asks SEC EDGAR about it, so the card fills with the next check, the next
+morning), the tile "Next earnings" and the cards "Latest earnings read", "Outlook" and
+"Connected positions", once the dates job and the reads job are switched on and have
+run. Its report date stands in "Coming up" on the Overview, marked "Watchlist", and it
+has a row on the Reports page after the companies held. Only what needs a purchase
+stays empty: it has no buys, no value, no gain, no dividends and no share of net
+worth, and it never counts into net worth. "Remove" takes it off the list; what was fetched for it stays. Something
 watched that is bought later shows as a position and no longer on the watchlist.
 
 ## Backups
@@ -235,9 +240,9 @@ key; nothing is sent to Claude. Sample data runs none of them.
 
 | Job | Command | Needs | When | What it stores |
 |---|---|---|---|---|
-| Dates lookup | `dates` | Claude API key | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
+| Dates lookup | `dates` | Claude API key | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company held or watched and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
 | News linking | `news-links` | Claude API key; news fetched by the news collection | ten minutes after each news collection | per item: about which positions, about the whole market or about nothing; what happened and why it matters |
-| Report reads | `reads` | Claude API key, SEC contact address; a results announcement at SEC EDGAR (the quarterly report is added once it is filed) | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | the read of a quarter in the layout of the Reports page |
+| Report reads | `reads` | Claude API key, SEC contact address; a results announcement at SEC EDGAR (the quarterly report is added once it is filed) | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | per company held or watched, the read of a quarter in the layout of the Reports page |
 
 ```bash
 docker compose -f docker-compose.dev.yml exec worker python -m plutos collect dates
@@ -277,6 +282,10 @@ What holds for all three:
   a quarter earlier, from the two reads. While the report is not filed, EDGAR has no
   figures for the newest quarter: revenue and operating income then come from the
   read of the announcement, and free cash flow says "Not available".
+- A watched company is looked up and read like one held: one more search request in
+  every dates run, and eight reads once (the latest directly, seven through the Batch
+  API), then two a quarter, under the same switches and the same cap. A read names
+  only positions held as connected, never something else that is watched.
 - Model, tokens and dollars of every call are recorded with the run. The System page
   shows the cost per job and day ("What it costs") against the budget of $200 a
   month.

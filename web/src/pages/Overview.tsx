@@ -179,17 +179,19 @@ function ComingCard({ event }: { event: ComingEvent }) {
       <span className="coming-name">{event.name}</span>
       <span className="coming-type">{event.type}</span>
       <span className="coming-weight">
-        {event.weight_pct === null
-          ? event.isin
-            ? ""
-            : "all holdings"
-          : `${share(event.weight_pct)} of net worth`}
+        {event.watched
+          ? "Watchlist"
+          : event.weight_pct === null
+            ? event.isin
+              ? ""
+              : "all holdings"
+            : `${share(event.weight_pct)} of net worth`}
       </span>
     </>
   );
   const className = event.heavy ? "coming-event heavy" : "coming-event";
   return event.isin ? (
-    <Link className={className} to={`/positions/${event.isin}`}>
+    <Link className={className} to={`/${event.watched ? "watchlist" : "positions"}/${event.isin}`}>
       {body}
     </Link>
   ) : (
@@ -236,7 +238,9 @@ function Coming({ data }: { data: ComingUp }) {
               {data.not_announced.map((paper, index) => (
                 <span key={paper.isin}>
                   {index ? ", " : ""}
-                  <Link to={`/positions/${paper.isin}`}>{paper.name}</Link>
+                  <Link to={`/${paper.watched ? "watchlist" : "positions"}/${paper.isin}`}>
+                    {paper.name}
+                  </Link>
                 </span>
               ))}
             </div>

@@ -682,6 +682,7 @@ export const COMING_UP: ComingUp = {
               isin: null,
               weight_pct: null,
               heavy: false,
+              watched: false,
               source_url: "https://www.federalreserve.example/calendar",
             },
           ]
@@ -695,12 +696,30 @@ export const COMING_UP: ComingUp = {
                 isin: "US0000000001",
                 weight_pct: 60,
                 heavy: true,
+                watched: false,
                 source_url: "https://investor.alpha.example/events",
               },
             ]
-          : [],
+          : week === 8
+            ? [
+                {
+                  day: "2027-02-02",
+                  time: null,
+                  name: "Gamma Software",
+                  type: "Earnings" as const,
+                  isin: "US0000000009",
+                  weight_pct: null,
+                  heavy: false,
+                  watched: true,
+                  source_url: "https://investor.gamma.example/events",
+                },
+              ]
+            : [],
   })),
-  not_announced: [{ isin: "US0000000002", name: "Beta Search" }],
+  not_announced: [
+    { isin: "US0000000002", name: "Beta Search", watched: false },
+    { isin: "US0000000004", name: "Delta Cars", watched: true },
+  ],
 };
 
 export const NEWS: News = {
@@ -714,8 +733,8 @@ export const NEWS: News = {
       what: "Alpha Chips signed a supply deal with Beta Search.",
       why: "It ties two of your positions together.",
       positions: [
-        { isin: "US0000000001", name: "Alpha Chips" },
-        { isin: "US0000000002", name: "Beta Search" },
+        { isin: "US0000000001", name: "Alpha Chips", watched: false },
+        { isin: "US0000000002", name: "Beta Search", watched: false },
       ],
       title: "Alpha Chips, Beta Search in multi-year chip deal",
       link: "https://news.example.com/alpha-beta",
@@ -788,6 +807,7 @@ const figureRow = (id: string, label: string, value: number, change: number): Fi
 export const READ: Read = {
   isin: "US0000000001",
   name: "Alpha Chips",
+  watched: false,
   available: true,
   currency: "USD",
   period_end: "2026-09-30",
@@ -943,7 +963,7 @@ export const REPORTS: Reports = {
     read: 1,
     with_guidance: 1,
     kept: 1,
-    next: { isin: "US0000000001", name: "Alpha Chips" },
+    next: { isin: "US0000000001", name: "Alpha Chips", watched: false },
     next_day: "2027-02-25",
   },
   lanes: [
@@ -951,6 +971,7 @@ export const REPORTS: Reports = {
       isin: "US0000000001",
       name: "Alpha Chips",
       ticker: "ALPH",
+      watched: false,
       share_pct: 60,
       has_read: true,
       last_report: "2026-11-19",
@@ -963,6 +984,7 @@ export const REPORTS: Reports = {
       isin: "US0000000002",
       name: "Beta Search",
       ticker: "BETA",
+      watched: false,
       share_pct: 40,
       has_read: false,
       last_report: null,
@@ -980,6 +1002,7 @@ export const REPORTS: Reports = {
       cells: [null, "none", "as_said", "short", "more", "more", "as_said", "more"],
       kept: 5,
       judged: 6,
+      watched: false,
     },
     {
       isin: "US0000000002",
@@ -987,11 +1010,34 @@ export const REPORTS: Reports = {
       cells: [null, null, null, null, null, null, null, null],
       kept: 0,
       judged: 0,
+      watched: false,
     },
   ],
 };
 
 // --- the watchlist ---
+
+/** The read of the watched sample company: the same layout, marked as watched. */
+export const WATCHED_READ: Read = {
+  ...READ,
+  isin: "US0000000009",
+  name: "Gamma Software",
+  watched: true,
+  connections: [],
+};
+
+export const WATCHED_BRIEF: Brief = {
+  next_report: { available: true, day: "2027-02-02", source_url: "https://gamma.example/ir" },
+  news: NEWS,
+  read: WATCHED_READ,
+};
+
+/** What a watched company has before the dates job and the reads job ran. */
+export const WATCHED_BRIEF_EMPTY: Brief = {
+  next_report: { available: false, day: null, source_url: null },
+  news: NO_NEWS,
+  read: { ...NO_READ, isin: "US0000000009", name: "Gamma Software", watched: true },
+};
 
 export const NO_WATCHLIST: Watchlist = { range: "6M", rows: [] };
 

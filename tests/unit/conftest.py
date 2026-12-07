@@ -34,7 +34,7 @@ from plutos.claude.client import ClaudeClient
 from plutos.common.logging import QUIET_LOGGERS, configure_logging
 from plutos.config import Settings
 from plutos.db import migrate
-from plutos.db.models import Base, Instrument, Kind, Listing, Position, Run
+from plutos.db.models import Base, Instrument, Kind, Listing, Position, Run, Watched
 from plutos.db.session import create_sessionmaker
 from plutos.secrets import SecretStore
 
@@ -275,6 +275,29 @@ async def put_holding(
         await session.commit()
 
 
+async def put_watched(
+    sessions: async_sessionmaker[AsyncSession],
+    isin: str,
+    name: str,
+    main: str,
+    kind: Kind = Kind.COMPANY,
+    *,
+    cik: str | None = None,
+    website: str | None = None,
+) -> None:
+    """Put something on the watchlist, as the Positions page and the filings check leave
+    it: no listing held, no position."""
+    async with sessions() as session:
+        session.add(
+            Instrument(
+                isin=isin, name=name, kind=kind, main_symbol=main, main_currency="USD",
+                cik=cik, website=website,
+            )
+        )  # fmt: skip
+        session.add(Watched(isin=isin, symbol=main, exchange="US", currency="USD"))
+        await session.commit()
+
+
 @pytest.fixture
 def message() -> Callable[..., Message]:
     """Factory: `message(input_tokens=..., output_tokens=...)` -> an SDK `Message`."""
@@ -297,6 +320,12 @@ def search_answer() -> Callable[..., Message]:
 def hold(sessions: async_sessionmaker[AsyncSession]) -> Callable[..., Any]:
     """Factory: `await hold(isin, name, main_symbol, ...)` puts a held paper in."""
     return functools.partial(put_holding, sessions)
+
+
+@pytest.fixture
+def watch(sessions: async_sessionmaker[AsyncSession]) -> Callable[..., Any]:
+    """Factory: `await watch(isin, name, main_symbol, ...)` puts a watched paper in."""
+    return functools.partial(put_watched, sessions)
 
 
 @pytest.fixture

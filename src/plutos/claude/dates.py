@@ -243,11 +243,11 @@ class Outcome:
 
 
 async def subjects(session: AsyncSession) -> list[Subject]:
-    """Every date to look up. A company is searched on its own site, where SEC EDGAR
-    names one, and on the release services; an event of the calendar on its
-    organisation's site only."""
+    """Every date to look up: the next report of every company held or watched, and the
+    events of the calendar. A company is searched on its own site, where SEC EDGAR names
+    one, and on the release services; an event on its organisation's site only."""
     out: list[Subject] = []
-    for holding in await holdings.held(session):
+    for holding in await holdings.followed(session):
         if holding.kind is Kind.COMPANY:
             sites = (*holding.sites, *WIRES)
             out.append(Subject(DateKind.REPORT, holding.isin, holding.name, sites, REPORT_WANTED))

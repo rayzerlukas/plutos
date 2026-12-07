@@ -584,6 +584,11 @@ export interface components {
              * @enum {string}
              */
             type: "Earnings" | "Big picture";
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Weight Pct */
             weight_pct: number | null;
         };
@@ -802,6 +807,11 @@ export interface components {
             share_pct: number | null;
             /** Ticker */
             ticker: string | null;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Word */
             word: ("more" | "as_said" | "short" | "none") | null;
         };
@@ -881,6 +891,11 @@ export interface components {
             isin: string;
             /** Name */
             name: string;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
         };
         /** NetWorthOut */
         NetWorthOut: {
@@ -992,7 +1007,7 @@ export interface components {
         };
         /**
          * PositionBriefOut
-         * @description What the Claude jobs stored about one position.
+         * @description What the Claude jobs stored about one position, or about one watched listing.
          */
         PositionBriefOut: {
             news: components["schemas"]["NewsOut"];
@@ -1269,6 +1284,11 @@ export interface components {
              */
             segments: components["schemas"]["SegmentOut"][];
             verdict?: components["schemas"]["Statement"] | null;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Word */
             word?: ("more" | "as_said" | "short" | "none") | null;
             /** Written At */
@@ -1286,6 +1306,11 @@ export interface components {
             kept: number;
             /** Name */
             name: string;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
         };
         /** RegionOut */
         RegionOut: {
@@ -1574,10 +1599,6 @@ export interface components {
             spark: number[];
             /** Ticker */
             ticker: string;
-        };
-        /** WatchedBriefOut */
-        WatchedBriefOut: {
-            news: components["schemas"]["NewsOut"];
         };
         /** WatchedOut */
         WatchedOut: {
@@ -2376,7 +2397,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WatchedBriefOut"];
+                    "application/json": components["schemas"]["PositionBriefOut"];
                 };
             };
             /** @description Validation Error */

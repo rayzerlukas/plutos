@@ -53,7 +53,7 @@ describe("the Overview", () => {
     const coming = await section("Coming up");
 
     expect(coming.querySelectorAll(".coming-week")).toHaveLength(12);
-    const [rate, earnings] = within(coming).getAllByRole("link");
+    const [rate, earnings, watched] = within(coming).getAllByRole("link");
     expect(rate).toHaveTextContent(
       "9 Dec, 20:00United States: rate decisionBig pictureall holdings",
     );
@@ -62,8 +62,20 @@ describe("the Overview", () => {
     expect(earnings).toHaveTextContent("28 JanAlpha ChipsEarnings60.0% of net worth");
     expect(earnings).toHaveAttribute("href", "/positions/US0000000001");
     expect(earnings).toHaveClass("heavy");
+    // a watched company's date has no weight and leads to its own page
+    expect(watched).toHaveTextContent("2 FebGamma SoftwareEarningsWatchlist");
+    expect(watched).toHaveAttribute("href", "/watchlist/US0000000009");
+    expect(watched).not.toHaveClass("heavy");
     expect(within(coming).getByText(/Not announced:/)).toHaveTextContent(
-      "Not announced: Beta Search",
+      "Not announced: Beta Search, Delta Cars",
+    );
+    expect(within(coming).getByRole("link", { name: "Beta Search" })).toHaveAttribute(
+      "href",
+      "/positions/US0000000002",
+    );
+    expect(within(coming).getByRole("link", { name: "Delta Cars" })).toHaveAttribute(
+      "href",
+      "/watchlist/US0000000004",
     );
   });
 

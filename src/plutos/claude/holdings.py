@@ -1,5 +1,6 @@
 """What is held, as the Claude jobs need it: one row per position with an open line.
-`followed` adds what is on the watchlist, for the news job."""
+`followed` adds what is on the watchlist: the jobs treat a watched company like one
+held. Only the other positions a read may name as connected are the ones held."""
 
 from dataclasses import dataclass
 
@@ -62,7 +63,7 @@ async def followed(session: AsyncSession) -> list[Holding]:
             out.append(
                 Holding(
                     isin=i.isin, name=i.name, kind=i.kind, symbol=i.main_symbol or picked,
-                    cik=i.cik, sites=(),
+                    cik=i.cik, sites=tuple(s for s in (i.website or "").split(",") if s),
                 )
             )  # fmt: skip
     return out

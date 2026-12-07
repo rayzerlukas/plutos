@@ -3,7 +3,8 @@ page.
 
 Input is fixed: the results announcement and the quarterly (or annual) report of one
 quarter, both from SEC EDGAR as plain text (`filing_texts`), and the list of the other
-positions held. The model gets no tools. Output is `ReadLayout`.
+positions held. The model gets no tools. Output is `ReadLayout`. Every company held or
+watched is read; the positions a read may name as connected are the ones held.
 
 A read is written as soon as the announcement is out, from the announcement alone, and
 written again once the report is filed (the report follows days or weeks later and
@@ -205,8 +206,9 @@ is held against."""
 
 SYSTEM = """\
 You read one company's quarterly results for the page of a private investor who holds \
-its shares. You get documents from SEC EDGAR: the results announcement ("release") and, \
-once the company has filed it, the quarterly or annual report ("report"). Fill the fixed \
+or watches its shares. You get documents from SEC EDGAR: the results announcement \
+("release") and, once the company has filed it, the quarterly or annual report \
+("report"). Fill the fixed \
 layout from these documents and from nothing else. Where the request says that the \
 report is not filed yet, there is only the release: every "doc" is then "release", and \
 an item only a report would state is "not reported".
@@ -618,6 +620,7 @@ async def _collect(
     run: RunHandle,
     batch: ClaudeBatch,
     companies: dict[str, Holding],
+    held: list[Holding],
     plans: dict[str, list[Quarter]],
     now: dt.datetime,
     outcome: Outcome,
@@ -628,7 +631,7 @@ async def _collect(
         holding = companies.get(isin)
         quarter = next((q for q in plans.get(isin, []) if q.request_id == request_id), None)
         if holding is None or quarter is None or not quarter.report or not quarter.document:
-            continue  # sold since
+            continue  # sold or taken off the watchlist since
         async with sessions() as session:
             release = await session.get(FilingText, (quarter.results, quarter.release))
             report = await session.get(FilingText, (quarter.report, quarter.document))
@@ -641,7 +644,7 @@ async def _collect(
                 raise NoMatch("The Batch API returned no answer for this request.")
             return read(message, ReadLayout)
 
-        others = [h for h in companies.values() if h.isin != isin]
+        others = [h for h in held if h.isin != isin]
         texts = {"release": release.text, "report": report.text}
         await _judge(sessions, holding, others, quarter, texts, answer, now, outcome)
     async with sessions() as session:
@@ -660,8 +663,10 @@ async def run_job(
 ) -> Outcome:
     outcome = Outcome()
     async with sessions() as session:
+        # every company held or watched is read; a read may name only positions held
         held = await holdings.held(session)
-        companies = {h.isin: h for h in held if h.kind is Kind.COMPANY and h.cik}
+        followed = await holdings.followed(session)
+        companies = {h.isin: h for h in followed if h.kind is Kind.COMPANY and h.cik}
         plans: dict[str, list[Quarter]] = {}
         early: dict[str, tuple[Filing, dt.date]] = {}
         for isin in companies:
@@ -678,7 +683,7 @@ async def run_job(
     # 1. answers of a batch that has finished
     if waiting is not None:
         if await client.ended(waiting.id):
-            await _collect(sessions, client, run, waiting, companies, plans, now, outcome)
+            await _collect(sessions, client, run, waiting, companies, held, plans, now, outcome)
             waiting = None
         else:
             outcome.waiting = True

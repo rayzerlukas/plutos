@@ -227,6 +227,27 @@ async def test_a_run_stores_firm_dates_with_their_source_and_the_rest_as_not_ann
     assert run.cost_usd
 
 
+async def test_a_watched_company_gets_its_date_like_one_held(
+    sessions, held, watch, fake_anthropic, web
+):
+    amd = "US0079031078"
+    await watch(amd, "AMD", "AMD.US", cik="0000002488", website="ir.amd.example")
+    await watch("IE00B4L5Y983", "A watched fund", "IWDA.US", Kind.FUND)
+    page = "https://ir.amd.example/events"
+    web.say("AMD", [page], announced("2027-02-02", page))
+
+    outcome, _, fake = await look(sessions, fake_anthropic, web)
+
+    rows = await stored(sessions)
+    assert set(rows) == {NVIDIA, ALPHABET, amd, *dates.EVENT}  # nothing for a fund
+    assert (rows[amd].kind, rows[amd].day, rows[amd].source_url) == (
+        DateKind.REPORT, dt.date(2027, 2, 2), page,
+    )  # fmt: skip
+    search = next(c for c in fake.messages.calls if "AMD" in str(c["messages"]))
+    assert search["tools"][0]["allowed_domains"] == ["ir.amd.example", *dates.WIRES]
+    assert dates.summary(outcome).startswith("3 report dates: 1 firm, 2 not announced")
+
+
 async def test_a_date_in_the_past_is_stored_as_not_announced(sessions, held, fake_anthropic, web):
     web.say("Nvidia", [EVENTS_PAGE], announced("2026-11-17", EVENTS_PAGE))
     await look(sessions, fake_anthropic, web)

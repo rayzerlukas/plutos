@@ -84,7 +84,7 @@ class JobStarted(BaseModel):
 
 
 class PositionBriefOut(BaseModel):
-    """What the Claude jobs stored about one position."""
+    """What the Claude jobs stored about one position, or about one watched listing."""
 
     next_report: briefing.NextReportOut
     news: briefing.NewsOut
@@ -96,10 +96,6 @@ class WatchIn(BaseModel):
     isin: str = Field(pattern=watchlist.ISIN.pattern)
     symbol: str = Field(pattern=eodhd.SYMBOL.pattern)
     """The listing picked from a lookup, `SAP.XETRA`."""
-
-
-class WatchedBriefOut(BaseModel):
-    news: briefing.NewsOut
 
 
 def _lookup_client() -> httpx.AsyncClient:
@@ -358,12 +354,14 @@ def create_api(
         return figures.build(company)
 
     @api.get("/watchlist/{isin}/brief")
-    async def watched_brief(isin: str) -> WatchedBriefOut:
-        book, brief, _ = await stored()
+    async def watched_brief(isin: str) -> PositionBriefOut:
+        book, brief, reads = await stored()
         if isin not in book.watched:
             raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
-        return WatchedBriefOut(
-            news=briefing.news(book, brief, isin=isin, limit=briefing.POSITION_ITEMS)
+        return PositionBriefOut(
+            next_report=briefing.next_report(brief, isin),
+            news=briefing.news(book, brief, isin=isin, limit=briefing.POSITION_ITEMS),
+            read=reports.read(reads, isin),
         )
 
     @api.get("/reports")
