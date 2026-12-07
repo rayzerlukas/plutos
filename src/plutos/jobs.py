@@ -1,22 +1,36 @@
 """The jobs the worker can run, by name. A run's `job` column holds the name.
 
-Step 0 has two: the Claude connection test (started from the System page) and the
-daily database backup (started by the scheduler).
+- Step 0: the Claude connection test (started from the System page) and the daily
+  database backup (started by the scheduler).
+- Step 1: the two collectors. `ibkr_flex_report` reads the broker's report once a day,
+  `price_refresh` fetches prices and exchange rates from EODHD as often as the refresh
+  setting says. Each runs only when its key is set (`needs`), from the scheduler
+  (`plutos.schedule`) or once by hand (`python -m plutos collect ...`).
 """
 
+import asyncio
+import datetime as dt
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from plutos import backup
+from plutos import backup, runs
 from plutos.claude.client import ClaudeClient
+from plutos.collectors import eodhd, flex, overrides
 from plutos.config import Settings
+from plutos.errors import JobError
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
 
 CLAUDE_CONNECTION_TEST = "claude_connection_test"
 BACKUP = "backup"
+IBKR_FLEX_REPORT = "ibkr_flex_report"
+PRICE_REFRESH = "price_refresh"
+
+HTTP_TIMEOUT = 60.0
 
 CONNECTION_TEST_MODEL = "claude-haiku-5-5"  # the cheapest model; the test only needs an answer
 
@@ -27,16 +41,22 @@ class JobInfo:
     """Name shown on the System page."""
     source: str | None
     """Id of the source the job talks to (`plutos.sources`), if any."""
+    needs: tuple[str, ...] = ()
+    """The keys (`plutos.secrets`) that must be set before the job is scheduled."""
 
 
 JOB_INFO: dict[str, JobInfo] = {
-    CLAUDE_CONNECTION_TEST: JobInfo("Claude connection test", "claude"),
+    CLAUDE_CONNECTION_TEST: JobInfo("Claude connection test", "claude", ("anthropic_api_key",)),
     BACKUP: JobInfo("Database backup", None),
+    IBKR_FLEX_REPORT: JobInfo(
+        "IBKR Flex report", "ibkr_flex", ("ibkr_flex_token", "ibkr_flex_query_id")
+    ),
+    PRICE_REFRESH: JobInfo("Price refresh", "eodhd", ("eodhd_api_key",)),
 }
 
 
-class JobError(Exception):
-    """A job cannot run or failed in an expected way; the message is shown on the System page."""
+def _http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=False)
 
 
 @dataclass
@@ -46,6 +66,17 @@ class JobContext:
     secrets: SecretStore
     claude: Callable[[str], ClaudeClient]
     """Builds the Claude client for an API key; tests pass a fake."""
+    http: Callable[[], httpx.AsyncClient] = field(default=_http_client)
+    """Builds the HTTP client of the collectors; tests pass one that answers from files."""
+    pause: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
+    """Waits between requests to a source; tests do not wait."""
+
+    def need(self, job: str) -> list[str]:
+        """The values of the keys `job` needs, in their order. Raises if one is not set."""
+        values = [self.secrets.get(name) for name in JOB_INFO[job].needs]
+        if not all(values):
+            raise JobError("The key for this source is not set in Settings.")
+        return [v for v in values if v]
 
 
 Job = Callable[[JobContext, RunHandle], Awaitable[None]]
@@ -78,7 +109,36 @@ async def backup_job(ctx: JobContext, run: RunHandle) -> None:
         run.result += f" · {result.deleted} old removed"
 
 
+async def ibkr_flex_report(ctx: JobContext, run: RunHandle) -> None:
+    token, query_id = ctx.need(IBKR_FLEX_REPORT)
+    async with ctx.http() as http:
+        data = await flex.fetch(http, token, query_id, run, ctx.pause)
+    report = flex.parse(data)
+    async with ctx.sessions() as session:
+        await flex.store(session, report)
+    run.result = flex.summary(report)
+    if run.warning:
+        run.result += f", after {run.usage.get('attempts', 0)} tries"
+
+
+async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
+    (key,) = ctx.need(PRICE_REFRESH)
+    table = overrides.load(ctx.settings.config_dir)
+    # daily closes are fetched by the first run of a day; the later ones only take quotes
+    now = dt.datetime.now(ZoneInfo(ctx.settings.timezone))
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    async with ctx.sessions() as session:
+        with_history = not await runs.succeeded_since(session, PRICE_REFRESH, midnight)
+    async with ctx.http() as http:
+        client = eodhd.Client(http, key, run)
+        outcome = await eodhd.refresh(ctx.sessions, client, table, with_history=with_history)
+    run.result = eodhd.summary(outcome)
+    run.warning = bool(outcome.no_price or outcome.no_data)
+
+
 JOBS: dict[str, Job] = {
     CLAUDE_CONNECTION_TEST: claude_connection_test,
     BACKUP: backup_job,
+    IBKR_FLEX_REPORT: ibkr_flex_report,
+    PRICE_REFRESH: price_refresh,
 }

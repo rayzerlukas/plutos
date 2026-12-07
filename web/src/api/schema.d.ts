@@ -72,6 +72,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Positions */
+        get: operations["positions_api_positions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/positions/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Position */
+        get: operations["position_api_positions__isin__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/secrets": {
         parameters: {
             query?: never;
@@ -155,16 +189,66 @@ export interface components {
              */
             price_refresh: "daily" | "60min" | "15min";
         };
+        /** Buy */
+        Buy: {
+            /** Cost */
+            cost: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Gain Pct */
+            gain_pct: number | null;
+            /** Price */
+            price: number;
+            /** Shares */
+            shares: number;
+            /** Worth */
+            worth: number | null;
+        };
+        /** Concentration */
+        Concentration: {
+            /** Equal Positions */
+            equal_positions: number;
+            /** Largest */
+            largest: string;
+            /** Largest Pct */
+            largest_pct: number;
+            /** Three Largest */
+            three_largest: string[];
+            /** Three Largest Pct */
+            three_largest_pct: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeldLine */
+        HeldLine: {
+            /** Currency */
+            currency: string;
+            /** Shares */
+            shares: number;
+            /** Symbol */
+            symbol: string;
+            /** Value */
+            value: number | null;
+            /** Where */
+            where: string;
         };
         /** JobStarted */
         JobStarted: {
             /** Run Id */
             run_id: number;
         };
+        /**
+         * Kind
+         * @description What a position is. Code may branch on this, never on a ticker.
+         * @enum {string}
+         */
+        Kind: "company" | "fund";
         /** MetaOut */
         MetaOut: {
             /** Demo */
@@ -196,6 +280,8 @@ export interface components {
         };
         /** NetWorthPoint */
         NetWorthPoint: {
+            /** Market Pct */
+            market_pct?: number | null;
             /** Performance Pct */
             performance_pct: number | null;
             /**
@@ -212,10 +298,125 @@ export interface components {
             added: number | null;
             /** Change */
             change: number;
+            /** Market Pct */
+            market_pct?: number | null;
             /** Net Worth */
             net_worth: number;
             /** Performance Pct */
             performance_pct: number;
+        };
+        /** PositionOut */
+        PositionOut: {
+            /** Average Buy Price */
+            average_buy_price: number | null;
+            /** Buys */
+            buys: components["schemas"]["Buy"][];
+            /** Buys Count */
+            buys_count: number;
+            /** Change Pct */
+            change_pct: number | null;
+            /** Gain */
+            gain: number | null;
+            /** Gain Pct */
+            gain_pct: number | null;
+            /** Intraday */
+            intraday: boolean;
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["Kind"];
+            /** Lines */
+            lines: components["schemas"]["HeldLine"][];
+            /** Name */
+            name: string;
+            /** Net Worth */
+            net_worth: number;
+            /** Paid */
+            paid: number | null;
+            /** Points */
+            points: components["schemas"]["PricePoint"][];
+            /** Price */
+            price: number | null;
+            /** Priced From */
+            priced_from: string | null;
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Share Pct */
+            share_pct: number | null;
+            /** Shares */
+            shares: number;
+            /** Ticker */
+            ticker: string;
+            /** Value */
+            value: number | null;
+        };
+        /** PositionRow */
+        PositionRow: {
+            /** Change Pct */
+            change_pct: number | null;
+            /** Gain */
+            gain: number | null;
+            /** Gain Pct */
+            gain_pct: number | null;
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["Kind"];
+            /** Moved */
+            moved: number | null;
+            /** Name */
+            name: string;
+            /** Paid */
+            paid: number | null;
+            /** Share Pct */
+            share_pct: number | null;
+            /** Spark */
+            spark: number[];
+            /** Ticker */
+            ticker: string;
+            /** Value */
+            value: number | null;
+        };
+        /** PositionsOut */
+        PositionsOut: {
+            /** Available */
+            available: boolean;
+            /** By Currency */
+            by_currency: components["schemas"]["SplitPart"][];
+            /** By Kind */
+            by_kind: components["schemas"]["SplitPart"][];
+            concentration: components["schemas"]["Concentration"] | null;
+            /** Gain */
+            gain: number | null;
+            /** Gain Pct */
+            gain_pct: number | null;
+            /** Moved */
+            moved: number | null;
+            /** Net Worth */
+            net_worth: number;
+            /** No Price */
+            no_price: string[];
+            /** Paid */
+            paid: number | null;
+            /** Positions */
+            positions: components["schemas"]["PositionRow"][];
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            together: components["schemas"]["Together"] | null;
+        };
+        /** PricePoint */
+        PricePoint: {
+            /**
+             * T
+             * Format: date-time
+             */
+            t: string;
+            /** Value */
+            value: number;
         };
         /** RunOut */
         RunOut: {
@@ -306,6 +507,17 @@ export interface components {
             /** Used Today */
             used_today: string;
         };
+        /** SplitPart */
+        SplitPart: {
+            /** Label */
+            label: string;
+            /** Members */
+            members: string[];
+            /** Share Pct */
+            share_pct: number;
+            /** Value */
+            value: number;
+        };
         /** SystemOut */
         SystemOut: {
             /**
@@ -323,6 +535,21 @@ export interface components {
             runs: components["schemas"]["RunOut"][];
             /** Sources */
             sources: components["schemas"]["SourceOut"][];
+        };
+        /** Together */
+        Together: {
+            /** Least */
+            least: string | null;
+            /** Matrix */
+            matrix: (number | null)[][];
+            /** Most */
+            most: string[];
+            /** Most Value */
+            most_value: number | null;
+            /** Names */
+            names: string[];
+            /** Tickers */
+            tickers: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -426,6 +653,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetWorthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    positions_api_positions_get: {
+        parameters: {
+            query?: {
+                range?: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    position_api_positions__isin__get: {
+        parameters: {
+            query?: {
+                range?: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            };
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionOut"];
                 };
             };
             /** @description Validation Error */

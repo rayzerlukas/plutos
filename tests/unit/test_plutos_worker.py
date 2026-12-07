@@ -41,12 +41,13 @@ async def test_the_queue_loop_runs_what_is_queued_and_stops(sessions, tmp_path, 
     assert len(fake.messages.calls) == 1
 
 
-async def test_the_scheduler_queues_the_daily_backup_once(sessions):
+async def test_the_scheduler_queues_the_daily_backup_once(sessions, tmp_path):
     settings = Settings(backup_time=dt.time(3, 30), timezone="Europe/Berlin")
-    scheduler = worker.build_scheduler(settings, sessions)
-    [job] = scheduler.get_jobs()
+    scheduler = worker.build_scheduler(settings, sessions, SecretStore(tmp_path))
+    job, collectors = scheduler.get_jobs()
     assert job.id == jobs.BACKUP
     assert str(job.trigger) == "cron[hour='3', minute='30']"
+    assert (collectors.id, str(collectors.trigger)) == ("collectors", "cron[minute='*']")
     assert str(scheduler.timezone) == "Europe/Berlin"
 
     await worker.enqueue_scheduled(sessions, jobs.BACKUP)

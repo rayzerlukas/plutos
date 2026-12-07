@@ -4,7 +4,15 @@ import { render } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { AppSettings, Meta, NetWorth, Secret, System } from "../api/client";
+import type {
+  AppSettings,
+  Meta,
+  NetWorth,
+  Position,
+  Positions,
+  Secret,
+  System,
+} from "../api/client";
 
 type Answer = { status?: number; body: unknown };
 type Route = object | ((body: unknown, url: URL) => Answer);
@@ -90,6 +98,7 @@ export function netWorth(range: NetWorth["range"]): NetWorth {
       net_worth: 24_000,
       change: 2_100,
       performance_pct: 4,
+      market_pct: 2,
       added: intraday ? null : 1_200,
     },
     points: values.map((value, i) => ({
@@ -98,7 +107,137 @@ export function netWorth(range: NetWorth["range"]): NetWorth {
         : `2026-12-0${i + 2}T00:00:00+01:00`,
       value,
       performance_pct: i,
+      market_pct: i / 2,
     })),
+  };
+}
+
+// three positions worth €10,000: a company held on two exchanges, a fund, and a company
+// whose line has no price
+export function positions(range: Positions["range"]): Positions {
+  return {
+    range,
+    available: true,
+    net_worth: 10_000,
+    positions: [
+      {
+        isin: "US0000000001",
+        name: "Alpha Chips",
+        ticker: "ALPH",
+        kind: "company",
+        value: 6_000,
+        share_pct: 60,
+        change_pct: 20,
+        spark: [100, 104, 99, 112, 120],
+        paid: 4_000,
+        gain: 2_000,
+        gain_pct: 50,
+        moved: 900,
+      },
+      {
+        isin: "IE0000000002",
+        name: "World Fund",
+        ticker: "WRLD",
+        kind: "fund",
+        value: 4_000,
+        share_pct: 40,
+        change_pct: -5,
+        spark: [80, 79, 78, 77, 76],
+        paid: null,
+        gain: null,
+        gain_pct: null,
+        moved: -210,
+      },
+      {
+        isin: "DE000MADEUP1",
+        name: "Musterwerk",
+        ticker: "MWK",
+        kind: "company",
+        value: null,
+        share_pct: null,
+        change_pct: null,
+        spark: [],
+        paid: 500,
+        gain: null,
+        gain_pct: null,
+        moved: null,
+      },
+    ],
+    by_kind: [
+      { label: "Companies", value: 6_000, share_pct: 60, members: ["Alpha Chips"] },
+      { label: "Funds", value: 4_000, share_pct: 40, members: ["World Fund"] },
+    ],
+    by_currency: [
+      { label: "US dollar", value: 7_500, share_pct: 75, members: ["Alpha Chips", "World Fund"] },
+      { label: "Euro", value: 2_500, share_pct: 25, members: ["Alpha Chips"] },
+    ],
+    paid: null,
+    gain: null,
+    gain_pct: null,
+    moved: 690,
+    concentration: {
+      largest: "Alpha Chips",
+      largest_pct: 60,
+      three_largest: ["Alpha Chips", "World Fund"],
+      three_largest_pct: 100,
+      equal_positions: 1.92,
+    },
+    together: {
+      tickers: ["ALPH", "WRLD", "MWK"],
+      names: ["Alpha Chips", "World Fund", "Musterwerk"],
+      matrix: [
+        [null, 0.42, null],
+        [0.42, null, null],
+        [null, null, null],
+      ],
+      most: ["Alpha Chips", "World Fund"],
+      most_value: 0.42,
+      least: null,
+    },
+    no_price: ["MWK on Xetra"],
+  };
+}
+
+// 28 shares bought on seven days; the line runs over the five days from 2 Dec
+export function position(range: Position["range"]): Position {
+  const days = ["11-03", "11-10", "11-17", "11-24", "12-01", "12-03", "12-05"];
+  return {
+    range,
+    isin: "US0000000001",
+    name: "Alpha Chips",
+    ticker: "ALPH",
+    kind: "company",
+    lines: [
+      { symbol: "ALPH", where: "Nasdaq", currency: "USD", shares: 20, value: 4_500 },
+      { symbol: "A1P", where: "Xetra", currency: "EUR", shares: 8, value: 1_500 },
+    ],
+    value: 6_000,
+    share_pct: 60,
+    net_worth: 10_000,
+    shares: 28,
+    price: 214.29,
+    paid: 4_000,
+    average_buy_price: 142.86,
+    buys_count: 7,
+    gain: 2_000,
+    gain_pct: 50,
+    priced_from: "ALPH.US",
+    intraday: false,
+    points: [130, 150, 140, 160, 214.29].map((value, i) => ({
+      t: `2026-12-0${i + 2}T00:00:00+01:00`,
+      value,
+    })),
+    change_pct: 64.8,
+    buys: days
+      .map((day, i) => ({
+        day: `2026-${day}`,
+        shares: 4,
+        price: 100 + i * 10,
+        cost: 400 + i * 40 + (i === 6 ? 0.5 : 0),
+        worth: 857,
+        gain_pct: 114.3 - i * 10,
+      }))
+      .reverse(),
   };
 }
 

@@ -1,0 +1,253 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import type { Position as PositionData, Range } from "../api/client";
+import { useMeta, usePosition } from "../api/hooks";
+import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
+import { LineChart } from "../components/LineChart";
+import {
+  calendarDay,
+  cents,
+  count,
+  eur,
+  isoDay,
+  pct,
+  price,
+  priceShort,
+  share,
+  signedEur,
+  signedPrice,
+} from "../format";
+import { RANGES, WORDS, whenOf } from "../ranges";
+
+const tone = (value: number) => (value >= 0 ? "up" : "down");
+const LATEST_BUYS = 5;
+
+export function Position() {
+  const { isin = "" } = useParams();
+  const [range, setRange] = useState<Range>("6M");
+  const meta = useMeta();
+  const held = usePosition(isin, range);
+  const timeZone = meta.data?.timezone ?? "Europe/Berlin";
+  const data = held.data;
+
+  if (!data) {
+    return (
+      <div className="page-head" aria-busy={held.isPending}>
+        <div>
+          <Link className="back" to="/positions">
+            Back to all positions
+          </Link>
+          {held.isError ? <p className="error">{held.error.message}</p> : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <Link className="back" to="/positions">
+            Back to all positions
+          </Link>
+          <h1>{data.name}</h1>
+          <div className="page-sub">
+            {data.lines
+              .map((line) =>
+                [line.symbol, line.where, line.value === null ? "no price" : ""]
+                  .filter(Boolean)
+                  .join(" · "),
+              )
+              .join(", ")}
+          </div>
+        </div>
+      </div>
+      <Tiles data={data} />
+      <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
+      <Buys data={data} />
+    </>
+  );
+}
+
+function Tile({
+  label,
+  value,
+  sub,
+  className,
+}: {
+  label: string;
+  value: string | null;
+  sub?: string;
+  className?: string;
+}) {
+  return (
+    <div className="tile">
+      <div className="label">{label}</div>
+      <div className={`value ${value === null ? "none" : (className ?? "")}`}>
+        {value ?? "Not available"}
+      </div>
+      <div className="sub">{sub}</div>
+    </div>
+  );
+}
+
+function Tiles({ data }: { data: PositionData }) {
+  const buys = data.buys_count;
+  return (
+    <div className="tiles">
+      {data.value === null ? (
+        <Tile label="Your value" value="no price" className="none" />
+      ) : (
+        <Tile label="Your value" value={eur(data.value)} />
+      )}
+      <Tile
+        label="Share of total"
+        value={data.share_pct === null ? null : share(data.share_pct)}
+        sub={`of ${eur(data.net_worth)}`}
+      />
+      <Tile
+        label="Shares"
+        value={count(data.shares)}
+        sub={data.price === null ? undefined : `at ${price(data.price)}`}
+      />
+      <Tile
+        label="Average buy price"
+        value={data.average_buy_price === null ? null : price(data.average_buy_price)}
+        sub={buys ? `${buys} ${buys === 1 ? "buy" : "buys"}` : undefined}
+      />
+      <Tile
+        label="Gain since buying"
+        value={data.gain === null ? null : signedEur(data.gain)}
+        sub={data.gain_pct === null ? undefined : pct(data.gain_pct)}
+        className={data.gain === null ? undefined : tone(data.gain)}
+      />
+    </div>
+  );
+}
+
+function PriceChart({
+  data,
+  range,
+  onRangeChange,
+  timeZone,
+}: {
+  data: PositionData;
+  range: Range;
+  onRangeChange: (range: Range) => void;
+  timeZone: string;
+}) {
+  const first = data.points[0];
+  const last = data.points[data.points.length - 1];
+  const when = whenOf(data.range, data.intraday, last?.t ?? "", timeZone);
+  const days = data.points.map((point) => isoDay(new Date(point.t), timeZone));
+  // a dot where each buy sits on the line; buys before the line starts have none
+  const dots = [
+    ...new Set(
+      data.buys
+        .map((buy) => indexOfDay(days, buy.day))
+        .filter((index): index is number => index !== null),
+    ),
+  ];
+  const headline = (
+    <>
+      <h2>Share price</h2>
+      <div className="chart-notes">
+        {data.change_pct === null ? null : (
+          <span>
+            <b className={tone(data.change_pct)}>{pct(data.change_pct)}</b> {WORDS[data.range]}
+          </span>
+        )}
+        {data.buys.length ? (
+          <span>
+            <i className="buy" />
+            Your buys
+          </span>
+        ) : null}
+        {data.average_buy_price === null ? null : (
+          <span>
+            <i className="average" />
+            Your average buy price
+          </span>
+        )}
+      </div>
+    </>
+  );
+  return (
+    <section className="card">
+      <LineChart
+        look="blue"
+        points={data.points}
+        dots={dots}
+        level={data.average_buy_price ?? undefined}
+        steps={PRICE_STEPS}
+        ranges={RANGES}
+        range={range}
+        onRangeChange={onRangeChange}
+        rangeLabel="Time range"
+        label="Share price"
+        headline={headline}
+        seriesKey={`${data.isin} ${data.range}`}
+        formatValue={price}
+        formatChange={signedPrice}
+        formatPct={pct}
+        formatTick={priceShort}
+        formatResult={(m: Measure) => `${signedPrice(m.change)} (${pct(m.performancePct)})`}
+        formatWhen={when}
+        startLabel={first ? when(first) : ""}
+        endLabel={data.intraday ? "Now" : "Today"}
+      />
+    </section>
+  );
+}
+
+function Buys({ data }: { data: PositionData }) {
+  const total = data.buys.length;
+  const shown = data.buys.slice(0, LATEST_BUYS);
+  return (
+    <section className="card table-card">
+      <div className="card-head baseline">
+        <h2>Your buys</h2>
+        {total ? (
+          <span className="small muted">
+            {total > LATEST_BUYS ? `Latest ${LATEST_BUYS} of ${total}` : `${total} in total`} · from
+            your IBKR Flex query
+          </span>
+        ) : null}
+      </div>
+      {total === 0 ? (
+        <div className="empty-row">Not available</div>
+      ) : (
+        <div className="scroll-x">
+          <div className="table buys">
+            <div className="head">
+              <span>Date</span>
+              <span>Bought</span>
+              <span className="right">Price paid</span>
+              <span className="right">Cost</span>
+              <span className="right">Worth now</span>
+              <span className="right">Gain</span>
+            </div>
+            {shown.map((buy) => (
+              <div key={`${buy.day} ${buy.shares} ${buy.cost}`} className="row">
+                <span className="muted">{calendarDay(buy.day)}</span>
+                <span>
+                  {count(buy.shares)} {buy.shares === 1 ? "share" : "shares"}
+                </span>
+                <span className="right">{price(buy.price)}</span>
+                <span className="right">{cents(buy.cost)}</span>
+                <span className={buy.worth === null ? "right muted" : "right"}>
+                  {buy.worth === null ? "no price" : eur(buy.worth)}
+                </span>
+                {buy.gain_pct === null ? (
+                  <span className="right muted">Not available</span>
+                ) : (
+                  <span className={`right strong ${tone(buy.gain_pct)}`}>{pct(buy.gain_pct)}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

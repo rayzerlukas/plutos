@@ -1,8 +1,8 @@
-"""Net worth over time: the data behind the Overview chart.
+"""Net worth over time: the shape of the data behind the Overview chart.
 
-Step 0 defines the API shape and serves it from demo data. The real series (IBKR's daily
-stock value plus Bitcoin, see "Definitions" in docs/build-plan.md) comes with step 1;
-until then the answer is "not available".
+`plutos.portfolio.net_worth` fills it by the rules ("Definitions" in
+docs/build-plan.md): IBKR's daily stock value, then today's value from live prices.
+Bitcoin joins in step 2. With nothing collected yet the answer is "not available".
 """
 
 import datetime as dt
@@ -21,6 +21,8 @@ class NetWorthPoint(BaseModel):
     performance_pct: float | None
     """Performance since the start of the range in percent, money added left out.
     Two points give the performance between them: (1 + b) / (1 + a) - 1."""
+    market_pct: float | None = None
+    """The S&P 500 over the same time, as a euro fund that reinvests its dividends."""
 
 
 class NetWorthSummary(BaseModel):
@@ -28,8 +30,11 @@ class NetWorthSummary(BaseModel):
     change: float
     """Net worth at the end of the range minus net worth at its start, in euros."""
     performance_pct: float
+    market_pct: float | None = None
+    """The yardstick over the range; None where its prices are not there."""
     added: float | None
-    """Euros added by the owner in the range; None for ranges within a week."""
+    """Euros spent on buys minus euros received from sells in the range; None where the
+    range is shown by the minute."""
 
 
 class NetWorthOut(BaseModel):

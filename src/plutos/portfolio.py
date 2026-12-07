@@ -1,0 +1,796 @@
+"""What the Overview, Positions and position pages show.
+
+A `Portfolio` is everything the collectors stored, as plain values: the open lines, the
+trades, prices, exchange rates and IBKR's daily stock value. The functions here apply the
+rules (`plutos.rules`) to it and return the answers of the API. Real mode loads the
+portfolio from the database (`load`); demo mode builds one from the mockup's invented
+data (`plutos.demo`). Both go through the same functions.
+
+Net worth in step 1 is the value of the open positions; Bitcoin joins in step 2.
+"""
+
+import datetime as dt
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from plutos import rules
+from plutos.collectors import eodhd
+from plutos.db import models
+from plutos.db.models import Kind
+from plutos.networth import NetWorthOut, NetWorthPoint, NetWorthSummary, Range, not_available
+from plutos.rules import Series
+
+BASE_CURRENCY = "EUR"
+MAX_POINTS = 240
+SPARK_POINTS = 30
+TOGETHER_DAYS = 365
+
+SPANS: dict[Range, int | None] = {
+    "1D": 1, "1W": 7, "1M": 30, "3M": 90, "6M": 180, "1Y": 365, "5Y": 1826, "All": None,
+}  # fmt: skip
+
+EXCHANGE_NAMES = {
+    "IBIS": "Xetra", "IBIS2": "Xetra", "FWB": "Frankfurt", "SBF": "Euronext Paris",
+    "AEB": "Euronext Amsterdam", "LSE": "London", "LSEETF": "London", "EBS": "SIX Swiss",
+    "BVME": "Borsa Italiana", "BM": "Madrid", "SFB": "Stockholm", "ENEXT.BE": "Euronext Brussels",
+    "VSE": "Vienna", "NASDAQ": "Nasdaq", "NYSE": "New York Stock Exchange", "ARCA": "NYSE Arca",
+    "AMEX": "NYSE American", "BATS": "Cboe",
+}  # fmt: skip
+CURRENCY_NAMES = {
+    "EUR": "Euro", "USD": "US dollar", "GBP": "British pound", "CHF": "Swiss franc",
+    "SEK": "Swedish krona", "DKK": "Danish krone", "NOK": "Norwegian krone",
+    "JPY": "Japanese yen", "CAD": "Canadian dollar", "HKD": "Hong Kong dollar",
+}  # fmt: skip
+KIND_NAMES = {Kind.COMPANY: "Companies", Kind.FUND: "Funds"}
+
+
+# --- the portfolio ---
+
+
+@dataclass(frozen=True)
+class Paper:
+    """What is held under one ISIN."""
+
+    isin: str
+    name: str
+    kind: Kind
+    main_symbol: str | None = None
+    main_currency: str | None = None
+
+
+@dataclass(frozen=True)
+class Line:
+    """Shares of one paper held on one exchange."""
+
+    isin: str
+    exchange: str
+    symbol: str
+    currency: str
+    shares: float
+    price_symbol: str | None
+
+    @property
+    def key(self) -> str:
+        return line_key(self.isin, self.exchange, self.currency)
+
+    @property
+    def where(self) -> str:
+        return EXCHANGE_NAMES.get(self.exchange, self.exchange)
+
+
+def line_key(isin: str, exchange: str, currency: str) -> str:
+    return f"{isin}/{exchange}/{currency}"
+
+
+Moments = Sequence[tuple[dt.datetime, float]]
+
+
+@dataclass
+class Portfolio:
+    now: dt.datetime
+    tz: ZoneInfo
+    papers: dict[str, Paper] = field(default_factory=dict)
+    lines: list[Line] = field(default_factory=list)
+    """The open lines."""
+    trades: list[rules.Trade] = field(default_factory=list)
+    """Every share trade, of sold positions too; `Trade.line` is a line key."""
+    dividends: list[tuple[dt.date, float]] = field(default_factory=list)
+    """Euros received per day, tax withheld counted as negative."""
+    closes: dict[str, Series] = field(default_factory=dict)
+    """Daily closes by price symbol, in the symbol's currency."""
+    quotes: dict[str, tuple[dt.datetime, float]] = field(default_factory=dict)
+    rates: dict[str, Series] = field(default_factory=dict)
+    """Euros for one unit of a currency, by day."""
+    stock_days: Series = ()
+    """IBKR's own stock value in euros, by day."""
+    market: Series = ()
+    """The yardstick: a fund on the S&P 500 with dividends reinvested, in euros."""
+    today: dict[str, Moments] = field(default_factory=dict)
+    """Prices during today by symbol, where they are known (the sample data has them)."""
+
+    @property
+    def day(self) -> dt.date:
+        return self.now.astimezone(self.tz).date()
+
+    def _rates(self, currency: str) -> Series | None:
+        return None if currency == BASE_CURRENCY else self.rates.get(currency, ())
+
+    def rate(self, currency: str, day: dt.date) -> float | None:
+        rates = self._rates(currency)
+        return 1.0 if rates is None else rules.at_or_before(rates, day)
+
+    def prices(self, symbol: str) -> list[tuple[dt.date, float]]:
+        """Daily closes with the latest quote as the newest day."""
+        out = list(self.closes.get(symbol, ()))
+        quote = self.quotes.get(symbol)
+        if quote is not None:
+            day = quote[0].astimezone(self.tz).date()
+            while out and out[-1][0] >= day:
+                out.pop()
+            out.append((day, quote[1]))
+        return out
+
+    def euros(self, symbol: str, currency: str) -> list[tuple[dt.date, float]]:
+        return rules.in_euros(self.prices(symbol), self._rates(currency))
+
+    def value(self, line: Line) -> float | None:
+        """A line's value now in euros; None means "no price"."""
+        if line.price_symbol is None:
+            return None
+        prices = self.euros(line.price_symbol, line.currency)
+        return line.shares * prices[-1][1] if prices else None
+
+    def lines_of(self, isin: str) -> list[Line]:
+        return [line for line in self.lines if line.isin == isin]
+
+    def chart_listing(self, isin: str) -> tuple[str, str] | None:
+        """Symbol and currency of the listing a position's chart uses: the main (US)
+        listing, so a company looks the same whichever line is held. A paper without one
+        (a fund listed in Europe only) uses the listing it is held on."""
+        paper = self.papers[isin]
+        if paper.main_symbol and self.prices(paper.main_symbol):
+            return paper.main_symbol, paper.main_currency or "USD"
+        for line in self.lines_of(isin):
+            if line.price_symbol and self.prices(line.price_symbol):
+                return line.price_symbol, line.currency
+        return None
+
+    def live(self) -> tuple[dt.date, float] | None:
+        """Net worth from today's prices, once every open line has a price newer than
+        IBKR's last day. Until then the newest value is IBKR's."""
+        values = [self.value(line) for line in self.lines]
+        if not values or any(v is None for v in values):
+            return None
+        newest = max(self.prices(line.price_symbol or "")[-1][0] for line in self.lines)
+        if self.stock_days and newest <= self.stock_days[-1][0]:
+            return None
+        return newest, sum(v for v in values if v is not None)
+
+    def history(self) -> list[tuple[dt.date, float]]:
+        """Net worth by day: IBKR's daily stock value, then today's from live prices."""
+        out = list(self.stock_days)
+        live = self.live()
+        if live is not None:
+            out.append(live)
+        return out
+
+    def flows(self, days: Sequence[dt.date]) -> dict[dt.date, rules.Flow]:
+        return rules.on_value_days(rules.flows(self.trades, self.dividends), days)
+
+
+def _sample(count: int, limit: int) -> list[int]:
+    """At most about `limit` indexes out of `count`, evenly spread, always with the last."""
+    if count <= 0:
+        return []
+    every = -(-count // limit)
+    index = list(range(0, count, every))
+    if index[-1] != count - 1:
+        index.append(count - 1)
+    return index
+
+
+def _midnight(day: dt.date, tz: ZoneInfo) -> dt.datetime:
+    return dt.datetime.combine(day, dt.time(), tzinfo=tz)
+
+
+def _start(portfolio: Portfolio, range_: Range, end: dt.date) -> dt.date | None:
+    span = SPANS[range_]
+    return None if span is None else end - dt.timedelta(days=span)
+
+
+# --- net worth (Overview chart) ---
+
+
+def _intraday_worth(portfolio: Portfolio) -> list[tuple[dt.datetime, float]] | None:
+    """Net worth during today, if every open line has prices for today."""
+    series: list[tuple[Line, Moments]] = []
+    for line in portfolio.lines:
+        moments = portfolio.today.get(line.price_symbol or "")
+        if not moments:
+            return None
+        series.append((line, moments))
+    if not series or len({len(m) for _, m in series}) != 1:
+        return None
+    out: list[tuple[dt.datetime, float]] = []
+    for i, (at, _) in enumerate(series[0][1]):
+        total = 0.0
+        for line, moments in series:
+            rate = portfolio.rate(line.currency, at.astimezone(portfolio.tz).date())
+            if rate is None:
+                return None
+            total += line.shares * moments[i][1] * rate
+        out.append((at, total))
+    return out
+
+
+def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
+    history = portfolio.history()
+    if not history:
+        return not_available(range_)
+    flows = portfolio.flows([day for day, _ in history])
+    market = portfolio.market
+
+    if range_ == "1D":
+        moments = _intraday_worth(portfolio)
+        if moments is not None:
+            first = moments[0][1]
+            market_now = portfolio.today.get(eodhd.YARDSTICK)
+            points = [
+                NetWorthPoint(
+                    t=at,
+                    value=value,
+                    performance_pct=(value / first - 1) * 100 if first > 0 else 0.0,
+                    market_pct=(market_now[i][1] / market_now[0][1] - 1) * 100
+                    if market_now and len(market_now) == len(moments)
+                    else None,
+                )
+                for i, (at, value) in enumerate(moments)
+            ]
+            last = points[-1]
+            summary = NetWorthSummary(
+                net_worth=last.value,
+                change=last.value - first,
+                performance_pct=last.performance_pct or 0.0,
+                market_pct=last.market_pct,
+                added=None,
+            )
+            return NetWorthOut(
+                range=range_, available=True, intraday=True, summary=summary, points=points
+            )
+
+    start = _start(portfolio, range_, history[-1][0])
+    if start is None or start < history[0][0]:
+        values = rules.from_the_start(history, flows)
+    else:
+        values = rules.since(history, start)
+    performance = rules.chain(values, flows)
+    base = rules.at_or_before(market, values[0][0])
+    live = portfolio.live()
+
+    def point(i: int) -> NetWorthPoint:
+        day, value = values[i]
+        index = rules.at_or_before(market, day)
+        at = portfolio.now if live and day == live[0] else _midnight(day, portfolio.tz)
+        return NetWorthPoint(
+            t=at,
+            value=value,
+            performance_pct=performance[i],
+            market_pct=(index / base - 1) * 100 if base and index else None,
+        )
+
+    points = [point(i) for i in _sample(len(values), MAX_POINTS)]
+    summary = NetWorthSummary(
+        net_worth=values[-1][1],
+        change=values[-1][1] - values[0][1],
+        performance_pct=performance[-1],
+        market_pct=points[-1].market_pct,
+        added=rules.added(values, flows),
+    )
+    return NetWorthOut(range=range_, available=True, intraday=False, summary=summary, points=points)
+
+
+# --- positions (Overview list and Positions page) ---
+
+
+class PositionRow(BaseModel):
+    isin: str
+    name: str
+    ticker: str
+    kind: Kind
+    value: float | None
+    """Euros now; None means "no price"."""
+    share_pct: float | None
+    change_pct: float | None
+    """Price change over the range, in euros."""
+    spark: list[float]
+    """The price over the range, for the small line."""
+    paid: float | None
+    """What the shares held cost; None where the buys do not add up to the shares."""
+    gain: float | None
+    gain_pct: float | None
+    moved: float | None
+    """Euros the position gained or lost from price moves in the range."""
+
+
+class SplitPart(BaseModel):
+    label: str
+    value: float
+    share_pct: float
+    members: list[str]
+
+
+class Concentration(BaseModel):
+    largest: str
+    largest_pct: float
+    three_largest: list[str]
+    three_largest_pct: float
+    equal_positions: float
+    """As concentrated as this many positions of equal size."""
+
+
+class Together(BaseModel):
+    tickers: list[str]
+    names: list[str]
+    matrix: list[list[float | None]]
+    """How much each pair's daily prices moved together over the last year, 0 to 1;
+    None where there are too few days in common."""
+    most: list[str]
+    """The two positions that move most as one (empty if nothing can be compared)."""
+    most_value: float | None
+    least: str | None
+    """The position that moves least with the rest."""
+
+
+class PositionsOut(BaseModel):
+    range: Range
+    available: bool
+    net_worth: float
+    positions: list[PositionRow]
+    by_kind: list[SplitPart]
+    by_currency: list[SplitPart]
+    paid: float | None
+    gain: float | None
+    gain_pct: float | None
+    moved: float | None
+    concentration: Concentration | None
+    together: Together | None
+    no_price: list[str]
+    """Open lines without a price, as "45C on Xetra"."""
+
+
+@dataclass
+class _Held:
+    """One position, worked out."""
+
+    paper: Paper
+    lines: list[Line]
+    ticker: str
+    value: float | None
+    complete: bool
+    """Every line of the position has a price."""
+    lots: dict[str, list[rules.Lot]]
+    paid: float | None
+
+    @property
+    def shares(self) -> float:
+        return sum(line.shares for line in self.lines)
+
+
+def _held(portfolio: Portfolio) -> list[_Held]:
+    by_line: dict[str, list[rules.Trade]] = defaultdict(list)
+    for trade in portfolio.trades:
+        by_line[trade.line].append(trade)
+    out: list[_Held] = []
+    for isin, paper in portfolio.papers.items():
+        lines = portfolio.lines_of(isin)
+        if not lines:
+            continue
+        values = [portfolio.value(line) for line in lines]
+        priced = [v for v in values if v is not None]
+        lots = {line.key: rules.open_lots(by_line[line.key]) for line in lines}
+        explained = all(rules.explains(lots[line.key], line.shares) for line in lines)
+        symbol = paper.main_symbol or next(
+            (line.price_symbol for line in lines if line.price_symbol), None
+        )
+        out.append(
+            _Held(
+                paper=paper,
+                lines=lines,
+                ticker=symbol.rsplit(".", 1)[0] if symbol else lines[0].symbol,
+                value=sum(priced) if priced else None,
+                complete=len(priced) == len(lines),
+                lots=lots,
+                paid=sum(lot.cost for held in lots.values() for lot in held) if explained else None,
+            )
+        )
+    out.sort(key=lambda h: (-(h.value or -1.0), h.paper.name))
+    return out
+
+
+def _range_prices(
+    portfolio: Portfolio, isin: str, range_: Range, *, whole: bool = False
+) -> tuple[list[tuple[dt.datetime, float]], bool]:
+    """A position's price in euros over a range, and whether it is by the minute.
+
+    "All" is the time since the first holding of the account; with `whole` (the position
+    page's chart) it is the whole stored price history."""
+    listing = portfolio.chart_listing(isin)
+    if listing is None:
+        return [], False
+    symbol, currency = listing
+    if range_ == "1D" and portfolio.today.get(symbol):
+        rate = portfolio.rate(currency, portfolio.day)
+        if rate is not None:
+            return [(at, price * rate) for at, price in portfolio.today[symbol]], True
+    series = portfolio.euros(symbol, currency)
+    if not series:
+        return [], False
+    start = _start(portfolio, range_, series[-1][0])
+    if start is None and not whole:
+        start = _first_day(portfolio)
+    chosen = series if start is None else rules.since(series, start)
+    out = [(_midnight(day, portfolio.tz), value) for day, value in chosen]
+    quote = portfolio.quotes.get(symbol)
+    if quote is not None and chosen[-1][0] == quote[0].astimezone(portfolio.tz).date():
+        out[-1] = (quote[0], out[-1][1])
+    return out, False
+
+
+def _first_day(portfolio: Portfolio) -> dt.date | None:
+    """The day the account's history starts from (see `rules.from_the_start`)."""
+    history = rules.from_the_start(portfolio.history(), portfolio.flows([]))
+    return history[0][0] if history else None
+
+
+def _moved(portfolio: Portfolio, held: _Held, range_: Range) -> float | None:
+    """Euros a position gained from price moves in the range, line by line."""
+    total = 0.0
+    start = _start(portfolio, range_, portfolio.day)
+    for line in held.lines:
+        now = portfolio.value(line)
+        if now is None or line.price_symbol is None:
+            return None
+        trades = [t for t in portfolio.trades if t.line == line.key]
+        before = rules.shares_on(trades, line.shares, start or dt.date.min)
+        worth_before = 0.0
+        if abs(before) > 1e-6:
+            if start is None:
+                return None  # shares from before the first report: their cost is unknown
+            price = rules.at_or_before(portfolio.euros(line.price_symbol, line.currency), start)
+            if price is None:
+                return None
+            worth_before = before * price
+        total += rules.moved(worth_before, now, trades, start or dt.date.min, portfolio.day)
+    return total
+
+
+def _split(parts: dict[str, tuple[float, list[str]]], total: float) -> list[SplitPart]:
+    out = [
+        SplitPart(
+            label=label,
+            value=value,
+            share_pct=value / total * 100 if total > 0 else 0.0,
+            members=list(dict.fromkeys(members)),
+        )
+        for label, (value, members) in parts.items()
+    ]
+    return sorted(out, key=lambda p: -p.value)
+
+
+def _together(portfolio: Portfolio, held: list[_Held]) -> Together | None:
+    since = portfolio.day - dt.timedelta(days=TOGETHER_DAYS)
+    series: list[Series] = []
+    for position in held:
+        listing = portfolio.chart_listing(position.paper.isin)
+        # in the listing's own currency: the exchange rate would move every pair alike
+        prices = portfolio.prices(listing[0]) if listing else []
+        series.append([p for p in prices if p[0] >= since])
+    n = len(held)
+    if n < 2:
+        return None
+    matrix: list[list[float | None]] = [[None] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            matrix[i][j] = matrix[j][i] = rules.together(series[i], series[j])
+    pairs = [(matrix[i][j], i, j) for i in range(n) for j in range(i + 1, n)]
+    known = [(value, i, j) for value, i, j in pairs if value is not None]
+    most = max(known, default=None, key=lambda p: p[0])
+    averages = []
+    for i in range(n):
+        row = [v for v in matrix[i] if v is not None]
+        if row:
+            averages.append((sum(row) / len(row), i))
+    least = min(averages, default=None)
+    names = [h.paper.name for h in held]
+    return Together(
+        tickers=[h.ticker for h in held],
+        names=names,
+        matrix=matrix,
+        most=[names[most[1]], names[most[2]]] if most else [],
+        most_value=most[0] if most else None,
+        least=names[least[1]] if least and len(known) > 1 else None,
+    )
+
+
+def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
+    held = _held(portfolio)
+    total = sum(h.value for h in held if h.value is not None)
+    rows: list[PositionRow] = []
+    by_kind: dict[str, tuple[float, list[str]]] = {}
+    by_currency: dict[str, tuple[float, list[str]]] = {}
+    no_price: list[str] = []
+
+    for position in held:
+        prices, _ = _range_prices(portfolio, position.paper.isin, range_)
+        values = [value for _, value in prices]
+        change = (values[-1] / values[0] - 1) * 100 if len(values) > 1 and values[0] > 0 else None
+        worth = position.value if position.complete else None
+        gain = worth - position.paid if worth is not None and position.paid is not None else None
+        rows.append(
+            PositionRow(
+                isin=position.paper.isin,
+                name=position.paper.name,
+                ticker=position.ticker,
+                kind=position.paper.kind,
+                value=position.value,
+                share_pct=position.value / total * 100 if position.value and total > 0 else None,
+                change_pct=change,
+                spark=[values[i] for i in _sample(len(values), SPARK_POINTS)],
+                paid=position.paid,
+                gain=gain,
+                gain_pct=gain / position.paid * 100 if gain is not None and position.paid else None,
+                moved=_moved(portfolio, position, range_),
+            )
+        )
+        for line in position.lines:
+            value = portfolio.value(line)
+            if value is None:
+                no_price.append(f"{line.symbol} on {line.where}")
+                continue
+            for parts, label in (
+                (by_kind, KIND_NAMES[position.paper.kind]),
+                (by_currency, CURRENCY_NAMES.get(line.currency, line.currency)),
+            ):
+                have = parts.get(label, (0.0, []))
+                parts[label] = (have[0] + value, [*have[1], position.paper.name])
+
+    priced = [h for h in held if h.value is not None]
+    concentration = None
+    equal = rules.equal_positions([h.value or 0.0 for h in priced])
+    if priced and equal is not None and total > 0:
+        concentration = Concentration(
+            largest=priced[0].paper.name,
+            largest_pct=(priced[0].value or 0.0) / total * 100,
+            three_largest=[h.paper.name for h in priced[:3]],
+            three_largest_pct=sum(h.value or 0.0 for h in priced[:3]) / total * 100,
+            equal_positions=equal,
+        )
+    whole = bool(rows) and all(r.gain is not None for r in rows)
+    paid = sum(r.paid or 0.0 for r in rows) if whole else None
+    moved = [r.moved for r in rows if r.moved is not None]
+    return PositionsOut(
+        range=range_,
+        available=bool(rows),
+        net_worth=total,
+        positions=rows,
+        by_kind=_split(by_kind, total),
+        by_currency=_split(by_currency, total),
+        paid=paid,
+        gain=total - paid if paid is not None else None,
+        gain_pct=(total / paid - 1) * 100 if paid else None,
+        moved=sum(moved) if moved else None,
+        concentration=concentration,
+        together=_together(portfolio, held),
+        no_price=no_price,
+    )
+
+
+# --- one position ---
+
+
+class HeldLine(BaseModel):
+    symbol: str
+    where: str
+    """The exchange the line is held on."""
+    currency: str
+    shares: float
+    value: float | None
+
+
+class PricePoint(BaseModel):
+    t: dt.datetime
+    value: float
+
+
+class Buy(BaseModel):
+    day: dt.date
+    shares: float
+    """Shares of this buy that are still held."""
+    price: float
+    """Euros paid a share, fees included."""
+    cost: float
+    worth: float | None
+    gain_pct: float | None
+
+
+class PositionOut(BaseModel):
+    range: Range
+    isin: str
+    name: str
+    ticker: str
+    kind: Kind
+    lines: list[HeldLine]
+    value: float | None
+    share_pct: float | None
+    net_worth: float
+    shares: float
+    price: float | None
+    """Euros a share now."""
+    paid: float | None
+    average_buy_price: float | None
+    buys_count: int
+    gain: float | None
+    gain_pct: float | None
+    priced_from: str | None
+    """The listing the chart shows, e.g. `NVDA.US`."""
+    intraday: bool
+    points: list[PricePoint]
+    """The share price in euros over the range."""
+    change_pct: float | None
+    buys: list[Buy]
+    """The buys still held, newest first."""
+
+
+def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | None:
+    """One open position; None if nothing is held under the ISIN."""
+    held = _held(portfolio)
+    found = next((h for h in held if h.paper.isin == isin), None)
+    if found is None:
+        return None
+    total = sum(h.value for h in held if h.value is not None)
+    prices, intraday = _range_prices(portfolio, isin, range_, whole=True)
+    shown = [prices[i] for i in _sample(len(prices), MAX_POINTS)]
+    values = [value for _, value in prices]
+    worth = found.value if found.complete else None
+    shares = found.shares
+    gain = worth - found.paid if worth is not None and found.paid is not None else None
+
+    buys: list[Buy] = []
+    for line in found.lines:
+        now = portfolio.value(line)
+        each = now / line.shares if now is not None and line.shares else None
+        for lot in found.lots[line.key] if found.paid is not None else []:
+            buys.append(
+                Buy(
+                    day=lot.day,
+                    shares=lot.shares,
+                    price=lot.price,
+                    cost=lot.cost,
+                    worth=lot.shares * each if each is not None else None,
+                    gain_pct=(each / lot.price - 1) * 100 if each is not None else None,
+                )
+            )
+    buys.sort(key=lambda b: b.day, reverse=True)
+    listing = portfolio.chart_listing(isin)
+    return PositionOut(
+        range=range_,
+        isin=isin,
+        name=found.paper.name,
+        ticker=found.ticker,
+        kind=found.paper.kind,
+        lines=[
+            HeldLine(
+                symbol=line.symbol,
+                where=line.where,
+                currency=line.currency,
+                shares=line.shares,
+                value=portfolio.value(line),
+            )
+            for line in found.lines
+        ],
+        value=found.value,
+        share_pct=found.value / total * 100 if found.value and total > 0 else None,
+        net_worth=total,
+        shares=shares,
+        price=worth / shares if worth is not None and shares else None,
+        paid=found.paid,
+        average_buy_price=found.paid / shares if found.paid is not None and shares else None,
+        buys_count=len(buys),
+        gain=gain,
+        gain_pct=gain / found.paid * 100 if gain is not None and found.paid else None,
+        priced_from=listing[0] if listing else None,
+        intraday=intraday,
+        points=[PricePoint(t=at, value=value) for at, value in shown],
+        change_pct=(values[-1] / values[0] - 1) * 100
+        if len(values) > 1 and values[0] > 0
+        else None,
+        buys=buys,
+    )
+
+
+# --- loading from the database ---
+
+
+async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfolio:
+    """Everything the pages need, as the collectors stored it."""
+    portfolio = Portfolio(now=now, tz=tz)
+    listings = {li.id: li for li in (await session.scalars(select(models.Listing))).all()}
+    held = (await session.scalars(select(models.Position))).all()
+    open_isins = {listings[p.listing_id].isin for p in held}
+    for paper in (await session.scalars(select(models.Instrument))).all():
+        if paper.isin in open_isins:
+            portfolio.papers[paper.isin] = Paper(
+                paper.isin, paper.name, paper.kind, paper.main_symbol, paper.main_currency
+            )
+    for row in sorted(held, key=lambda p: p.listing_id):
+        li = listings[row.listing_id]
+        portfolio.lines.append(
+            Line(li.isin, li.exchange, li.symbol, li.currency, float(row.quantity), li.price_symbol)
+        )
+
+    trades = await session.scalars(
+        select(models.Trade).order_by(models.Trade.trade_date, models.Trade.transaction_id)
+    )
+    for trade in trades.all():
+        li = listings[trade.listing_id]
+        portfolio.trades.append(
+            rules.Trade(
+                line_key(li.isin, li.exchange, li.currency),
+                trade.trade_date,
+                float(trade.quantity),
+                float(trade.net_cash),
+                float(trade.fx_to_eur),
+            )
+        )
+    for dividend in (await session.scalars(select(models.Dividend))).all():
+        portfolio.dividends.append((dividend.day, float(dividend.amount * dividend.fx_to_eur)))
+
+    symbols = {line.price_symbol for line in portfolio.lines if line.price_symbol}
+    symbols |= {p.main_symbol for p in portfolio.papers.values() if p.main_symbol}
+    closes: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
+    adjusted: list[tuple[dt.date, float]] = []
+    wanted = [*symbols, eodhd.YARDSTICK]
+    rows = await session.execute(
+        select(models.Price.symbol, models.Price.day, models.Price.close,
+               models.Price.adjusted_close)
+        .where(models.Price.symbol.in_(wanted))
+        .order_by(models.Price.symbol, models.Price.day)
+    )  # fmt: skip
+    for symbol, day, close, adjusted_close in rows:
+        if symbol in symbols:
+            closes[symbol].append((day, float(close)))
+        if symbol == eodhd.YARDSTICK:
+            adjusted.append((day, float(adjusted_close)))
+    portfolio.closes = dict(closes)
+
+    rates: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
+    rows = await session.execute(
+        select(models.ExchangeRate.currency, models.ExchangeRate.day,
+               models.ExchangeRate.eur_per_unit)
+        .order_by(models.ExchangeRate.currency, models.ExchangeRate.day)
+    )  # fmt: skip
+    for currency, day, rate in rows:
+        rates[currency].append((day, float(rate)))
+    for quote in (await session.scalars(select(models.Quote))).all():
+        price = float(quote.price)
+        if quote.symbol in symbols:
+            portfolio.quotes[quote.symbol] = (quote.at, price)
+        for currency, series in rates.items():
+            # the pair's quote is today's rate, where it is newer than the last daily one
+            day = quote.at.astimezone(tz).date()
+            if quote.symbol == eodhd.forex_symbol(currency) and price > 0 and day > series[-1][0]:
+                series.append((day, 1 / price))
+    portfolio.rates = dict(rates)
+
+    days = await session.execute(
+        select(models.NetWorthDay.day, models.NetWorthDay.stocks).order_by(models.NetWorthDay.day)
+    )
+    portfolio.stock_days = [(day, float(stocks)) for day, stocks in days]
+    portfolio.market = rules.in_euros(adjusted, rates.get(eodhd.YARDSTICK_CURRENCY, ()))
+    return portfolio

@@ -41,6 +41,11 @@ messages and docs are in English.
 - A saved secret never goes back to the browser in full (`is_set` and at most the last
   four characters), is never logged and never put into an error message, a run result or
   a URL. `tests/unit/test_plutos_api.py` holds this; keep it passing.
+- One exception that the sources force: IBKR Flex and EODHD accept their key only as a
+  parameter of the request address. The collectors therefore never log a request
+  address (httpx logs from warnings up only), and they word their own errors instead of
+  passing on the library's, which would contain the address. The collector tests check
+  that no key reaches a run result, an error or a log; keep that for every new source.
 - Never read a file that holds real keys (for example a `.env` outside this repository),
   and never put a real key, token, account number or the owner's e-mail address into a
   file, a command or a request. Tests and examples use made-up values.
@@ -55,6 +60,19 @@ messages and docs are in English.
   The System page reads only this table (`plutos.system`).
 - `plutos.jobs` – what the worker can run. A job gets a `RunHandle` and reports its
   result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
+- `plutos.collectors` – one module per source (`flex`: the IBKR Flex report, `eodhd`:
+  prices, quotes and exchange rates). Each has a parser for the source's format, a
+  fetch and a store; `plutos.schedule` decides once a minute which collector is due
+  (keys set, not yet run for this moment). `overrides` reads
+  `config/listing_overrides.yaml`: the only way a line gets a price from another
+  listing than ISIN plus held exchange gives.
+- `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
+  day by day, added by you, paid first in first out, what moves together). Every rule
+  has a hand-calculated example in `tests/unit/test_plutos_rules.py`; change both
+  together.
+- `plutos.portfolio` – builds every answer of the Overview, Positions and position
+  pages from one `Portfolio` of plain values. `load` fills it from the database,
+  `plutos.demo` from the mockup's sample data, so both go through the same code.
 - `plutos.claude` – the only way to call Claude: `ClaudeClient` wraps the `anthropic`
   SDK and records model, token usage and cost of every call into the run. Prices are in
   `plutos.claude.pricing`; a model without a price is refused before it is called.
@@ -66,8 +84,10 @@ messages and docs are in English.
   edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
   two-point measuring) for every page; `src/styles.css` holds the mockup's colours and
   type as variables.
-- `tests/unit/` – unit and database tests; `tests/scripts/` – compose files and scripts;
-  `tests/e2e/` – the real image in Docker with a fake Anthropic API.
+- `tests/unit/` – unit and database tests; `tests/unit/samples/` holds the sample
+  answers of the sources, written by hand in the real formats with a made-up account;
+  `tests/scripts/` – compose files and scripts; `tests/e2e/` – the real image in Docker
+  with a fake Anthropic API.
 - `checks/` (source checks) and `parked/` belong to other work: leave them alone.
 
 ## Commands
@@ -80,6 +100,8 @@ uv run pytest                 # needs the dev postgres (PLUTOS_TEST_DATABASE_URL
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
 uv run pytest tests/e2e       # needs Docker; for startup, compose, Dockerfile, worker + web
+uv run python -m plutos collect ibkr-flex   # one collector once, with the keys from Settings
+uv run python -m plutos collect prices      # (only the owner runs these: they call the real source)
 
 cd web
 npm run lint && npm run typecheck && npm test

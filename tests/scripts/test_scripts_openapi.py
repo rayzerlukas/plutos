@@ -27,6 +27,8 @@ def test_the_export_needs_no_database_and_lists_every_route(tmp_path):
         "/api/jobs/claude-connection-test",
         "/api/meta",
         "/api/net-worth",
+        "/api/positions",
+        "/api/positions/{isin}",
         "/api/secrets",
         "/api/secrets/{name}",
         "/api/settings",

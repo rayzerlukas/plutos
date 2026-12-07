@@ -180,3 +180,79 @@ describe("two-point measuring", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 });
+
+describe("a second line to compare against", () => {
+  // both in percent since the first day: the owner ends at +8 %, the index at +4 %
+  const you = [0, 2, 4, 6, 8].map((value, i) => ({ t: POINTS[i]?.t ?? "", value }));
+  const compare = { values: [0, 1, 2, 3, 4], first: "You", second: "Index" };
+
+  it("is drawn without the area, on one scale with the first", () => {
+    const { container } = renderChart({ points: you, compare });
+    expect(container.querySelectorAll("path.line")).toHaveLength(2);
+    expect(container.querySelector("path.line.second")).not.toBeNull();
+    expect(container.querySelector("path.area")).toBeNull();
+  });
+
+  it("reads out both lines under the pointer", () => {
+    renderChart({ points: you, compare });
+    fireEvent.pointerMove(plot(), at(0.5));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("day 3 · You +4.0% · Index +2.0%");
+  });
+
+  it("measures both between two points and says who was ahead", () => {
+    renderChart({ points: you, compare, measureNote: "price performance only" });
+    fireEvent.click(plot(), at(0.25));
+    expect(screen.getByText("From day 2. Now click a second point.")).toBeInTheDocument();
+    fireEvent.click(plot(), at(1));
+    const result = screen.getByRole("status");
+    // 1.08 / 1.02 = +5.9 %, 1.04 / 1.01 = +3.0 %
+    expect(result).toHaveTextContent(/^day 2\s*to\s*day 5/);
+    expect(result).toHaveTextContent("You +5.9% · Index +3.0%");
+    expect(screen.getByText("You +5.9% · Index +3.0%")).toHaveClass("up");
+    expect(result).toHaveTextContent("price performance only");
+  });
+
+  it("marks it when the other line did better", () => {
+    renderChart({ points: you, compare: { ...compare, values: [0, 5, 10, 15, 20] } });
+    fireEvent.click(plot(), at(0));
+    fireEvent.click(plot(), at(1));
+    expect(screen.getByText("You +8.0% · Index +20.0%")).toHaveClass("down");
+  });
+});
+
+describe("what a page can add", () => {
+  it("draws a dot on the line for each given point", () => {
+    renderChart({ dots: [1, 3] });
+    const dots = screen.getAllByTestId("buy-dot");
+    expect(dots).toHaveLength(2);
+    expect(dots[0]).toHaveStyle({ left: "25.00%" });
+    expect(dots[1]).toHaveStyle({ left: "75.00%" });
+  });
+
+  it("draws a level across the plot only where it lies inside it", () => {
+    // the plot runs from €960 to €1,440; €1,200 is the middle
+    const { unmount } = renderChart({ level: 1200 });
+    expect(screen.getByTestId("level")).toHaveStyle({ top: "50.00%" });
+    unmount();
+    renderChart({ level: 500 });
+    expect(screen.queryByTestId("level")).not.toBeInTheDocument();
+  });
+
+  it("shows something beside the range buttons and under the head", () => {
+    renderChart({ extra: <button type="button">Versus market</button>, legend: <p>Your buys</p> });
+    expect(screen.getByRole("button", { name: "Versus market" })).toBeInTheDocument();
+    expect(screen.getByText("Your buys")).toBeInTheDocument();
+  });
+
+  it("words the measured result as the page asks", () => {
+    renderChart({ formatResult: (m) => `${m.change} more (${m.performancePct.toFixed(1)}%)` });
+    fireEvent.click(plot(), at(0));
+    fireEvent.click(plot(), at(1));
+    expect(screen.getByRole("status")).toHaveTextContent("400 more (4.1%)");
+  });
+
+  it("can take the look of a single price", () => {
+    const { container } = renderChart({ look: "blue" });
+    expect(container.querySelector(".chart")).toHaveClass("blue");
+  });
+});

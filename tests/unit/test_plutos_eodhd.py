@@ -1,0 +1,309 @@
+"""The EODHD collector against hand-written sample answers (tests/unit/samples/eodhd)."""
+
+import datetime as dt
+import logging
+from decimal import Decimal
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from plutos import jobs, runs
+from plutos.collectors import eodhd, flex, overrides
+from plutos.config import Settings
+from plutos.db.models import ExchangeRate, Instrument, Listing, Price, Quote
+from plutos.runs import RunHandle
+from plutos.secrets import SecretStore
+
+REPO = Path(__file__).parents[2]
+SAMPLES = Path(__file__).parent / "samples"
+KEY = "made-up-eodhd-key-0123456789abcdef"
+OVERRIDES = {("US22788C1053", "IBIS"): "45C.F"}
+
+
+def handle() -> RunHandle:
+    return RunHandle(1, jobs.PRICE_REFRESH)
+
+
+@pytest.fixture
+async def held(sessions):
+    """The sample Flex report in the database: six open lines, none priced yet."""
+    async with sessions() as session:
+        await flex.store(session, flex.parse((SAMPLES / "flex_report.xml").read_bytes()))
+    return sessions
+
+
+async def refresh(sessions, fake, table=OVERRIDES, *, with_history=True, run=None):
+    async with fake.client() as http:
+        client = eodhd.Client(http, fake.key, run or handle())
+        return await eodhd.refresh(sessions, client, table, with_history=with_history)
+
+
+async def listings(sessions) -> dict[str, Listing]:
+    async with sessions() as session:
+        return {li.symbol: li for li in (await session.scalars(select(Listing))).all()}
+
+
+# --- the override list ---
+
+
+def test_the_shipped_override_list_prices_crowdstrikes_xetra_line_from_frankfurt():
+    assert overrides.load(REPO / "config") == {("US22788C1053", "IBIS"): "45C.F"}
+    assert Settings().config_dir == REPO / "config"  # found when run from the source tree
+
+
+def test_a_missing_override_list_is_empty_and_a_broken_one_stops_the_run(tmp_path):
+    assert overrides.load(tmp_path) == {}
+    file = tmp_path / overrides.FILE_NAME
+    file.write_text("# nothing yet\n")
+    assert overrides.load(tmp_path) == {}
+    file.write_text("US22788C1053: 45C.F\n")
+    with pytest.raises(jobs.JobError, match="must map an ISIN"):
+        overrides.load(tmp_path)
+    file.write_text("US22788C1053:\n  IBIS: 'not a listing'\n")
+    with pytest.raises(jobs.JobError, match="not a listing like"):
+        overrides.load(tmp_path)
+    file.write_text("US22788C1053: [unclosed\n")
+    with pytest.raises(jobs.JobError, match="not readable YAML"):
+        overrides.load(tmp_path)
+
+
+# --- matching ---
+
+
+async def test_lines_are_priced_from_the_exchange_they_are_held_on(held, fake_eodhd):
+    await refresh(held, fake_eodhd)
+    found = await listings(held)
+    assert (found["NVDA"].price_symbol, found["NVDA"].price_from) == ("NVDA.US", "isin")
+    assert (found["GOOGL"].price_symbol, found["GOOGL"].price_from) == ("GOOGL.US", "isin")
+    # the Xetra line of the same paper is priced on Xetra, in euros
+    assert (found["ABEA"].price_symbol, found["ABEA"].price_from) == ("ABEA.XETRA", "isin")
+    assert (found["GDX"].price_symbol, found["GDX"].price_from) == ("GDX.PA", "isin")
+    # one search per ISIN, not per line: Alphabet's two lines share one
+    assert sorted(fake_eodhd.paths("search")) == sorted(
+        ["US22788C1053", "US02079K3059", "IE00BQQP9F84", "DE000MADEUP1", "US67066G1040"]
+    )
+
+
+async def test_a_line_eodhd_does_not_carry_is_priced_from_the_override_list(held, fake_eodhd):
+    outcome = await refresh(held, fake_eodhd)
+    crowdstrike = (await listings(held))["45C"]
+    assert (crowdstrike.price_symbol, crowdstrike.price_from) == ("45C.F", "override")
+    assert "45C on IBIS" not in (outcome.no_price or [])
+    async with held() as session:
+        closes = (
+            await session.scalars(select(Price).where(Price.symbol == "45C.F").order_by(Price.day))
+        ).all()
+    assert closes[-1].close == Decimal("246.3")
+
+
+async def test_without_an_entry_there_is_no_fallback_to_another_listing(held, fake_eodhd):
+    outcome = await refresh(held, fake_eodhd, table={})
+    assert (await listings(held))["45C"].price_symbol is None
+    assert outcome.no_price == ["45C on IBIS", "MWK on IBIS"]
+    assert "45C.F" not in fake_eodhd.paths("eod") and "45C.STU" not in fake_eodhd.paths("eod")
+
+
+async def test_an_override_into_another_currency_is_not_used(held, fake_eodhd):
+    # the US listing is in dollars, the line in euros: there is no currency conversion
+    outcome = await refresh(held, fake_eodhd, table={("US22788C1053", "IBIS"): "CRWD.US"})
+    assert (await listings(held))["45C"].price_symbol is None
+    assert "45C on IBIS" in (outcome.no_price or [])
+
+
+async def test_a_line_with_no_listing_at_all_has_no_price_and_warns(held, fake_eodhd, tmp_path):
+    secrets = SecretStore(tmp_path)
+    secrets.set("eodhd_api_key", KEY)
+    ctx = jobs.JobContext(
+        settings=Settings(data_dir=tmp_path),
+        sessions=held,
+        secrets=secrets,
+        claude=lambda key: pytest.fail("no Claude in a collector"),
+        http=fake_eodhd.client,
+    )
+    run = handle()
+    await jobs.price_refresh(ctx, run)
+    assert (await listings(held))["MWK"].price_symbol is None
+    assert run.warning
+    assert run.result == "7 symbols priced · no price for MWK on IBIS"
+    assert KEY not in run.result
+
+
+async def test_the_main_listing_and_the_name_come_from_the_same_lookup(held, fake_eodhd):
+    await refresh(held, fake_eodhd)
+    async with held() as session:
+        found = {i.isin: i for i in (await session.scalars(select(Instrument))).all()}
+    nvidia, crowdstrike = found["US67066G1040"], found["US22788C1053"]
+    assert (nvidia.name, nvidia.main_symbol, nvidia.main_currency) == (
+        "NVIDIA Corporation",
+        "NVDA.US",
+        "USD",
+    )
+    assert (crowdstrike.main_symbol, crowdstrike.main_currency) == ("CRWD.US", "USD")
+    fund = found["IE00BQQP9F84"]  # no US listing: it keeps none
+    assert (fund.name, fund.main_symbol) == ("VanEck Gold Miners UCITS ETF", None)
+    assert found["DE000MADEUP1"].name == "MUSTERWERK AG"  # unknown to EODHD: IBKR's name stays
+    assert found["US90353T1007"].main_symbol is None  # sold: not looked up
+
+
+# --- prices, quotes, rates ---
+
+
+async def test_history_and_quotes_are_stored(held, fake_eodhd):
+    run = handle()
+    outcome = await refresh(held, fake_eodhd, run=run)
+    assert outcome.priced == 7  # six listings (CRWD.US is CrowdStrike's main) and the yardstick
+    assert outcome.no_data == []
+    async with held() as session:
+        prices = (await session.scalars(select(Price))).all()
+        quotes = {q.symbol: q for q in (await session.scalars(select(Quote))).all()}
+    by_symbol: dict[str, list[Price]] = {}
+    for price in prices:
+        by_symbol.setdefault(price.symbol, []).append(price)
+    assert sorted(by_symbol) == [
+        "45C.F", "ABEA.XETRA", "CRWD.US", "GDX.PA", "GOOGL.US", "NVDA.US", "SPY.US",
+    ]  # fmt: skip
+    assert all(len(rows) == 11 for rows in by_symbol.values())
+    first = min(by_symbol["SPY.US"], key=lambda p: p.day)
+    assert (first.close, first.adjusted_close) == (Decimal("720"), Decimal("718.21"))
+
+    assert sorted(quotes) == sorted([*by_symbol, "EURUSD.FOREX"])
+    assert quotes["NVDA.US"].price == Decimal("159.2")
+    assert quotes["NVDA.US"].at == dt.datetime(2026, 12, 7, 15, 45, tzinfo=dt.UTC)
+    # 5 searches, 8 histories, 1 request for all quotes
+    assert run.usage == {"requests": 14}
+    assert len(fake_eodhd.paths("real-time")) == 1
+
+
+async def test_exchange_rates_ibkrs_stay_and_eodhd_fills_the_other_days(held, fake_eodhd):
+    await refresh(held, fake_eodhd)
+    async with held() as session:
+        rates = {
+            r.day: r
+            for r in (await session.scalars(select(ExchangeRate))).all()
+            if r.currency == "USD"
+        }
+    # IBKR reported 23 Nov to 4 Dec; EODHD adds the day before and the weekend after
+    assert rates[dt.date(2026, 11, 24)].source == "ibkr_flex"
+    assert rates[dt.date(2026, 11, 24)].eur_per_unit == Decimal("0.905")
+    assert rates[dt.date(2026, 11, 20)].source == "eodhd"
+    assert float(rates[dt.date(2026, 11, 20)].eur_per_unit) == pytest.approx(1 / 1.1111)
+    assert float(rates[dt.date(2026, 12, 6)].eur_per_unit) == pytest.approx(1 / 1.075)
+    assert len(rates) == 12
+
+
+async def test_later_runs_of_a_day_only_take_quotes(held, fake_eodhd):
+    await refresh(held, fake_eodhd)
+    fake_eodhd.requests.clear()
+    await refresh(held, fake_eodhd, with_history=False)
+    assert fake_eodhd.paths("eod") == []
+    assert fake_eodhd.paths("search") == ["DE000MADEUP1"]  # the unpriced line is tried again
+    assert len(fake_eodhd.paths("real-time")) == 1
+
+
+async def test_the_next_day_asks_only_for_the_days_since(held, fake_eodhd):
+    await refresh(held, fake_eodhd)
+    fake_eodhd.requests.clear()
+    await refresh(held, fake_eodhd)
+    asked = {
+        r.url.path.rsplit("/", 1)[1]: r.url.params.get("from")
+        for r in fake_eodhd.requests
+        if "/eod/" in r.url.path
+    }
+    assert asked["NVDA.US"] == "2026-11-27"  # a week before the last stored close
+    assert asked["EURUSD.FOREX"] == "2026-11-29"
+
+
+async def test_a_symbol_without_a_quote_is_not_counted(held, fake_eodhd, monkeypatch):
+    book = fake_eodhd._sample("real_time.json")
+    del book["GDX.PA"]
+    monkeypatch.setattr(fake_eodhd, "_sample", lambda name, real=fake_eodhd._sample: (
+        book if name == "real_time.json" else real(name)
+    ))  # fmt: skip
+    outcome = await refresh(held, fake_eodhd)
+    assert outcome.priced == 6
+    async with held() as session:
+        assert await session.get(Quote, "GDX.PA") is None
+
+
+# --- the job, and failures ---
+
+
+def context(sessions, tmp_path, fake, *, key: str | None = KEY) -> jobs.JobContext:
+    secrets = SecretStore(tmp_path)
+    if key:
+        secrets.set("eodhd_api_key", key)
+    return jobs.JobContext(
+        settings=Settings(data_dir=tmp_path),
+        sessions=sessions,
+        secrets=secrets,
+        claude=lambda key: pytest.fail("no Claude in a collector"),
+        http=fake.client,
+    )
+
+
+async def test_the_first_run_of_a_day_takes_history_the_later_ones_do_not(
+    held, fake_eodhd, tmp_path
+):
+    ctx = context(held, tmp_path, fake_eodhd)
+    async with held() as session:
+        first = await runs.start(session, jobs.PRICE_REFRESH, "eodhd")
+    run = RunHandle(first.id, first.job)
+    await jobs.price_refresh(ctx, run)
+    await runs.finish(held, run)
+    assert len(fake_eodhd.paths("eod")) == 8
+
+    fake_eodhd.requests.clear()
+    await jobs.price_refresh(ctx, handle())
+    assert fake_eodhd.paths("eod") == []
+
+
+async def test_without_a_key_the_job_says_so_and_asks_nothing(held, fake_eodhd, tmp_path):
+    with pytest.raises(jobs.JobError, match="not set in Settings"):
+        await jobs.price_refresh(context(held, tmp_path, fake_eodhd, key=None), handle())
+    assert fake_eodhd.requests == []
+
+
+async def test_a_refused_key_fails_without_showing_it(held, fake_eodhd, tmp_path):
+    wrong = "wrong-made-up-key-fedcba9876543210"
+    with pytest.raises(eodhd.EodhdError) as error:
+        await jobs.price_refresh(context(held, tmp_path, fake_eodhd, key=wrong), handle())
+    assert "refused the key (HTTP status 401)" in str(error.value)
+    assert wrong not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "text"), [(429, "request limit"), (500, "HTTP status 500")], ids=["limit", "error"]
+)
+async def test_other_refusals_are_named(held, fake_eodhd, status, text):
+    fake_eodhd.status = status
+    with pytest.raises(eodhd.EodhdError, match=text):
+        await refresh(held, fake_eodhd)
+
+
+async def test_the_key_never_reaches_a_log(held, fake_eodhd, caplog, app_logging):
+    """EODHD takes the key in the request address; see the same test for IBKR."""
+    caplog.set_level(logging.DEBUG)
+    outcome = await refresh(held, fake_eodhd)
+    assert outcome.priced > 0 and len(fake_eodhd.requests) > 10
+    assert KEY not in caplog.text
+    assert "api_token" not in caplog.text
+
+
+async def test_a_network_failure_never_carries_the_address(held):
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout(f"timed out: {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unreachable)) as http:
+        with pytest.raises(eodhd.EodhdError) as error:
+            await eodhd.refresh(held, eodhd.Client(http, KEY, handle()), {}, with_history=True)
+    assert str(error.value) == "EODHD could not be reached (ConnectTimeout)."
+    assert error.value.__cause__ is None
+
+
+async def test_with_nothing_held_only_the_yardstick_is_priced(sessions, fake_eodhd):
+    outcome = await refresh(sessions, fake_eodhd)
+    assert outcome.priced == 1
+    assert fake_eodhd.paths("eod") == ["SPY.US", "EURUSD.FOREX"]
+    assert eodhd.summary(outcome) == "1 symbol priced"

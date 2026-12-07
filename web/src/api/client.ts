@@ -14,6 +14,12 @@ export type Secret = Schemas["SecretOut"];
 export type AppSettings = Schemas["AppSettings"];
 export type PriceRefresh = AppSettings["price_refresh"];
 export type Range = NetWorth["range"];
+export type Positions = Schemas["PositionsOut"];
+export type PositionRow = Schemas["PositionRow"];
+export type SplitPart = Schemas["SplitPart"];
+export type Together = Schemas["Together"];
+export type Position = Schemas["PositionOut"];
+export type Buy = Schemas["Buy"];
 
 export const api = createClient<paths>({
   baseUrl: window.location.origin,

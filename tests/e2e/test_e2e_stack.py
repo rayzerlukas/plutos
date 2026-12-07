@@ -39,6 +39,10 @@ def test_the_empty_app_opens_with_every_page(web: httpx.Client):
     meta = web.get("/api/meta").json()
     assert meta["demo"] is False and meta["timezone"] == "Europe/Berlin"
     assert web.get("/api/net-worth").json()["available"] is False
+    assert web.get("/api/positions").json()["available"] is False
+    # a position page is the same app; what it asks the API for is not there yet
+    assert "<title>plutos</title>" in web.get("/positions/US0000000001").text
+    assert web.get("/api/positions/US0000000001").status_code == 404
 
 
 def test_the_system_page_lists_the_sources_and_no_test_without_a_key(web: httpx.Client):
@@ -142,6 +146,30 @@ def test_no_key_ever_reaches_the_logs(stack: Stack):
     assert BAD_KEY not in logs
 
 
+def test_the_image_ships_the_listing_override_list(stack: Stack):
+    code = (
+        "from plutos.collectors import overrides; from plutos.config import Settings; "
+        "print(overrides.load(Settings.load().config_dir))"
+    )
+    result = stack.compose("exec", "-T", "worker", "python", "-c", code, check=False)
+    assert result.returncode == 0, result.stderr
+    assert "('US22788C1053', 'IBIS'): '45C.F'" in result.stdout
+
+
+def test_a_collector_without_its_keys_fetches_nothing_and_says_so(stack: Stack, web: httpx.Client):
+    assert secrets(web)["ibkr_flex_token"]["is_set"] is False
+    result = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "collect", "ibkr-flex", check=False
+    )
+    assert result.returncode == 1
+    assert "IBKR Flex report: failed" in result.stdout
+    assert "The key for this source is not set in Settings." in result.stdout
+    # the run is on the System page like any other
+    run = latest_run(web)
+    assert run is not None and run["job"] == "ibkr_flex_report" and run["status"] == "failed"
+    assert web.get("/api/positions").json()["available"] is False
+
+
 def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: httpx.Client):
     up = stack.up(PLUTOS_DEMO="true")  # recreates worker and web with the switch set
     assert up.returncode == 0, up.stderr
@@ -149,7 +177,19 @@ def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: http
     assert web.get("/api/meta").json()["demo"] is True
     worth = web.get("/api/net-worth", params={"range": "1Y"}).json()
     assert worth["available"] is True and len(worth["points"]) > 100
-    assert round(worth["summary"]["net_worth"]) == 24000
+    assert round(worth["summary"]["net_worth"]) == 19100
+    assert worth["summary"]["market_pct"] is not None
+    held = web.get("/api/positions", params={"range": "1Y"}).json()
+    assert held["available"] is True and len(held["positions"]) == 10
+    assert round(sum(p["value"] for p in held["positions"])) == 19100
+    first = held["positions"][0]
+    one = web.get(f"/api/positions/{first['isin']}", params={"range": "1Y"}).json()
+    assert one["name"] == first["name"] and len(one["points"]) > 100 and one["buys"]
+    # a collector does not run on sample data
+    refused = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "collect", "prices", check=False
+    )
+    assert refused.returncode != 0 and "Demo mode fetches nothing." in refused.stderr
     system = web.get("/api/system").json()
     assert all(s["status"] == "ok" for s in system["sources"])
     assert len(system["runs"]) > 20

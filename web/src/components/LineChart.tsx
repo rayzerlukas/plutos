@@ -1,5 +1,7 @@
 // The one line chart of plutos: range buttons, a hover read-out and two-point measuring
 // (click two points, see the change between them). Every page that draws a line uses this.
+// It can also draw a second line to compare against, dots on the line (the owner's buys)
+// and a level across the plot (the average buy price).
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -9,17 +11,29 @@ import {
 } from "react";
 import {
   areaPath,
+  between,
   type ChartPoint,
   indexAt,
   linePath,
+  type Measure,
   measure,
   positionOf,
   scaleOf,
   ticksOf,
   topOf,
 } from "./chart";
+import { RangeButtons } from "./RangeButtons";
 
-export type { ChartPoint } from "./chart";
+export type { ChartPoint, Measure } from "./chart";
+
+/** A second line on the same scale. Both lines are then percentages since the start. */
+export type Compare = {
+  /** One value per point of the first line. */
+  values: readonly number[];
+  /** How the two lines are called in the read-outs: "You", "Index". */
+  first: string;
+  second: string;
+};
 
 type Props<R extends string> = {
   /** The line, oldest point first. Fewer than two points draw "Not available". */
@@ -33,6 +47,21 @@ type Props<R extends string> = {
   label: string;
   /** Shown left of the range buttons, usually the headline figure. */
   headline?: ReactNode;
+  /** Shown beside the range buttons. */
+  extra?: ReactNode;
+  /** Shown under the head: what the lines and dots stand for. */
+  legend?: ReactNode;
+  /** "blue" is the look of a single price, gold the look of the owner's own money. */
+  look?: "gold" | "blue";
+  compare?: Compare;
+  /** Points that get a dot on the line, by index. */
+  dots?: readonly number[];
+  /** A value drawn as a level across the plot, if it lies inside it. */
+  level?: number;
+  /** The round values the grid may step by. */
+  steps?: readonly number[];
+  /** The measured result in words; by default the change and the performance. */
+  formatResult?: (measured: Measure) => string;
   /** Changes when another line is shown; marks and hover start afresh then. */
   seriesKey?: string;
   formatValue: (value: number) => string;
@@ -47,25 +76,17 @@ type Props<R extends string> = {
 };
 
 export function LineChart<R extends string>(props: Props<R>) {
-  const { points, ranges, range, onRangeChange, rangeLabel, headline } = props;
+  const { points, ranges, range, onRangeChange, rangeLabel, headline, extra, legend } = props;
   return (
-    <div className="chart">
+    <div className={`chart ${props.look ?? "gold"}`}>
       <div className="chart-head">
         <div>{headline}</div>
-        <fieldset className="button-row ranges" aria-label={rangeLabel}>
-          {ranges.map((r) => (
-            <button
-              key={r}
-              type="button"
-              className="btn"
-              aria-pressed={r === range}
-              onClick={() => onRangeChange(r)}
-            >
-              {r}
-            </button>
-          ))}
-        </fieldset>
+        <div className="chart-controls">
+          <RangeButtons ranges={ranges} range={range} onChange={onRangeChange} label={rangeLabel} />
+          {extra}
+        </div>
       </div>
+      {legend}
       {points.length >= 2 ? (
         <Plot key={props.seriesKey ?? range} {...props} />
       ) : (
@@ -86,6 +107,11 @@ function Plot<R extends string>({
   startLabel,
   endLabel,
   measureNote,
+  compare,
+  dots,
+  level,
+  steps,
+  formatResult,
 }: Props<R>) {
   const [hover, setHover] = useState<number | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
@@ -93,7 +119,8 @@ function Plot<R extends string>({
   const count = points.length;
   const last = count - 1;
   const values = points.map((p) => p.value);
-  const scale = scaleOf(values);
+  const others = compare?.values.slice(0, count);
+  const scale = scaleOf(others ? [...values, ...others] : values);
   const marks = picked.filter((i) => i < count);
   const [markA, markB] = marks;
   const measured =
@@ -104,6 +131,29 @@ function Plot<R extends string>({
     return point ? formatWhen(point, index) : "";
   };
   const valueAt = (index: number) => formatValue(points[index]?.value ?? 0);
+  /** A point in words: its time and value, or with a second line only its time. */
+  const pointAt = (index: number) => (compare ? when(index) : `${when(index)} · ${valueAt(index)}`);
+  const bothAt = (index: number) =>
+    compare
+      ? `${compare.first} ${formatPct(values[index] ?? 0)} · ${compare.second} ${formatPct(others?.[index] ?? 0)}`
+      : valueAt(index);
+
+  let result: { text: string; up: boolean } | null = null;
+  if (measured && compare) {
+    const first = between(values[measured.from] ?? 0, values[measured.to] ?? 0);
+    const second = between(others?.[measured.from] ?? 0, others?.[measured.to] ?? 0);
+    result = {
+      text: `${compare.first} ${formatPct(first)} · ${compare.second} ${formatPct(second)}`,
+      up: first >= second,
+    };
+  } else if (measured) {
+    result = {
+      text: formatResult
+        ? formatResult(measured)
+        : `${formatChange(measured.change)} · ${formatPct(measured.performancePct)} performance`,
+      up: measured.performancePct >= 0,
+    };
+  }
 
   const pointerIndex = (event: MouseEvent | PointerEvent): number | null => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -153,7 +203,9 @@ function Plot<R extends string>({
 
   let hint = "Click two points on the chart to measure the gain between them.";
   if (marks.length === 1 && markA !== undefined) {
-    hint = `From ${when(markA)} at ${valueAt(markA)}. Now click a second point.`;
+    hint = compare
+      ? `From ${when(markA)}. Now click a second point.`
+      : `From ${when(markA)} at ${valueAt(markA)}. Now click a second point.`;
   }
 
   return (
@@ -163,18 +215,12 @@ function Plot<R extends string>({
           <path d="M4 7v10M20 7v10M4 12h16M8 9l-3 3 3 3M16 9l3 3-3 3" />
         </svg>
         <output aria-live="polite" style={{ display: "contents" }}>
-          {measured ? (
+          {measured && result ? (
             <>
-              <span>
-                {when(measured.from)} · {valueAt(measured.from)}
-              </span>
+              <span>{pointAt(measured.from)}</span>
               <span className="muted">to</span>
-              <span>
-                {when(measured.to)} · {valueAt(measured.to)}
-              </span>
-              <span className={`result ${measured.performancePct >= 0 ? "up" : "down"}`}>
-                {formatChange(measured.change)} · {formatPct(measured.performancePct)} performance
-              </span>
+              <span>{pointAt(measured.to)}</span>
+              <span className={`result ${result.up ? "up" : "down"}`}>{result.text}</span>
               {measureNote ? <span className="muted">{measureNote}</span> : null}
             </>
           ) : (
@@ -190,11 +236,14 @@ function Plot<R extends string>({
 
       <div className="plot-wrap">
         <div className="plot">
-          {ticksOf(scale).map((tick) => (
+          {ticksOf(scale, steps).map((tick) => (
             <div key={tick} className="tick" style={{ top: topOf(tick, scale) }}>
               <span>{formatTick(tick)}</span>
             </div>
           ))}
+          {level !== undefined && level > scale.low && level < scale.high ? (
+            <div className="level" style={{ top: topOf(level, scale) }} data-testid="level" />
+          ) : null}
           <button
             type="button"
             className="plot-area"
@@ -210,9 +259,21 @@ function Plot<R extends string>({
           >
             {band ? <span className="band" style={band} data-testid="measure-band" /> : null}
             <svg viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true">
-              <path className="area" d={areaPath(values, scale)} />
+              {others ? (
+                <path className="line second" d={linePath(others, scale)} />
+              ) : (
+                <path className="area" d={areaPath(values, scale)} />
+              )}
               <path className="line" d={linePath(values, scale)} />
             </svg>
+            {dots?.map((index) => (
+              <span
+                key={index}
+                className="buy-dot"
+                style={positionOf(points, index, scale)}
+                data-testid="buy-dot"
+              />
+            ))}
             {marks.map((index) => {
               const at = positionOf(points, index, scale);
               return (
@@ -234,7 +295,7 @@ function Plot<R extends string>({
                     transform: `translateX(${hoverLeftSide ? "calc(-100% - 8px)" : "8px"})`,
                   }}
                 >
-                  {when(hover)} · {valueAt(hover)}
+                  {when(hover)} · {bothAt(hover)}
                 </span>
               </span>
             ) : null}

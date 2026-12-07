@@ -17,6 +17,24 @@ export function useNetWorth(range: Range) {
   });
 }
 
+export function usePositions(range: Range) {
+  return useQuery({
+    queryKey: ["positions", range],
+    queryFn: () => unwrap(api.GET("/api/positions", { params: { query: { range } } })),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function usePosition(isin: string, range: Range) {
+  return useQuery({
+    queryKey: ["position", isin, range],
+    queryFn: () =>
+      unwrap(api.GET("/api/positions/{isin}", { params: { path: { isin }, query: { range } } })),
+    // another range keeps the page; another position starts empty
+    placeholderData: (previous) => (previous?.isin === isin ? previous : undefined),
+  });
+}
+
 export function useSystem() {
   return useQuery({
     queryKey: ["system"],

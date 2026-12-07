@@ -15,6 +15,8 @@
   --hover-line: #5a564d;
   --green: #53c556;
   --red: #eb6263;
+  --blue: #338ced;
+  --spark: #8f8b80;
   --strip-fine: #2f7d36;
   --strip-failed: #f08f90;
   --display: "Space Grotesk", sans-serif;
@@ -160,6 +162,43 @@ h2 {
   color: var(--muted);
 }
 
+.page-sub {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.back {
+  display: inline-block;
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.strong {
+  font-weight: 500;
+}
+
+.block {
+  display: block;
+}
+
+.tag {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lead {
+  margin: 0;
+  font-size: 14px;
+  color: var(--soft);
+}
+
+.lead .figure {
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 600;
+}
+
 .small {
   font-size: 13px;
 }
@@ -199,6 +238,23 @@ h2 {
   justify-content: space-between;
   align-items: center;
   gap: 8px 16px;
+}
+
+.card-head.baseline {
+  align-items: baseline;
+}
+
+/* two cards side by side, one below the other where the page is narrow */
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.pair > .card {
+  flex: 1 1 440px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .pills {
@@ -271,6 +327,14 @@ h2 {
   font-weight: 600;
 }
 
+.tile .value.none {
+  color: var(--muted);
+}
+
+.tile .sub {
+  min-height: 17px;
+}
+
 /* --- buttons and fields --- */
 
 .btn {
@@ -293,6 +357,13 @@ h2 {
 .btn[aria-pressed="true"] {
   background: var(--gold);
   color: var(--card);
+}
+
+/* a switch that stays in the page's colours: only its border turns gold */
+.btn.toggle[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: transparent;
+  color: var(--text);
 }
 
 .btn.primary {
@@ -417,6 +488,122 @@ h2 {
   display: block;
   font-size: 12px;
   color: var(--muted);
+}
+
+.table.holdings {
+  min-width: 760px;
+}
+
+.table.holdings .row,
+.table.holdings .head {
+  grid-template-columns: 2.3fr 1fr 1.9fr 1.3fr 1fr;
+}
+
+.table.holdings .row {
+  min-height: 52px;
+}
+
+.share-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-bar .track {
+  flex: 1 1 0;
+  height: 8px;
+}
+
+.share-bar i {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+
+.share-bar .pct {
+  flex: none;
+  width: 44px;
+  color: var(--muted);
+}
+
+.spark {
+  width: 100%;
+  height: 28px;
+  overflow: visible;
+}
+
+.spark path {
+  fill: none;
+  stroke: var(--spark);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.spark.up path {
+  stroke: var(--green);
+}
+
+.spark.down path {
+  stroke: var(--red);
+}
+
+.table.paid {
+  min-width: 860px;
+}
+
+.table.paid .row,
+.table.paid .head {
+  grid-template-columns: 1.7fr 0.9fr 2fr 0.8fr 1.4fr 1fr 0.8fr;
+  column-gap: 14px;
+}
+
+.table.paid .row {
+  min-height: 48px;
+}
+
+.table.paid .row.total {
+  border-top-color: var(--outline);
+  font-weight: 600;
+}
+
+.against {
+  position: relative;
+  display: block;
+  height: 22px;
+}
+
+.against i {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  height: 12px;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+
+.against b {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 22px;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--card);
+}
+
+.table.buys {
+  min-width: 520px;
+}
+
+.table.buys .row,
+.table.buys .head {
+  grid-template-columns: 1fr 1.2fr 1fr 1fr 1fr 0.9fr;
+  column-gap: 12px;
+}
+
+.table.buys .row {
+  min-height: 40px;
 }
 
 .table.runs {
@@ -658,7 +845,7 @@ h2 {
   border-top: 1px solid var(--line);
 }
 
-.plot .tick span {
+.tick span {
   position: absolute;
   left: -60px;
   top: -9px;
@@ -783,4 +970,449 @@ h2 {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* --- how it splits (Overview) --- */
+
+.splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 40px;
+}
+
+.split {
+  flex: 1 1 380px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.split-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+
+.split-bar > :first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.split-bar > :last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.split-bar > :only-child {
+  border-radius: 4px;
+}
+
+.split-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  font-size: 14px;
+}
+
+.split-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.split-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.split-legend b {
+  font-weight: 600;
+}
+
+/* --- where the money sits (Positions) --- */
+
+.map-legend,
+.heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.map-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatches {
+  display: flex;
+  gap: 2px;
+}
+
+.swatches i {
+  width: var(--swatch, 16px);
+  height: 12px;
+  border-radius: 2px;
+}
+
+.swatches.wide {
+  --swatch: 22px;
+}
+
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.treemap {
+  flex: 3 1 480px;
+  min-width: 0;
+  position: relative;
+  height: 340px;
+}
+
+.map-tile {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--card);
+  border-radius: 4px;
+  overflow: hidden;
+  text-decoration: none;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.map-tile:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+
+.map-tile.big {
+  padding: 8px 10px;
+}
+
+.map-tile.small {
+  padding: 4px 6px;
+}
+
+.treemap .name {
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.treemap .figures {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.treemap .ticker {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stats {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.stat {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.stat .label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stat .value {
+  margin-top: 2px;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* --- how it is spread, what moved (Positions) --- */
+
+.spread-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.6fr) 54px;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 50px;
+  padding: 4px 0;
+  box-sizing: border-box;
+  border-top: 1px solid var(--line);
+}
+
+.spread-row .bar {
+  display: block;
+  height: 12px;
+}
+
+.spread-row i {
+  display: block;
+  height: 12px;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+
+.spread-row .pct {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.move-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) 96px;
+  column-gap: 12px;
+  align-items: center;
+  min-height: 36px;
+  border-top: 1px solid var(--line);
+}
+
+.move-row .name {
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.move-row .bar {
+  position: relative;
+  display: block;
+  height: 36px;
+}
+
+.move-row .zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--outline);
+}
+
+.move-row i {
+  position: absolute;
+  top: 11px;
+  height: 14px;
+}
+
+.move-row .rise {
+  border-radius: 0 4px 4px 0;
+  background: var(--green);
+}
+
+.move-row .fall {
+  border-radius: 4px 0 0 4px;
+  background: var(--red);
+}
+
+.move-row .amount {
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- what moves together (Positions) --- */
+
+.heat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-row {
+  display: grid;
+  gap: 2px;
+}
+
+.heat .col {
+  text-align: center;
+  color: var(--muted);
+  padding-bottom: 4px;
+}
+
+.heat .rowhead {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.heat .cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 2px;
+  font-weight: 500;
+}
+
+.heat .cell.self {
+  background: var(--card);
+}
+
+.heat .cell.none {
+  background: var(--raised);
+}
+
+/* --- additions to the line chart: a second line, buys, a level, the blue look --- */
+
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.line-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  font-size: 14px;
+}
+
+.line-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.line-legend i {
+  width: 14px;
+  height: 2px;
+}
+
+.line-legend i.you {
+  background: var(--gold);
+}
+
+.line-legend i.market {
+  background: var(--grey);
+}
+
+.line-legend b {
+  font-weight: 600;
+}
+
+.chart-notes {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chart-notes > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-notes b {
+  font-weight: 600;
+}
+
+.chart-notes i.buy {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.chart-notes i.average {
+  width: 14px;
+  border-top: 1px solid var(--gold);
+}
+
+.plot-area .line.second {
+  stroke: var(--grey);
+}
+
+.plot .level {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--gold);
+}
+
+.plot-area .buy-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--card);
+  pointer-events: none;
+}
+
+.chart.blue .chart-head {
+  align-items: center;
+}
+
+.chart.blue .plot {
+  height: 220px;
+}
+
+.chart.blue .plot-area .area {
+  fill: var(--blue);
+}
+
+.chart.blue .plot-area .line {
+  stroke: var(--blue);
+}
+
+.chart.blue .plot-area .hover-dot {
+  background: var(--blue);
+}
+
+/* the buys are white dots, so the two measuring marks are gold here */
+.chart.blue .plot-area .mark-line {
+  border-left-color: var(--gold);
+}
+
+.chart.blue .plot-area .mark-dot {
+  background: var(--gold);
+}
+
+/* --- rows that are links, and the two keys of "Paid and worth now" --- */
+
+.table a.row {
+  text-decoration: none;
+}
+
+.table a.row:hover {
+  color: var(--text);
+}
+
+.table a.row:hover .strong {
+  color: var(--gold);
+}
+
+.legend i.worth {
+  width: 14px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--blue);
+}
+
+.legend i.paid {
+  width: 2px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--text);
 }

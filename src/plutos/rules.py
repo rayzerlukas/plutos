@@ -1,0 +1,277 @@
+"""The rules behind every figure of step 1: "Definitions" in `docs/build-plan.md`.
+
+Pure functions over plain values, so each rule can be checked against a hand calculation
+(`tests/unit/test_plutos_rules.py`). All money is in euros unless a name says otherwise.
+
+- **Performance** is computed day by day and chained. A day's return is
+
+      (value at the end + euros received from sells + dividends)
+      ---------------------------------------------------------  - 1
+            (value the day before + euros spent on buys)
+
+  so money that was added does not count as gain, and a dividend does. A buy counts from
+  the start of its day, a sell until the end of its day.
+- **Added by you** is the euros spent on buys minus the euros received from sells.
+- **Paid** is the cost of the shares still held, first bought first sold, each buy at the
+  exchange rate of its day and with its fees.
+"""
+
+import datetime as dt
+import itertools
+import math
+from bisect import bisect_right
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+Series = Sequence[tuple[dt.date, float]]
+"""Values by day, oldest first."""
+
+EPSILON = 1e-6
+
+
+def at_or_before(series: Series, day: dt.date) -> float | None:
+    """The value on `day`, or the last one before it."""
+    i = bisect_right(series, day, key=lambda p: p[0])
+    return series[i - 1][1] if i else None
+
+
+def since(series: Series, day: dt.date) -> list[tuple[dt.date, float]]:
+    """The part of a series from the last value on or before `day`."""
+    i = bisect_right(series, day, key=lambda p: p[0])
+    return list(series[max(i - 1, 0) :])
+
+
+def in_euros(series: Series, rates: Series | None) -> list[tuple[dt.date, float]]:
+    """A price series in euros, each day at that day's rate. `rates=None`: already euros."""
+    if rates is None:
+        return list(series)
+    out: list[tuple[dt.date, float]] = []
+    for day, value in series:
+        rate = at_or_before(rates, day)
+        if rate is not None:
+            out.append((day, value * rate))
+    return out
+
+
+# --- money in and out ---
+
+
+@dataclass(frozen=True)
+class Trade:
+    """A share trade. `quantity` is positive for a buy, negative for a sell."""
+
+    line: str
+    """The line (one ISIN on one exchange) the trade belongs to."""
+    day: dt.date
+    quantity: float
+    net_cash: float
+    """What the trade moved in its currency, fees included: negative for a buy."""
+    fx: float
+    """Euros for one unit of the currency on the day of the trade."""
+
+    @property
+    def euros(self) -> float:
+        """Euros spent (positive, for a buy) or received (negative, for a sell)."""
+        return -self.net_cash * self.fx
+
+
+@dataclass(frozen=True)
+class Flow:
+    """Money moved on one day."""
+
+    bought: float = 0.0
+    sold: float = 0.0
+    dividends: float = 0.0
+    """Dividends received, less the tax withheld."""
+
+    @property
+    def added(self) -> float:
+        return self.bought - self.sold
+
+
+def flows(
+    trades: Iterable[Trade], dividends: Iterable[tuple[dt.date, float]]
+) -> dict[dt.date, Flow]:
+    """Per day: euros spent on buys, received from sells, and received as dividends."""
+    bought: dict[dt.date, float] = defaultdict(float)
+    sold: dict[dt.date, float] = defaultdict(float)
+    paid_out: dict[dt.date, float] = defaultdict(float)
+    for trade in trades:
+        if trade.quantity > 0:
+            bought[trade.day] += trade.euros
+        else:
+            sold[trade.day] -= trade.euros
+    for day, euros in dividends:
+        paid_out[day] += euros
+    return {
+        day: Flow(bought[day], sold[day], paid_out[day])
+        for day in sorted({*bought, *sold, *paid_out})
+    }
+
+
+def on_value_days(by_day: Mapping[dt.date, Flow], days: Sequence[dt.date]) -> dict[dt.date, Flow]:
+    """Move each day's flow to the first day that has a value (a weekend dividend counts
+    on Monday). Flows after the last value day are left out: their value is not in yet."""
+    out: dict[dt.date, Flow] = {}
+    for day, flow in by_day.items():
+        i = bisect_right(days, day)
+        if i and days[i - 1] == day:
+            target = day
+        elif i < len(days):
+            target = days[i]
+        else:
+            continue
+        have = out.get(target, Flow())
+        out[target] = Flow(
+            have.bought + flow.bought, have.sold + flow.sold, have.dividends + flow.dividends
+        )
+    return out
+
+
+# --- performance ---
+
+
+NO_FLOW = Flow()
+
+
+def day_return(before: float, after: float, flow: Flow = NO_FLOW) -> float:
+    """One day's return with the money added that day taken out."""
+    base = before + flow.bought
+    if base <= EPSILON:
+        return 0.0
+    return (after + flow.sold + flow.dividends) / base - 1
+
+
+def chain(values: Series, by_day: Mapping[dt.date, Flow]) -> list[float]:
+    """Performance of each day since the first one, in percent. The first is 0."""
+    out = [0.0]
+    growth = 1.0
+    for (_, before), (day, after) in itertools.pairwise(values):
+        growth *= 1 + day_return(before, after, by_day.get(day, NO_FLOW))
+        out.append((growth - 1) * 100)
+    return out
+
+
+def added(values: Series, by_day: Mapping[dt.date, Flow]) -> float:
+    """Euros added by the owner after the first day of `values`, up to its last."""
+    if not values:
+        return 0.0
+    first, last = values[0][0], values[-1][0]
+    return sum(flow.added for day, flow in by_day.items() if first < day <= last)
+
+
+def from_the_start(values: Series, by_day: Mapping[dt.date, Flow]) -> list[tuple[dt.date, float]]:
+    """The whole history, beginning at zero: days before the first holding are dropped,
+    and a zero is put before a first day that opens with a buy."""
+    held = next((i for i, (_, value) in enumerate(values) if value > EPSILON), None)
+    if held is None:
+        return list(values[-1:])
+    if held > 0:
+        return list(values[held - 1 :])
+    first = values[0][0]
+    if by_day.get(first, NO_FLOW).bought > 0:
+        return [(first - dt.timedelta(days=1), 0.0), *values]
+    return list(values)
+
+
+def growth_pct(series: Series) -> list[float]:
+    """Each value against the first, in percent (for a price or the market yardstick)."""
+    if not series or series[0][1] <= 0:
+        return [0.0 for _ in series]
+    start = series[0][1]
+    return [(value / start - 1) * 100 for _, value in series]
+
+
+# --- paid ---
+
+
+@dataclass(frozen=True)
+class Lot:
+    """Shares of one buy that are still held."""
+
+    day: dt.date
+    shares: float
+    cost: float
+    """Euros paid for these shares, fees included, at the exchange rate of the buy."""
+
+    @property
+    def price(self) -> float:
+        return self.cost / self.shares
+
+
+def open_lots(trades: Iterable[Trade]) -> list[Lot]:
+    """The buys still held on one line, oldest first: a sell takes the oldest shares."""
+    lots: list[Lot] = []
+    for trade in sorted(trades, key=lambda t: t.day):
+        if trade.quantity > 0:
+            lots.append(Lot(trade.day, trade.quantity, trade.euros))
+            continue
+        to_sell = -trade.quantity
+        while to_sell > EPSILON and lots:
+            lot = lots[0]
+            if lot.shares <= to_sell + EPSILON:
+                to_sell -= lot.shares
+                lots.pop(0)
+            else:
+                keep = lot.shares - to_sell
+                lots[0] = Lot(lot.day, keep, lot.cost * keep / lot.shares)
+                to_sell = 0.0
+    return lots
+
+
+def explains(lots: Sequence[Lot], held: float) -> bool:
+    """True if the buys add up to the shares held. If not (a buy older than the first
+    report, a split), what was paid is not available."""
+    return math.isclose(sum(lot.shares for lot in lots), held, abs_tol=1e-4)
+
+
+def shares_on(trades: Iterable[Trade], held: float, day: dt.date) -> float:
+    """Shares held at the end of `day`, counted back from the shares held now."""
+    return held - sum(t.quantity for t in trades if t.day > day)
+
+
+def moved(
+    value_start: float, value_end: float, trades: Iterable[Trade], start: dt.date, end: dt.date
+) -> float:
+    """Euros a line gained from price moves after `start`: its change in value with the
+    money put in or taken out left aside."""
+    net = sum(t.euros for t in trades if start < t.day <= end)
+    return value_end - value_start - net
+
+
+# --- how positions relate ---
+
+
+def equal_positions(values: Sequence[float]) -> float | None:
+    """How many equal positions would be as concentrated as these (1 / sum of squared shares)."""
+    total = sum(values)
+    if total <= 0:
+        return None
+    return 1 / sum((v / total) ** 2 for v in values)
+
+
+MIN_COMMON_DAYS = 60
+
+
+def together(a: Series, b: Series) -> float | None:
+    """How much two prices move together: the correlation of their daily changes on the
+    days both have. None with fewer than `MIN_COMMON_DAYS` such days."""
+    other = dict(b)
+    common = [(value, other[day]) for day, value in a if day in other]
+    moves = [
+        (x1 / x0 - 1, y1 / y0 - 1)
+        for (x0, y0), (x1, y1) in itertools.pairwise(common)
+        if x0 > 0 and y0 > 0
+    ]
+    if len(moves) < MIN_COMMON_DAYS:
+        return None
+    n = len(moves)
+    mean_x = sum(x for x, _ in moves) / n
+    mean_y = sum(y for _, y in moves) / n
+    cov = sum((x - mean_x) * (y - mean_y) for x, y in moves)
+    var_x = sum((x - mean_x) ** 2 for x, _ in moves)
+    var_y = sum((y - mean_y) ** 2 for _, y in moves)
+    if var_x <= 0 or var_y <= 0:
+        return None
+    return cov / math.sqrt(var_x * var_y)

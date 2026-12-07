@@ -1,0 +1,50 @@
+[
+ {
+  "Code": "CRWD",
+  "Exchange": "US",
+  "Name": "CrowdStrike Holdings Inc",
+  "Type": "Common Stock",
+  "Country": "USA",
+  "Currency": "USD",
+  "ISIN": "US22788C1053",
+  "previousClose": 267.31,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": true
+ },
+ {
+  "Code": "0A3N",
+  "Exchange": "LSE",
+  "Name": "CrowdStrike Holdings Inc. Cl A",
+  "Type": "Common Stock",
+  "Country": "UK",
+  "Currency": "USD",
+  "ISIN": "US22788C1053",
+  "previousClose": 267.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "45C",
+  "Exchange": "F",
+  "Name": "CrowdStrike Holdings Inc",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US22788C1053",
+  "previousClose": 246.3,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "45C",
+  "Exchange": "STU",
+  "Name": "CrowdStrike Holdings Inc",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US22788C1053",
+  "previousClose": 246.9,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]

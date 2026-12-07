@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  calendarDay,
+  cents,
   clock,
+  count,
   dayAndClock,
   dayMonth,
   eur,
@@ -8,7 +11,12 @@ import {
   isoDay,
   monthYear,
   pct,
+  pctShort,
+  price,
+  priceShort,
+  share,
   signedEur,
+  signedPrice,
   took,
   usd,
   weekdayClock,
@@ -44,6 +52,48 @@ describe("money and percent", () => {
     expect(usd(0)).toBe("$0.00");
     expect(usd(0.0004)).toBe("<$0.01");
     expect(usd(12.5)).toBe("$12.50");
+  });
+});
+
+describe("shares, prices and counts", () => {
+  it("writes a share of the whole with one decimal and no sign", () => {
+    expect(share(21.98)).toBe("22.0%");
+    expect(share(0.52)).toBe("0.5%");
+  });
+
+  it("writes a share price with cents below a thousand", () => {
+    expect(price(149.816)).toBe("€149.82");
+    expect(price(3.5)).toBe("€3.50");
+    expect(price(1204.4)).toBe("€1,204");
+    expect(signedPrice(12.345)).toBe("+€12.35");
+    expect(signedPrice(-0.5)).toBe("−€0.50");
+  });
+
+  it("writes cents only where there are any", () => {
+    expect(cents(574)).toBe("€574");
+    expect(cents(573.826)).toBe("€573.83");
+    expect(cents(1573.5)).toBe("€1,573.50");
+  });
+
+  it("writes a number of shares without needless decimals", () => {
+    expect(count(28)).toBe("28");
+    expect(count(0.5)).toBe("0.5");
+    expect(count(1200)).toBe("1,200");
+    expect(count(1.23456789)).toBe("1.2346");
+  });
+
+  it("shortens axis values in percent and for prices", () => {
+    expect(pctShort(10)).toBe("+10%");
+    expect(pctShort(-2.5)).toBe("−2.5%");
+    expect(pctShort(0)).toBe("0%");
+    expect(priceShort(150)).toBe("€150");
+    expect(priceShort(2.5)).toBe("€2.5");
+    expect(priceShort(1200)).toBe("€1.2K");
+  });
+
+  it("writes a calendar day the same in every time zone", () => {
+    expect(calendarDay("2026-10-27")).toBe("27 Oct 2026");
+    expect(calendarDay("2026-01-01")).toBe("1 Jan 2026");
   });
 });
 

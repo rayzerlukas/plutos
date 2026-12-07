@@ -17,6 +17,49 @@ export function pct(value: number): string {
   return `${value >= 0 ? "+" : MINUS}${Math.abs(value).toFixed(1)}%`;
 }
 
+/** A share of the whole: 21.9%. */
+export function share(value: number): string {
+  return `${value.toFixed(1)}%`;
+}
+
+/** A price of one share: €149.82, and €1,204 from a thousand up. */
+export function price(value: number): string {
+  return Math.abs(value) < 1000
+    ? `${value < 0 ? MINUS : ""}€${Math.abs(value).toFixed(2)}`
+    : eur(value);
+}
+
+export function signedPrice(value: number): string {
+  return `${value >= 0 ? "+" : MINUS}${price(Math.abs(value))}`;
+}
+
+/** Euros with cents where there are any: €574, €573.83. */
+export function cents(value: number): string {
+  if (Math.abs(value - Math.round(value)) <= 0.004) return eur(value);
+  const text = Math.abs(value).toLocaleString("en-GB", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${value < 0 ? MINUS : ""}€${text}`;
+}
+
+/** An axis label for a share price: €150, €2.5, €1.2K. */
+export function priceShort(value: number): string {
+  return Math.abs(value) >= 1000 ? `€${value / 1000}K` : `€${value}`;
+}
+
+/** A number of shares: 28, 0.5, 1,200. */
+export function count(value: number): string {
+  return value.toLocaleString("en-GB", { maximumFractionDigits: 4 });
+}
+
+/** An axis label in percent: +10%, −2.5%, 0%. */
+export function pctShort(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  if (rounded === 0) return "0%";
+  return `${rounded > 0 ? "+" : MINUS}${Math.abs(rounded)}%`;
+}
+
 /** An axis label: €24K, €23.5K, €500. */
 export function eurShort(value: number): string {
   const rounded = Math.round(value);
@@ -58,6 +101,16 @@ export function clock(at: Date, timeZone: string): string {
 export function dayMonth(at: Date, timeZone: string): string {
   const p = parts(at, timeZone, { day: "numeric", month: "short" });
   return `${p.day} ${p.month}`;
+}
+
+/** A calendar day as the API gives it (2026-10-27), written 27 Oct 2026. */
+export function calendarDay(day: string): string {
+  const p = parts(new Date(`${day}T12:00:00Z`), "UTC", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return `${p.day} ${p.month} ${p.year}`;
 }
 
 /** Dec 2025 */
