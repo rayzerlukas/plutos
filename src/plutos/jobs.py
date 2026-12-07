@@ -20,6 +20,8 @@
   owner started on the Positions page to add something to the watchlist: the web process
   asks EODHD itself, because the answer goes straight back to the page
   (`plutos.watchlist`). `price_refresh` and `news_collect` take what is watched along.
+  `backup_check` is the record of `python -m plutos check-backup`, which restores
+  today's backup into an empty database and compares the two (`plutos.backup.check`).
 """
 
 import asyncio
@@ -53,6 +55,7 @@ from plutos.secrets import SecretStore
 
 CLAUDE_CONNECTION_TEST = "claude_connection_test"
 BACKUP = "backup"
+BACKUP_CHECK = "backup_check"
 IBKR_FLEX_REPORT = "ibkr_flex_report"
 PRICE_REFRESH = "price_refresh"
 FILINGS_CHECK = "filings_check"
@@ -97,6 +100,7 @@ class JobInfo:
 JOB_INFO: dict[str, JobInfo] = {
     CLAUDE_CONNECTION_TEST: JobInfo("Claude connection test", "claude", ("anthropic_api_key",)),
     BACKUP: JobInfo("Database backup", None),
+    BACKUP_CHECK: JobInfo("Backup check", None),
     IBKR_FLEX_REPORT: JobInfo(
         "IBKR Flex report", "ibkr_flex", ("ibkr_flex_token", "ibkr_flex_query_id")
     ),

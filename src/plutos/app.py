@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import sys
 
-from plutos import backup, jobs, worker
+from plutos import backup, jobs, runs, worker
 from plutos.common.logging import configure_logging, get_logger
 from plutos.common.version import app_version
 from plutos.config import Settings
@@ -62,6 +62,29 @@ async def _collect(settings: Settings, job: str) -> bool:
     return run.error is None
 
 
+async def _check_backup(settings: Settings) -> bool:
+    """Write today's backup, restore it into an empty database, compare the two and
+    print the result table by table. The check is recorded as a run."""
+    engine = create_engine(settings.database_url)
+    sessions = create_sessionmaker(engine)
+    try:
+        async with sessions() as session:
+            row = await runs.start(session, jobs.BACKUP_CHECK)
+        handle = runs.RunHandle(row.id, row.job)
+        try:
+            result = await backup.check(settings.database_url, backup.backup_dir(settings.data_dir))
+        except Exception as error:
+            await runs.finish(sessions, handle, error=runs.describe_error(error))
+            print(f"Backup check: failed\n{runs.describe_error(error)}")
+            return False
+        handle.result = backup.check_summary(result)
+        await runs.finish(sessions, handle, error=None if result.ok else handle.result)
+        print(backup.check_report(result))
+        return result.ok
+    finally:
+        await engine.dispose()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="plutos", description="Private finance site, read only.")
     sub = parser.add_subparsers(dest="command")
@@ -69,6 +92,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("web", help="serve the JSON API and the frontend")
     sub.add_parser("migrate", help="apply database migrations")
     sub.add_parser("backup", help="write one database backup into the data directory")
+    sub.add_parser(
+        "check-backup",
+        help="write today's backup, restore it into an empty database and compare the two",
+    )
     collect = sub.add_parser(
         "collect", help="run one collector once, with the keys from Settings (needs the database)"
     )
@@ -97,6 +124,8 @@ def main(argv: list[str] | None = None) -> None:
         _serve_web(settings)
     if command == "backup":
         asyncio.run(_backup(settings))
+    if command == "check-backup":
+        sys.exit(0 if asyncio.run(_check_backup(settings)) else 1)
     if command == "collect":
         if settings.demo:
             sys.exit("Demo mode fetches nothing.")
