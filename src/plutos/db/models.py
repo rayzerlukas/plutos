@@ -8,6 +8,9 @@
   `net_worth_days` (IBKR's own daily stock value in euros).
 - Step 3: `statistics` (the rate, price, unemployment and mood series of the statistics
   offices). The Market board and the sectors are more symbols in `prices` and `quotes`.
+- Step 4: what SEC EDGAR delivers. `company_figures` (one value per company, figure and
+  quarter, with the tag and the filing it came from) and `filings` (results
+  announcements, reports and insider filings). `instruments` holds the EDGAR number.
 
 Secrets are not in the database: they live in the data directory (`plutos.secrets`).
 Money columns are exact decimals; the rules (`plutos.rules`) compute in floats for display.
@@ -156,6 +159,9 @@ class Instrument(Base):
     main_symbol: Mapped[str | None] = mapped_column(String(32))
     """The main (US) listing at EODHD, found by ISIN, e.g. `NVDA.US`; null if there is none."""
     main_currency: Mapped[str | None] = mapped_column(String(3))
+    cik: Mapped[str | None] = mapped_column(String(10))
+    """The company's number at SEC EDGAR, ten digits; null for a fund and until the
+    main listing's ticker is found in EDGAR's list."""
 
 
 class Listing(Base):
@@ -282,3 +288,58 @@ class Statistic(Base):
     day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     """The day the value is for; the first of the month for a monthly series."""
     value: Mapped[Decimal] = mapped_column(Amount)
+
+
+# --- step 4: company figures ---
+
+
+class CompanyFigure(Base):
+    """One figure of a company for one quarter, as the company tagged it at SEC EDGAR."""
+
+    __tablename__ = "company_figures"
+
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"), primary_key=True)
+    figure: Mapped[str] = mapped_column(String(32), primary_key=True)
+    """Which figure, e.g. `revenue` (`plutos.collectors.edgar.FIGURES`)."""
+    period_end: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    """The last day of the quarter."""
+    period_start: Mapped[dt.date | None] = mapped_column(Date)
+    """The first day of the quarter; null for a figure at a point in time (cash, debt)."""
+    value: Mapped[Decimal] = mapped_column(Numeric(28, 6))
+    unit: Mapped[str] = mapped_column(String(16))
+    """As EDGAR names it: `USD`, `USD/shares`, `shares`."""
+    tag: Mapped[str] = mapped_column(String(128))
+    """The tag the value came from, with its rule set: `us-gaap:Revenues`."""
+    filed: Mapped[dt.date] = mapped_column(Date)
+    """When the filing that carries the value was filed."""
+    subtracted: Mapped[bool] = mapped_column(default=False)
+    """True where the company reported a sum since the start of its year and the quarter
+    is that sum less the sum up to the quarter before."""
+
+
+class FilingKind(StrEnum):
+    RESULTS = "results"  # a results announcement (form 8-K, item 2.02)
+    REPORT = "report"  # a quarterly or annual report (10-Q, 10-K, 20-F, 40-F)
+    INSIDER = "insider"  # a director's or officer's dealing (form 4)
+
+
+class Filing(Base):
+    """A filing of a company at SEC EDGAR."""
+
+    __tablename__ = "filings"
+    __table_args__ = (Index("ix_filings_isin_kind_filed", "isin", "kind", "filed"),)
+
+    accession: Mapped[str] = mapped_column(String(20), primary_key=True)
+    """EDGAR's number of the filing, `0001045810-26-000123`."""
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"))
+    kind: Mapped[FilingKind] = mapped_column(_str_enum(FilingKind))
+    form: Mapped[str] = mapped_column(String(16))
+    filed: Mapped[dt.date] = mapped_column(Date)
+    accepted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    """When EDGAR received it: the time a results announcement came out."""
+    period: Mapped[dt.date | None] = mapped_column(Date)
+    """The day the filing reports on: the end of the quarter for a report."""
+    document: Mapped[str | None] = mapped_column(String(128))
+    """The file name of the filing's main document."""
+    exhibit: Mapped[str | None] = mapped_column(String(128))
+    """For a results announcement: the file name of the announcement itself (exhibit 99)."""
