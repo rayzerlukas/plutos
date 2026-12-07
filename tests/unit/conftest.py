@@ -10,18 +10,21 @@ database is wiped at the start of the run.
 
 import datetime as dt
 import json
+import logging
 import os
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+import structlog
 from anthropic.types import Message
 from dotenv import dotenv_values
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from plutos.common.logging import QUIET_LOGGERS, configure_logging
 from plutos.db import migrate
 from plutos.db.models import Base
 from plutos.db.session import create_sessionmaker
@@ -208,3 +211,18 @@ class FakeEodhd:
 @pytest.fixture
 def fake_eodhd() -> FakeEodhd:
     return FakeEodhd()
+
+
+@pytest.fixture
+def app_logging() -> Iterator[None]:
+    """Logging set up the way the processes set it up, at the most talkative level, and
+    put back afterwards. For tests that check what does not reach a log."""
+    before = structlog.get_config()
+    levels = {name: logging.getLogger(name).level for name in QUIET_LOGGERS}
+    configure_logging("DEBUG", json=False)
+    try:
+        yield
+    finally:
+        structlog.configure(**before)
+        for name, level in levels.items():
+            logging.getLogger(name).setLevel(level)

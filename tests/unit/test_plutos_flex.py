@@ -1,6 +1,7 @@
 """The IBKR Flex collector against hand-written sample answers (tests/unit/samples)."""
 
 import datetime as dt
+import logging
 from decimal import Decimal
 from pathlib import Path
 
@@ -193,6 +194,22 @@ async def test_a_refusal_is_reported_in_ibkrs_words_without_the_token():
     assert "is invalid" in str(error.value)
     assert TOKEN not in str(error.value)
     assert len(ibkr.requests) == 1  # no second request after a refusal
+
+
+async def test_the_token_never_reaches_a_log(caplog, app_logging):
+    """IBKR takes the token in the request address, and httpx logs every address it
+    asks. With the app's logging set up, that line is never written."""
+    caplog.set_level(logging.DEBUG)
+    async with FakeIbkr([IN_PROGRESS, REPORT]).client() as http:
+        await flex.fetch(http, TOKEN, QUERY_ID, handle(), no_pause)
+    assert TOKEN not in caplog.text
+    assert "SendRequest" not in caplog.text
+
+    # the check has teeth: without the app's setting the address is logged
+    logging.getLogger("httpx").setLevel(logging.INFO)
+    async with FakeIbkr([REPORT]).client() as http:
+        await flex.fetch(http, TOKEN, QUERY_ID, handle(), no_pause)
+    assert TOKEN in caplog.text
 
 
 @pytest.mark.parametrize(

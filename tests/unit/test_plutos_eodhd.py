@@ -1,6 +1,7 @@
 """The EODHD collector against hand-written sample answers (tests/unit/samples/eodhd)."""
 
 import datetime as dt
+import logging
 from decimal import Decimal
 from pathlib import Path
 
@@ -279,6 +280,15 @@ async def test_other_refusals_are_named(held, fake_eodhd, status, text):
     fake_eodhd.status = status
     with pytest.raises(eodhd.EodhdError, match=text):
         await refresh(held, fake_eodhd)
+
+
+async def test_the_key_never_reaches_a_log(held, fake_eodhd, caplog, app_logging):
+    """EODHD takes the key in the request address; see the same test for IBKR."""
+    caplog.set_level(logging.DEBUG)
+    outcome = await refresh(held, fake_eodhd)
+    assert outcome.priced > 0 and len(fake_eodhd.requests) > 10
+    assert KEY not in caplog.text
+    assert "api_token" not in caplog.text
 
 
 async def test_a_network_failure_never_carries_the_address(held):
