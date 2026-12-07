@@ -80,11 +80,15 @@ async def succeeded_since(session: AsyncSession, job: str, since: dt.datetime) -
     return found is not None
 
 
-async def start(session: AsyncSession, job: str, source: str | None = None) -> Run:
-    """A run that begins right now, outside the queue (a collector run by hand)."""
+async def start(
+    session: AsyncSession, job: str, source: str | None = None, detail: str | None = None
+) -> Run:
+    """A run that begins right now, outside the queue (a collector run by hand, a
+    lookup the owner started on a page)."""
     run = Run(
         job=job,
         source=source,
+        detail=detail,
         status=RunStatus.RUNNING,
         usage={},
         started_at=dt.datetime.now(dt.UTC),

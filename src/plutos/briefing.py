@@ -281,15 +281,20 @@ def _host(link: str) -> str:
     return (urlsplit(link).hostname or "").removeprefix("www.")
 
 
-def _row(book: Portfolio, story: Story) -> NewsRow | None:
+def _row(book: Portfolio, story: Story, watched: str | None = None) -> NewsRow | None:
+    """`watched` is the ISIN of the watched listing whose page asks: an item about it
+    is shown there, with the positions it is also about."""
     held = [book.papers[isin] for isin in story.isins if isin in book.papers]
-    if story.scope is NewsScope.POSITIONS and not held:
-        return None  # about something sold since
+    seen = watched is not None and watched in story.isins
+    watch = book.watched.get(watched) if watched is not None and seen else None
+    if story.scope is NewsScope.POSITIONS and not held and watch is None:
+        return None  # about something sold since, or only about something watched
     big = story.scope is NewsScope.EVERYTHING
+    kind = held[0].kind if held else watch.kind if watch else None
     return NewsRow(
         id=story.id,
         published_at=story.published,
-        tag=(story.topic or "Other") if big else KIND_TAG[held[0].kind],
+        tag=(story.topic or "Other") if big or kind is None else KIND_TAG[kind],
         big_picture=big,
         what=story.what,
         why=story.why,
@@ -308,8 +313,9 @@ def news(
     everything_only: bool = False,
     limit: int = OVERVIEW_ITEMS,
 ) -> NewsOut:
-    """The newest items of the last days: for one position (`isin`), about the whole
-    market only, or both kinds together (the Overview)."""
+    """The newest items of the last days: for one position or one watched listing
+    (`isin`), about the whole market only, or both kinds together (the Overview). An
+    item that is only about something watched shows on that listing's page alone."""
     since = briefing.today - dt.timedelta(days=NEWS_DAYS)
     rows: list[NewsRow] = []
     for story in sorted(briefing.stories, key=lambda s: (s.published, s.id), reverse=True):
@@ -319,7 +325,7 @@ def news(
             continue
         if everything_only and story.scope is not NewsScope.EVERYTHING:
             continue
-        row = _row(book, story)
+        row = _row(book, story, isin)
         if row is not None:
             rows.append(row)
         if len(rows) == limit:

@@ -26,7 +26,7 @@ from plutos.collectors import eodhd, stats
 from plutos.collectors.eodhd import YARDSTICK
 from plutos.db.models import DateKind, Kind, NewsScope, Run, RunStatus
 from plutos.networth import NetWorthOut, Range
-from plutos.portfolio import Line, Paper, Portfolio, PositionOut, PositionsOut
+from plutos.portfolio import Line, Paper, Portfolio, PositionOut, PositionsOut, Watch
 from plutos.secrets import FIELDS, SecretStatus
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -143,6 +143,14 @@ _SAMPLES: tuple[_Sample, ...] = (
 )  # fmt: skip
 """The mockup's positions without Bitcoin, which joins in step 2."""
 
+_WATCHED: tuple[tuple[str, str, str, Kind, float, int], ...] = (
+    ("US5949181045", "Microsoft", "MSFT", _C, 440.0, 21),
+    ("USN070592100", "ASML Holding", "ASML", _C, 830.0, 14),
+    ("US88160R1014", "Tesla", "TSLA", _C, 310.0, 6),
+)
+"""The mockup's watchlist: ISIN, name, ticker, kind, euros a share now and the days
+since it was added. All three are watched on their US listing."""
+
 _DOLLARS_PER_EURO = 1.083
 _INTRADAY_POINTS = 85
 
@@ -197,6 +205,21 @@ def portfolio() -> Portfolio:
         for i in range(_DAYS):
             held += sum(n for back, n in sample.buys if last - back == i)
             worth[i] += held * euros[i]
+    for isin, name, ticker, kind, price, days in _WATCHED:
+        symbol = f"{ticker}.US"
+        # the mockup's seed of a watched line: its id, letter by letter
+        seed = 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
+        euros = _walk(seed, 0.012, 0.03, price, 0.0, _INTERNET)
+        dollars = [e / r for e, r in zip(euros, rate, strict=True)]
+        out.watched[isin] = Watch(
+            isin, name, kind, symbol, "US", "USD", TODAY - dt.timedelta(days=days)
+        )
+        out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
+        out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])
+        path = _bridge(
+            seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002
+        )
+        out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
     out.trades.sort(key=lambda t: t.day)
     # the broker's daily stock value: from the day before the first buy up to yesterday
     out.stock_days = [(_day(i), worth[i]) for i in range(first_buy - 1, last)]

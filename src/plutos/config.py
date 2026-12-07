@@ -71,3 +71,6 @@ class Settings(BaseAppSettings):
 
     edgar_base_url: str | None = None
     """One server that stands in for SEC EDGAR. Only set for tests."""
+
+    eodhd_base_url: str | None = None
+    """One server that stands in for EODHD. Only set for tests."""

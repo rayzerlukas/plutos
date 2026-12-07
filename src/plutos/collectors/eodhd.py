@@ -16,8 +16,11 @@ and the eleven sector funds, whose quotes come in one call. They are more symbol
 `prices` and `quotes`. Gold and silver have daily values only; Brent runs some trading
 days behind.
 
+What is on the watchlist (`plutos.watchlist`) is priced by the same run: the listing the
+owner picked, its history and its quote, like a held line.
+
 News (`collect_news`) is a run of its own, a few times a day: the newest items for the
-main listing of everything held, stored as delivered. The vendor's own ticker tags are
+main listing of everything held or watched, stored as delivered. The vendor's own ticker tags are
 kept but never shown; which positions an item is about is decided by the news job
 (`plutos.claude.news`).
 
@@ -30,6 +33,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy import func, select
@@ -45,6 +49,7 @@ from plutos.db.models import (
     Position,
     Price,
     Quote,
+    Watched,
 )
 from plutos.errors import JobError
 from plutos.runs import RunHandle
@@ -137,18 +142,26 @@ def _decimal(value: Any) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+LOOKUP_LIMIT = 12
+"""Listings asked for per lookup by ticker or name."""
+
+
 class Client:
-    def __init__(self, http: httpx.AsyncClient, key: str, run: RunHandle) -> None:
+    def __init__(
+        self, http: httpx.AsyncClient, key: str, run: RunHandle, base: str | None = None
+    ) -> None:
         self._http = http
         self._key = key
         self._run = run
+        self._base = (base or BASE_URL).rstrip("/")
+        """`base` is only set in tests (a stand-in for EODHD)."""
 
     async def _get(self, path: str, **params: str) -> Any:
         """The JSON answer, or None if EODHD does not know what was asked for (404)."""
         self._run.count(requests=1)
         try:
             response = await self._http.get(
-                f"{BASE_URL}/{path}", params={**params, "api_token": self._key, "fmt": "json"}
+                f"{self._base}/{path}", params={**params, "api_token": self._key, "fmt": "json"}
             )
         except httpx.HTTPError as e:
             # the exception text can hold the address, and the address holds the key
@@ -173,6 +186,11 @@ class Client:
     async def search(self, isin: str) -> list[dict[str, Any]]:
         """The listings EODHD knows for an ISIN."""
         found = await self._get(f"search/{isin}", limit="50")
+        return [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []
+
+    async def lookup(self, words: str) -> list[dict[str, Any]]:
+        """The listings EODHD finds for a ticker or a name, its best matches first."""
+        found = await self._get(f"search/{quote(words, safe='')}", limit=str(LOOKUP_LIMIT))
         return [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []
 
     async def history(self, symbol: str, since: dt.date | None) -> list[Close] | None:
@@ -324,6 +342,19 @@ async def symbols_to_price(session: AsyncSession) -> tuple[list[str], set[str]]:
         currencies.add(currency)
         if price_symbol:
             symbols.add(price_symbol)
+        if main_symbol:
+            symbols.add(main_symbol)
+            currencies.add(main_currency or currency)
+    watched = (
+        await session.execute(
+            select(Watched.symbol, Watched.currency, Instrument.main_symbol,
+                   Instrument.main_currency)
+            .join(Instrument, Instrument.isin == Watched.isin)
+        )
+    ).all()  # fmt: skip
+    for symbol, currency, main_symbol, main_currency in watched:
+        symbols.add(symbol)
+        currencies.add(currency)
         if main_symbol:
             symbols.add(main_symbol)
             currencies.add(main_currency or currency)
@@ -566,8 +597,9 @@ class NewsOutcome:
 
 
 async def collect_news(sessions: async_sessionmaker[AsyncSession], client: Client) -> NewsOutcome:
-    """Fetch the newest items for the main listing of everything held and store the
-    ones that are new."""
+    """Fetch the newest items for the main listing of everything held or watched and
+    store the ones that are new. Something watched that has no main listing is asked
+    for under the listing the owner picked."""
     outcome = NewsOutcome()
     async with sessions() as session:
         rows = await session.scalars(
@@ -575,7 +607,14 @@ async def collect_news(sessions: async_sessionmaker[AsyncSession], client: Clien
             .join(Listing, Listing.isin == Instrument.isin)
             .join(Position, Position.listing_id == Listing.id)
         )
-        symbols = sorted({symbol for symbol in rows.all() if symbol})
+        wanted = {symbol for symbol in rows.all() if symbol}
+        watched = await session.execute(
+            select(Instrument.main_symbol, Watched.symbol).join(
+                Instrument, Instrument.isin == Watched.isin
+            )
+        )
+        wanted |= {main or picked for main, picked in watched}
+        symbols = sorted(wanted)
     for symbol in symbols:
         found = await client.news(symbol, NEWS_PER_SYMBOL)
         outcome.asked += 1

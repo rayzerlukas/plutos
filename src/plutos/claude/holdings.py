@@ -1,11 +1,12 @@
-"""What is held, as the Claude jobs need it: one row per position with an open line."""
+"""What is held, as the Claude jobs need it: one row per position with an open line.
+`followed` adds what is on the watchlist, for the news job."""
 
 from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plutos.db.models import Instrument, Kind, Listing, Position
+from plutos.db.models import Instrument, Kind, Listing, Position, Watched
 
 
 @dataclass(frozen=True)
@@ -44,3 +45,24 @@ async def held(session: AsyncSession) -> list[Holding]:
         )
         for i in rows.scalars().all()
     ]
+
+
+async def followed(session: AsyncSession) -> list[Holding]:
+    """What is held and, after it, what is watched without being held. Something
+    watched that has no main listing goes by the listing the owner picked."""
+    out = await held(session)
+    have = {h.isin for h in out}
+    rows = await session.execute(
+        select(Instrument, Watched.symbol)
+        .join(Watched, Watched.isin == Instrument.isin)
+        .order_by(Instrument.isin)
+    )
+    for i, picked in rows:
+        if i.isin not in have:
+            out.append(
+                Holding(
+                    isin=i.isin, name=i.name, kind=i.kind, symbol=i.main_symbol or picked,
+                    cik=i.cik, sites=(),
+                )
+            )  # fmt: skip
+    return out
