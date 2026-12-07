@@ -1,11 +1,12 @@
 """The rules of step 1 against hand calculations ("Definitions" in docs/build-plan.md)."""
 
 import datetime as dt
+from decimal import Decimal
 
 import pytest
 
 from plutos import rules
-from plutos.rules import Flow, Lot, Trade
+from plutos.rules import Flow, Lot, Reported, Trade
 
 
 def day(n: int) -> dt.date:
@@ -219,3 +220,91 @@ def test_inflation_is_the_index_against_the_same_month_a_year_before():
     assert [day for day, _ in change] == [month(2026, 1), month(2026, 2)]
     assert [value for _, value in change] == pytest.approx([3.0, 2.0])
     assert rules.change_on_a_year([]) == []
+
+
+# --- step 4: a figure's quarter ---
+
+
+def reported(start: str, end: str, value: int, filed: str = "2026-11-01") -> Reported:
+    return Reported(
+        dt.date.fromisoformat(start),
+        dt.date.fromisoformat(end),
+        Decimal(value),
+        dt.date.fromisoformat(filed),
+    )
+
+
+def test_a_sum_since_the_start_of_the_year_becomes_single_quarters():
+    # Cash from operations as a company reports it: 3, 6 and 9 months and the full year.
+    #   first quarter:  reported itself          =  9
+    #   second quarter: 19 - 9                   = 10
+    #   third quarter:  30 - 19                  = 11
+    #   fourth quarter: 42 - 30                  = 12
+    cash = [
+        reported("2025-01-01", "2025-03-31", 9, "2025-05-01"),
+        reported("2025-01-01", "2025-06-30", 19, "2025-08-01"),
+        reported("2025-01-01", "2025-09-30", 30, "2025-11-01"),
+        reported("2025-01-01", "2025-12-31", 42, "2026-02-01"),
+    ]
+    quarters = rules.single_quarters(cash, sums=True)
+    assert [(q.start, q.end, q.value, q.subtracted) for q in quarters] == [
+        (dt.date(2025, 1, 1), dt.date(2025, 3, 31), 9, False),
+        (dt.date(2025, 4, 1), dt.date(2025, 6, 30), 10, True),
+        (dt.date(2025, 7, 1), dt.date(2025, 9, 30), 11, True),
+        (dt.date(2025, 10, 1), dt.date(2025, 12, 31), 12, True),
+    ]
+    # a subtracted quarter is as new as the later of its two filings
+    assert [q.filed.isoformat() for q in quarters][1:] == ["2025-08-01", "2025-11-01", "2026-02-01"]
+
+
+def test_a_quarter_the_company_reported_itself_is_taken_as_it_is():
+    # revenue: the quarter itself and the sum to date, which would give the same 11
+    revenue = [
+        reported("2025-07-01", "2025-09-30", 11),
+        reported("2025-01-01", "2025-06-30", 19),
+        reported("2025-01-01", "2025-09-30", 30),
+    ]
+    [third] = [q for q in rules.single_quarters(revenue, sums=True) if q.end.month == 9]
+    assert (third.value, third.subtracted) == (11, False)
+
+
+def test_a_sum_without_the_sum_before_gives_no_quarter():
+    # nine months, but nothing for the first six: the third quarter cannot be worked out
+    only = [reported("2025-01-01", "2025-09-30", 30)]
+    assert rules.single_quarters(only, sums=True) == []
+    # the full year less nine months of another year is nothing either
+    mixed = [reported("2025-01-01", "2025-12-31", 42), reported("2024-01-01", "2024-09-30", 25)]
+    assert rules.single_quarters(mixed, sums=True) == []
+
+
+def test_a_figure_that_is_no_sum_is_never_subtracted():
+    # earnings per share: 0.40 + 0.44 + 0.48 and 1.84 for the year. The fourth quarter is
+    # not 1.84 - 1.32, because the number of shares differs from quarter to quarter.
+    per_share = [
+        reported("2025-01-01", "2025-03-31", 40),
+        reported("2025-04-01", "2025-06-30", 44),
+        reported("2025-07-01", "2025-09-30", 48),
+        reported("2025-01-01", "2025-09-30", 132),
+        reported("2025-01-01", "2025-12-31", 184),
+    ]
+    quarters = rules.single_quarters(per_share, sums=False)
+    assert [q.value for q in quarters] == [40, 44, 48]
+
+
+def test_a_period_reported_again_counts_as_filed_last():
+    twice = [
+        reported("2025-04-01", "2025-06-30", 2650, "2025-08-01"),
+        reported("2025-04-01", "2025-06-30", 2700, "2026-08-01"),  # restated a year later
+    ]
+    [quarter] = rules.single_quarters(twice, sums=True)
+    assert (quarter.value, quarter.filed) == (2700, dt.date(2026, 8, 1))
+
+
+def test_quarters_of_thirteen_and_fourteen_weeks_count_and_longer_periods_do_not():
+    weeks = [
+        reported("2026-04-27", "2026-07-26", 1),  # 13 weeks
+        reported("2025-10-27", "2026-02-01", 2),  # 14 weeks
+        reported("2026-01-26", "2026-07-26", 3),  # half a year
+        reported("2026-07-01", "2026-07-31", 4),  # a month
+    ]
+    assert [q.value for q in rules.single_quarters(weeks, sums=False)] == [2, 1]
