@@ -7,6 +7,7 @@ import {
   META,
   NOT_AVAILABLE,
   netWorth,
+  positions,
   renderAt,
   SECRETS,
   SETTINGS,
@@ -45,6 +46,7 @@ describe("the shell", () => {
     stubApi({
       "GET /api/meta": META,
       "GET /api/net-worth": NOT_AVAILABLE,
+      "GET /api/positions": positions("6M"),
       "GET /api/system": SYSTEM,
       "GET /api/secrets": SECRETS,
       "GET /api/settings": SETTINGS,
@@ -52,7 +54,12 @@ describe("the shell", () => {
     renderAt("/", <App />);
     const nav = screen.getByRole("navigation", { name: "Pages" });
 
-    for (const page of ["Positions", "Reports", "Market"]) {
+    await userEvent.click(within(nav).getByRole("link", { name: "Positions" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Positions" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Where the money sits" }),
+    ).toBeInTheDocument();
+    for (const page of ["Reports", "Market"]) {
       await userEvent.click(within(nav).getByRole("link", { name: page }));
       expect(screen.getByRole("heading", { level: 1, name: page })).toBeInTheDocument();
       expect(screen.getByRole("main").textContent).toBe(page);
@@ -78,6 +85,113 @@ describe("Overview", () => {
     expect(await screen.findByText("Not available")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Net worth" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /Time range/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  });
+
+  it("lists the positions and how the money splits, for the chosen range", async () => {
+    const sent = stubApi({
+      "GET /api/meta": META,
+      "GET /api/net-worth": (_, url) => ({
+        body: netWorth(url.searchParams.get("range") as "6M"),
+      }),
+      "GET /api/positions": (_, url) => ({
+        body: positions(url.searchParams.get("range") as "6M"),
+      }),
+    });
+    renderAt("/", <App />);
+
+    const heading = await screen.findByRole("heading", { level: 2, name: "Positions" });
+    const list = heading.closest("section") as HTMLElement;
+    expect(within(list).getByText("Last 6 months")).toBeInTheDocument();
+    const rows = within(list)
+      .getAllByRole("link")
+      .filter((a) => a.classList.contains("row"));
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual([
+      "/positions/US0000000001",
+      "/positions/IE0000000002",
+      "/positions/DE000MADEUP1",
+    ]);
+    expect(rows[0]).toHaveTextContent("Alpha Chips ALPH€6,00060.0%+20.0%");
+    expect(rows[0]?.querySelector(".share-bar i")).toHaveStyle({ width: "100%" });
+    expect(rows[0]?.querySelector(".spark")).toHaveClass("up");
+    expect(rows[1]).toHaveTextContent("World Fund WRLD€4,00040.0%−5.0%");
+    expect(rows[1]?.querySelector(".share-bar i")).toHaveStyle({ width: "66.66666666666666%" });
+    expect(rows[1]?.querySelector(".spark")).toHaveClass("down");
+    // a line without a price says so; it is no empty row and no made-up figure
+    expect(rows[2]).toHaveTextContent("Musterwerk MWKno priceNot available");
+    expect(within(list).getByRole("link", { name: "All plots" })).toHaveAttribute(
+      "href",
+      "/positions",
+    );
+
+    const splits = screen.getByRole("heading", { name: "How it splits" }).closest("section");
+    expect(splits).toHaveTextContent("By kindCompanies €6,000 60%Funds €4,000 40%");
+    expect(splits).toHaveTextContent("By currencyUS dollar €7,500 75%Euro €2,500 25%");
+    expect(
+      screen.getByRole("img", { name: "Companies 60 percent, Funds 40 percent" }),
+    ).toBeInTheDocument();
+
+    // the range buttons of the chart hold for the list too
+    await userEvent.click(screen.getByRole("button", { name: "1M" }));
+    expect(await within(list).findByText("Last month")).toBeInTheDocument();
+    expect(sent.map((s) => s.path)).toContain("/api/positions?range=1M");
+  });
+
+  it("compares the holdings with the market when asked", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 260,
+      width: 1000,
+      height: 260,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    stubApi({ "GET /api/meta": META, "GET /api/net-worth": netWorth("6M") });
+    renderAt("/", <App />);
+    const toggle = await screen.findByRole("button", { name: "Versus market" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("Your holdings")).not.toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // both lines end where the fixture ends: +4 % and +2 %
+    expect(screen.getByText("Your holdings").parentElement).toHaveTextContent(
+      "Your holdings +4.0%",
+    );
+    expect(screen.getByText("S&P 500").parentElement).toHaveTextContent("S&P 500 +2.0%");
+    expect(screen.getByText("+2%")).toBeInTheDocument(); // the grid is in percent now
+    const plot = screen.getByRole("button", {
+      name: /^Performance of your holdings and of the S&P 500 over/,
+    });
+    fireEvent.pointerMove(plot, { clientX: 500 });
+    expect(screen.getByRole("tooltip")).toHaveTextContent("4 Dec · You +2.0% · S&P 500 +1.0%");
+
+    fireEvent.click(plot, { clientX: 0, detail: 1 });
+    fireEvent.click(plot, { clientX: 1000, detail: 1 });
+    expect(screen.getByRole("status")).toHaveTextContent("You +4.0% · S&P 500 +2.0%");
+    expect(screen.getByRole("status")).toHaveTextContent("price performance only");
+    // the headline stays the net worth in euros
+    expect(screen.getByText("€24,000")).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(screen.queryByText("Your holdings")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Net worth over/ })).toBeInTheDocument();
+  });
+
+  it("offers no comparison where the market is not known", async () => {
+    const worth = netWorth("6M");
+    stubApi({
+      "GET /api/meta": META,
+      "GET /api/net-worth": {
+        ...worth,
+        points: worth.points.map((point) => ({ ...point, market_pct: null })),
+      },
+    });
+    renderAt("/", <App />);
+    expect(await screen.findByRole("button", { name: "Versus market" })).toBeDisabled();
   });
 
   it("shows the sample net worth with its chart in demo mode", async () => {

@@ -46,13 +46,19 @@ export const EURO_STEPS = [
   500_000, 1_000_000,
 ];
 
+/** Steps for a line in percent. */
+export const PCT_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+
+/** Steps for a share price, which can be a few euros or thousands. */
+export const PRICE_STEPS = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, ...EURO_STEPS];
+
 /** Round grid values inside the scale: the smallest step that gives at most four lines. */
 export function ticksOf(scale: Scale, steps: readonly number[] = EURO_STEPS): number[] {
   const span = scale.high - scale.low;
   const step = steps.find((s) => span / s <= 4) ?? steps[steps.length - 1] ?? 1;
   const out: number[] = [];
   for (let t = Math.ceil(scale.low / step) * step; t <= scale.high; t += step) {
-    out.push(Math.round(t * 100) / 100);
+    out.push(Math.round(t * 100) / 100 + 0); // + 0: never "-0"
   }
   return out;
 }
@@ -88,9 +94,37 @@ export function measure(points: readonly ChartPoint[], a: number, b: number): Me
   const p1 = last.performance_pct;
   let performancePct = first.value ? (last.value / first.value - 1) * 100 : 0;
   if (typeof p0 === "number" && typeof p1 === "number") {
-    performancePct = ((1 + p1 / 100) / (1 + p0 / 100) - 1) * 100;
+    performancePct = between(p0, p1);
   }
   return { from, to, change: last.value - first.value, performancePct };
+}
+
+/** The gain between two performances that both count from the same start, in percent. */
+export function between(fromPct: number, toPct: number): number {
+  return ((1 + toPct / 100) / (1 + fromPct / 100) - 1) * 100;
+}
+
+/** The point of a day (2026-12-04): the first one on or after it, if the line reaches it. */
+export function indexOfDay(days: readonly string[], day: string): number | null {
+  const first = days[0];
+  if (first === undefined || day < first) return null;
+  const index = days.findIndex((d) => d >= day);
+  return index < 0 ? null : index;
+}
+
+/** A small line without axes, for a table row: a path inside a 100 x 28 box. */
+export function sparkPath(values: readonly number[]): string {
+  if (values.length < 2) return "";
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const last = values.length - 1;
+  return values
+    .map((v, i) => {
+      const x = ((i / last) * 100).toFixed(1);
+      const y = (26 - ((v - low) / (high - low || 1)) * 24).toFixed(1);
+      return `${i ? "L" : "M"}${x} ${y}`;
+    })
+    .join(" ");
 }
 
 /** How far down the plot a value sits, as a CSS percentage. */

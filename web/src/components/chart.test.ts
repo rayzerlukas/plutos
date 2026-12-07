@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   areaPath,
+  between,
   type ChartPoint,
   indexAt,
+  indexOfDay,
   linePath,
   measure,
+  PCT_STEPS,
+  PRICE_STEPS,
   positionOf,
   scaleOf,
+  sparkPath,
   ticksOf,
   topOf,
   xOf,
@@ -94,5 +99,55 @@ describe("measuring between two points", () => {
 
   it("is nothing for a point that does not exist", () => {
     expect(measure(points([1, 2]), 0, 7)).toBeNull();
+  });
+});
+
+describe("other steps for the grid", () => {
+  it("steps a percent line by round percents", () => {
+    // −2.2 % to +24.2 %: steps of 10
+    expect(ticksOf(scaleOf([0, 22]), PCT_STEPS)).toEqual([0, 10, 20]);
+  });
+
+  it("steps a low share price by cents", () => {
+    // €3.38 to €3.62: steps of 10 cents
+    expect(ticksOf(scaleOf([3.4, 3.6]), PRICE_STEPS)).toEqual([3.4, 3.5, 3.6]);
+  });
+});
+
+describe("between two performances", () => {
+  it("chains instead of subtracting", () => {
+    // +10 % then +21 % since the start: 1.21 / 1.10 = +10 % in between
+    expect(between(10, 21)).toBeCloseTo(10, 10);
+    expect(between(0, -5)).toBeCloseTo(-5, 10);
+  });
+});
+
+describe("the point of a day", () => {
+  const days = ["2026-12-01", "2026-12-02", "2026-12-04", "2026-12-04"];
+
+  it("is the first point on that day", () => {
+    expect(indexOfDay(days, "2026-12-02")).toBe(1);
+    expect(indexOfDay(days, "2026-12-04")).toBe(2);
+  });
+
+  it("is the next point where the line has none on that day", () => {
+    expect(indexOfDay(days, "2026-12-03")).toBe(2);
+  });
+
+  it("is nothing before the line starts or after it ends", () => {
+    expect(indexOfDay(days, "2026-11-30")).toBeNull();
+    expect(indexOfDay(days, "2026-12-05")).toBeNull();
+    expect(indexOfDay([], "2026-12-05")).toBeNull();
+  });
+});
+
+describe("the small line of a table row", () => {
+  it("runs from left to right between the lowest and the highest value", () => {
+    expect(sparkPath([10, 20, 15])).toBe("M0.0 26.0 L50.0 2.0 L100.0 14.0");
+  });
+
+  it("is flat when nothing moved, and empty with fewer than two values", () => {
+    expect(sparkPath([5, 5])).toBe("M0.0 26.0 L100.0 26.0");
+    expect(sparkPath([5])).toBe("");
   });
 });
