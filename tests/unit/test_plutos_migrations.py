@@ -21,13 +21,25 @@ async def test_migrations_match_models(migrated_db):
     assert changes == [], f"models and migrations differ, create a migration: {changes}"
 
 
-async def test_step_0_has_only_runs_and_settings(migrated_db):
+async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
     """Tables of later steps are created by their own steps."""
     engine = create_async_engine(migrated_db)
     async with engine.connect() as conn:
         tables = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
     await engine.dispose()
-    assert tables == {"runs", "settings", "alembic_version"}
+    step_0 = {"runs", "settings", "alembic_version"}
+    step_1 = {
+        "instruments",
+        "listings",
+        "trades",
+        "dividends",
+        "positions",
+        "prices",
+        "quotes",
+        "exchange_rates",
+        "net_worth_days",
+    }
+    assert tables == step_0 | step_1
 
 
 def test_cli_commands():
@@ -35,3 +47,5 @@ def test_cli_commands():
     assert parser.parse_args([]).command is None
     assert parser.parse_args(["web"]).command == "web"
     assert parser.parse_args(["health", "worker"]).component == "worker"
+    assert parser.parse_args(["collect", "ibkr-flex"]).collector == "ibkr-flex"
+    assert parser.parse_args(["collect", "prices"]).collector == "prices"

@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import sys
 
-from plutos import backup, worker
+from plutos import backup, jobs, worker
 from plutos.common.logging import configure_logging, get_logger
 from plutos.common.version import app_version
 from plutos.config import Settings
@@ -36,6 +36,19 @@ async def _backup(settings: Settings) -> None:
     log.info("backup written", file=result.file.name, bytes=result.size, deleted=result.deleted)
 
 
+COLLECTORS = {"ibkr-flex": jobs.IBKR_FLEX_REPORT, "prices": jobs.PRICE_REFRESH}
+
+
+async def _collect(settings: Settings, job: str) -> bool:
+    """Run one collector once, with the keys from Settings, and say what it delivered.
+    The run is recorded like any other and shows on the System page."""
+    run = await worker.run_once(settings, job)
+    label = jobs.JOB_INFO[job].label
+    print(f"{label}: {run.status.value}")
+    print(run.error or run.result or "")
+    return run.error is None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="plutos", description="Private finance site, read only.")
     sub = parser.add_subparsers(dest="command")
@@ -43,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("web", help="serve the JSON API and the frontend")
     sub.add_parser("migrate", help="apply database migrations")
     sub.add_parser("backup", help="write one database backup into the data directory")
+    collect = sub.add_parser(
+        "collect", help="run one collector once, with the keys from Settings (needs the database)"
+    )
+    collect.add_argument("collector", choices=sorted(COLLECTORS))
     health = sub.add_parser("health", help="exit 0 if the process is alive (health check)")
     health.add_argument("component", choices=["worker"])
     return parser
@@ -67,3 +84,7 @@ def main(argv: list[str] | None = None) -> None:
         _serve_web(settings)
     if command == "backup":
         asyncio.run(_backup(settings))
+    if command == "collect":
+        if settings.demo:
+            sys.exit("Demo mode fetches nothing.")
+        sys.exit(0 if asyncio.run(_collect(settings, COLLECTORS[args.collector])) else 1)

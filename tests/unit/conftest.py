@@ -8,11 +8,14 @@ it, database tests are skipped (pytest lists skips because of `-rs` in the addop
 database is wiped at the start of the run.
 """
 
+import datetime as dt
+import json
 import os
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from anthropic.types import Message
 from dotenv import dotenv_values
@@ -135,3 +138,73 @@ def message() -> Callable[..., Message]:
 def fake_anthropic() -> Callable[..., FakeAnthropic]:
     """Factory: `fake_anthropic(answer_or_exception)` -> a fake SDK client."""
     return FakeAnthropic
+
+
+# --- EODHD, answered from the hand-written samples ---
+
+SAMPLES = Path(__file__).parent / "samples"
+EODHD_KEY = "made-up-eodhd-key-0123456789abcdef"
+
+
+class FakeEodhd:
+    """Answers EODHD's endpoints from `samples/eodhd`, the way the real service does:
+    an empty list for an unknown ISIN, 404 for an unknown symbol, "NA" where a symbol
+    has no quote, 401 for a wrong key."""
+
+    def __init__(self, key: str = EODHD_KEY) -> None:
+        self.key = key
+        self.requests: list[httpx.Request] = []
+        self.status: int | None = None
+        """Set to answer every request with this HTTP status."""
+
+    @staticmethod
+    def _sample(name: str) -> Any:
+        path = SAMPLES / "eodhd" / name
+        return json.loads(path.read_text()) if path.is_file() else None
+
+    def paths(self, kind: str) -> list[str]:
+        """What was asked of one endpoint, e.g. `paths("eod")` -> ["NVDA.US", ...]."""
+        prefix = f"/api/{kind}/"
+        return [
+            r.url.path.removeprefix(prefix) for r in self.requests if r.url.path.startswith(prefix)
+        ]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.status is not None:
+            return httpx.Response(self.status, text="error")
+        if request.url.params.get("api_token") != self.key:
+            return httpx.Response(401, text="Unauthenticated")
+        _, _, kind, name = request.url.path.split("/", 3)
+        if kind == "search":
+            return httpx.Response(200, json=self._sample(f"search_{name}.json") or [])
+        if kind == "eod":
+            rows = self._sample(f"eod_{name}.json")
+            if rows is None:
+                return httpx.Response(404, text="Ticker Not Found.")
+            since = request.url.params.get("from")
+            if since:
+                rows = [
+                    r
+                    for r in rows
+                    if dt.date.fromisoformat(r["date"]) >= dt.date.fromisoformat(since)
+                ]
+            return httpx.Response(200, json=rows)
+        if kind == "real-time":
+            book = self._sample("real_time.json")
+            more = request.url.params.get("s")
+            symbols = [name, *(more.split(",") if more else [])]
+            rows = [
+                book.get(s, {"code": s, "timestamp": "NA", "gmtoffset": 0, "close": "NA"})
+                for s in symbols
+            ]
+            return httpx.Response(200, json=rows if more else rows[0])
+        return httpx.Response(404, text="Not Found")
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self))
+
+
+@pytest.fixture
+def fake_eodhd() -> FakeEodhd:
+    return FakeEodhd()

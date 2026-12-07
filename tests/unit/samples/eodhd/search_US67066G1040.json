@@ -1,0 +1,38 @@
+[
+ {
+  "Code": "NVDA",
+  "Exchange": "US",
+  "Name": "NVIDIA Corporation",
+  "Type": "Common Stock",
+  "Country": "USA",
+  "Currency": "USD",
+  "ISIN": "US67066G1040",
+  "previousClose": 158.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": true
+ },
+ {
+  "Code": "NVD",
+  "Exchange": "XETRA",
+  "Name": "NVIDIA Corporation",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US67066G1040",
+  "previousClose": 147.1,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "NVD",
+  "Exchange": "F",
+  "Name": "NVIDIA Corporation",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US67066G1040",
+  "previousClose": 147.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]

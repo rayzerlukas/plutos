@@ -1,0 +1,50 @@
+[
+ {
+  "Code": "GOOGL",
+  "Exchange": "US",
+  "Name": "Alphabet Inc Class A",
+  "Type": "Common Stock",
+  "Country": "USA",
+  "Currency": "USD",
+  "ISIN": "US02079K3059",
+  "previousClose": 305.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": true
+ },
+ {
+  "Code": "0RIH",
+  "Exchange": "LSE",
+  "Name": "Alphabet Inc Class A",
+  "Type": "Common Stock",
+  "Country": "UK",
+  "Currency": "USD",
+  "ISIN": "US02079K3059",
+  "previousClose": 304.8,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "ABEA",
+  "Exchange": "XETRA",
+  "Name": "Alphabet Inc Class A",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US02079K3059",
+  "previousClose": 272.5,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "ABEA",
+  "Exchange": "F",
+  "Name": "Alphabet Inc Class A",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US02079K3059",
+  "previousClose": 272.4,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]

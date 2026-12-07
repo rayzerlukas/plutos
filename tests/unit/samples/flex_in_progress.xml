@@ -1,0 +1,5 @@
+<FlexStatementResponse timestamp="07 December, 2026 05:30 AM EST">
+<Status>Warn</Status>
+<ErrorCode>1019</ErrorCode>
+<ErrorMessage>Statement generation in progress. Please try again shortly.</ErrorMessage>
+</FlexStatementResponse>

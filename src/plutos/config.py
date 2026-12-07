@@ -1,9 +1,16 @@
 import datetime as dt
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from plutos.common.config import BaseAppSettings
+
+
+def _default_config_dir() -> Path:
+    """`/opt/plutos/config` in the image; the repository's `config/` when run from source."""
+    installed = Path("/opt/plutos/config")
+    return installed if installed.is_dir() else Path(__file__).resolve().parents[2] / "config"
 
 
 class Settings(BaseAppSettings):
@@ -34,6 +41,12 @@ class Settings(BaseAppSettings):
     # --- worker ---
     backup_time: dt.time = dt.time(3, 0)
     """Local time of the daily database backup into `<data_dir>/backups`."""
+
+    flex_time: dt.time = dt.time(5, 30)
+    """Local time from which the day's IBKR Flex report is fetched."""
+
+    config_dir: Path = Field(default_factory=_default_config_dir)
+    """Small data files that ship with plutos (`listing_overrides.yaml`)."""
 
     anthropic_base_url: str | None = None
     """Claude API server. Only changed for tests (fake Anthropic API)."""

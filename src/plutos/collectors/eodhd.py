@@ -1,0 +1,367 @@
+"""EODHD: prices, the latest quotes and exchange rates (`checks/eodhd_check.txt`).
+
+What a run does:
+
+1. **Match.** Each open line without a price listing is looked up by its ISIN. The line
+   is priced from the listing on the exchange it is held on, in its own currency; if
+   EODHD has none, from the listing the override list names. Otherwise the line has no
+   price and the run ends as a warning. There is no automatic fallback and no currency
+   conversion. The same lookup finds the main (US) listing and the name.
+2. **History.** Once a day, and for every symbol that has none yet: daily closes.
+3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind).
+
+The key travels in the request's address because EODHD takes it nowhere else. It is never
+logged and never put into an error text.
+"""
+
+import datetime as dt
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from plutos.collectors.overrides import Overrides
+from plutos.db.models import ExchangeRate, Instrument, Listing, Position, Price, Quote
+from plutos.errors import JobError
+from plutos.runs import RunHandle
+
+BASE_URL = "https://eodhd.com/api"
+SOURCE = "eodhd"
+BASE_CURRENCY = "EUR"
+
+EXCHANGES = {
+    "IBIS": "XETRA", "IBIS2": "XETRA", "FWB": "F", "SBF": "PA", "AEB": "AS",
+    "LSE": "LSE", "LSEETF": "LSE", "EBS": "SW", "BVME": "MI", "BM": "MC", "SFB": "ST",
+    "ENEXT.BE": "BR", "VSE": "VI",
+    "NASDAQ": "US", "NYSE": "US", "ARCA": "US", "AMEX": "US", "BATS": "US",
+}  # fmt: skip
+"""IBKR's exchange codes and the EODHD exchange that carries them."""
+MAIN_EXCHANGE = "US"
+MAIN_TYPES = ("Common Stock", "ETF")
+
+YARDSTICK = "SPY.US"
+"""The market yardstick: a fund on the S&P 500. Its adjusted close reinvests the
+dividends; `plutos.portfolio` turns it into euros."""
+YARDSTICK_CURRENCY = "USD"
+
+QUOTES_PER_REQUEST = 15
+SYMBOL = re.compile(r"^[A-Za-z0-9_-]{1,24}\.[A-Za-z0-9]{1,12}$")
+
+
+class EodhdError(JobError):
+    """EODHD could not be asked or refused; the text is shown on the System page."""
+
+
+def forex_symbol(currency: str) -> str:
+    """The pair that says how many units of `currency` one euro buys."""
+    return f"{BASE_CURRENCY}{currency}.FOREX"
+
+
+# --- the client ---
+
+
+@dataclass(frozen=True)
+class Close:
+    day: dt.date
+    close: Decimal
+    adjusted_close: Decimal
+
+
+@dataclass(frozen=True)
+class Tick:
+    price: Decimal
+    at: dt.datetime
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        return None  # EODHD writes "NA" where it has no value
+    return number if number.is_finite() else None
+
+
+class Client:
+    def __init__(self, http: httpx.AsyncClient, key: str, run: RunHandle) -> None:
+        self._http = http
+        self._key = key
+        self._run = run
+
+    async def _get(self, path: str, **params: str) -> Any:
+        """The JSON answer, or None if EODHD does not know what was asked for (404)."""
+        self._run.count(requests=1)
+        try:
+            response = await self._http.get(
+                f"{BASE_URL}/{path}", params={**params, "api_token": self._key, "fmt": "json"}
+            )
+        except httpx.HTTPError as e:
+            # the exception text can hold the address, and the address holds the key
+            raise EodhdError(f"EODHD could not be reached ({type(e).__name__}).") from None
+        if response.status_code == 404:
+            return None
+        if response.status_code in (401, 403):
+            raise EodhdError(f"EODHD refused the key (HTTP status {response.status_code}).")
+        if response.status_code == 429:
+            raise EodhdError("EODHD's request limit is reached (HTTP status 429).")
+        if response.status_code != 200:
+            raise EodhdError(f"EODHD answered with HTTP status {response.status_code}.")
+        try:
+            return response.json()
+        except ValueError:
+            raise EodhdError("EODHD's answer was not readable.") from None
+
+    async def search(self, isin: str) -> list[dict[str, Any]]:
+        """The listings EODHD knows for an ISIN."""
+        found = await self._get(f"search/{isin}", limit="50")
+        return [f for f in found if isinstance(f, dict)] if isinstance(found, list) else []
+
+    async def history(self, symbol: str, since: dt.date | None) -> list[Close] | None:
+        """Daily closes, oldest first; None if EODHD does not carry the symbol."""
+        params = {"from": since.isoformat()} if since else {}
+        rows = await self._get(f"eod/{symbol}", **params)
+        if rows is None:
+            return None
+        out: list[Close] = []
+        for row in rows if isinstance(rows, list) else []:
+            close = _decimal(row.get("close"))
+            try:
+                day = dt.date.fromisoformat(str(row.get("date")))
+            except ValueError:
+                continue
+            if close is None or close <= 0:
+                continue
+            adjusted = _decimal(row.get("adjusted_close"))
+            out.append(Close(day, close, adjusted if adjusted and adjusted > 0 else close))
+        return out
+
+    async def quotes(self, symbols: list[str]) -> dict[str, Tick]:
+        """The latest quote of each symbol that has one."""
+        out: dict[str, Tick] = {}
+        for start in range(0, len(symbols), QUOTES_PER_REQUEST):
+            first, *rest = symbols[start : start + QUOTES_PER_REQUEST]
+            params = {"s": ",".join(rest)} if rest else {}
+            answer = await self._get(f"real-time/{first}", **params)
+            rows = answer if isinstance(answer, list) else [answer]
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                price, stamp = _decimal(row.get("close")), row.get("timestamp")
+                if price is None or price <= 0 or not isinstance(stamp, int | float):
+                    continue  # no quote: close is "NA" and there is no time stamp
+                at = dt.datetime.fromtimestamp(stamp, dt.UTC)
+                out[str(row.get("code"))] = Tick(price, at)
+        return out
+
+
+# --- matching a line to a listing ---
+
+
+def _symbol(found: dict[str, Any]) -> str:
+    return f"{found.get('Code')}.{found.get('Exchange')}"
+
+
+def held_listing(
+    found: list[dict[str, Any]], isin: str, exchange: str, currency: str, overrides: Overrides
+) -> tuple[str, str] | None:
+    """The listing that prices a line and how it was found (`isin` or `override`)."""
+    want = EXCHANGES.get(exchange)
+    for listing in found:
+        if want and listing.get("Exchange") == want and listing.get("Currency") == currency:
+            return _symbol(listing), "isin"
+    named = overrides.get((isin, exchange))
+    for listing in found:
+        # an override may only name a listing of the same paper in the same currency
+        if named and _symbol(listing) == named and listing.get("Currency") == currency:
+            return named, "override"
+    return None
+
+
+def main_listing(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The US listing of a company or fund, if it has one."""
+    for listing in found:
+        if listing.get("Exchange") == MAIN_EXCHANGE and listing.get("Type") in MAIN_TYPES:
+            return listing
+    return None
+
+
+@dataclass
+class Outcome:
+    priced: int = 0
+    no_price: list[str] | None = None
+    """Open lines without a price listing, as "45C on IBIS"."""
+    no_data: list[str] | None = None
+    """Symbols EODHD answered nothing for."""
+
+
+async def match(session: AsyncSession, client: Client, overrides: Overrides) -> list[str]:
+    """Find the price listing of every open line that has none. Returns the lines that
+    still have none, as "symbol on exchange"."""
+    rows = (
+        await session.execute(
+            select(Listing, Instrument)
+            .join(Position, Position.listing_id == Listing.id)
+            .join(Instrument, Instrument.isin == Listing.isin)
+            .where(Listing.price_symbol.is_(None))
+            .order_by(Listing.id)
+        )
+    ).all()
+    searched: dict[str, list[dict[str, Any]]] = {}
+    missing: list[str] = []
+    for listing, instrument in rows:
+        if listing.isin not in searched:
+            searched[listing.isin] = await client.search(listing.isin)
+        found = searched[listing.isin]
+        priced_from = held_listing(
+            found, listing.isin, listing.exchange, listing.currency, overrides
+        )
+        if priced_from is None:
+            missing.append(f"{listing.symbol} on {listing.exchange}")
+        elif SYMBOL.match(priced_from[0]):
+            listing.price_symbol, listing.price_from = priced_from
+        main = main_listing(found)
+        if main is not None and SYMBOL.match(_symbol(main)) and instrument.main_symbol is None:
+            instrument.main_symbol = _symbol(main)
+            instrument.main_currency = str(main.get("Currency") or "") or None
+        named = main or next((f for f in found if _symbol(f) == listing.price_symbol), None)
+        if named is not None and named.get("Name"):
+            instrument.name = str(named["Name"])[:128]
+    await session.commit()
+    return missing
+
+
+async def symbols_to_price(session: AsyncSession) -> tuple[list[str], set[str]]:
+    """Every symbol plutos needs a price for, and the currencies it needs a rate for."""
+    rows = (
+        await session.execute(
+            select(Listing.price_symbol, Listing.currency, Instrument.main_symbol,
+                   Instrument.main_currency)
+            .join(Position, Position.listing_id == Listing.id)
+            .join(Instrument, Instrument.isin == Listing.isin)
+        )
+    ).all()  # fmt: skip
+    symbols: set[str] = {YARDSTICK}
+    currencies: set[str] = {YARDSTICK_CURRENCY}
+    for price_symbol, currency, main_symbol, main_currency in rows:
+        currencies.add(currency)
+        if price_symbol:
+            symbols.add(price_symbol)
+        if main_symbol:
+            symbols.add(main_symbol)
+            currencies.add(main_currency or currency)
+    currencies.discard(BASE_CURRENCY)
+    return sorted(symbols), currencies
+
+
+async def _store_closes(session: AsyncSession, symbol: str, closes: list[Close]) -> None:
+    for start in range(0, len(closes), 2000):
+        stmt = insert(Price).values(
+            [
+                {
+                    "symbol": symbol,
+                    "day": c.day,
+                    "close": c.close,
+                    "adjusted_close": c.adjusted_close,
+                }
+                for c in closes[start : start + 2000]
+            ]
+        )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Price.symbol, Price.day],
+                set_={"close": stmt.excluded.close, "adjusted_close": stmt.excluded.adjusted_close},
+            )
+        )
+
+
+async def _store_rates(session: AsyncSession, currency: str, closes: list[Close]) -> None:
+    """A pair's closes as euros per unit. IBKR's rate of a day, where there is one, stays."""
+    for start in range(0, len(closes), 2000):
+        stmt = insert(ExchangeRate).values(
+            [
+                {"currency": currency, "day": c.day, "eur_per_unit": 1 / c.close, "source": SOURCE}
+                for c in closes[start : start + 2000]
+            ]
+        )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[ExchangeRate.currency, ExchangeRate.day],
+                set_={"eur_per_unit": stmt.excluded.eur_per_unit},
+                where=ExchangeRate.source == SOURCE,
+            )
+        )
+
+
+REFETCH_DAYS = 7
+"""History is asked for again from this many days before the last stored close, so a
+close the source corrected afterwards is corrected here too."""
+
+
+async def refresh(
+    sessions: async_sessionmaker[AsyncSession],
+    client: Client,
+    overrides: Overrides,
+    *,
+    with_history: bool,
+) -> Outcome:
+    """One run: match, history where it is due, quotes."""
+    async with sessions() as session:
+        no_price = await match(session, client, overrides)
+        symbols, currencies = await symbols_to_price(session)
+        pairs = {forex_symbol(c): c for c in sorted(currencies)}
+        stored: dict[str, dt.date] = {
+            symbol: day
+            for symbol, day in await session.execute(
+                select(Price.symbol, func.max(Price.day)).group_by(Price.symbol)
+            )
+        }
+        rated: dict[str, dt.date] = {
+            currency: day
+            for currency, day in await session.execute(
+                select(ExchangeRate.currency, func.max(ExchangeRate.day))
+                .where(ExchangeRate.source == SOURCE)
+                .group_by(ExchangeRate.currency)
+            )
+        }
+        no_data: list[str] = []
+        for symbol in [*symbols, *pairs]:
+            last = rated.get(pairs[symbol]) if symbol in pairs else stored.get(symbol)
+            if last is not None and not with_history:
+                continue
+            since = last - dt.timedelta(days=REFETCH_DAYS) if last else None
+            closes = await client.history(symbol, since)
+            if closes is None:
+                no_data.append(symbol)
+            elif symbol in pairs:
+                await _store_rates(session, pairs[symbol], closes)
+            else:
+                await _store_closes(session, symbol, closes)
+        await session.commit()
+
+        ticks = await client.quotes([*symbols, *pairs])
+        for symbol, tick in ticks.items():
+            stmt = insert(Quote).values(symbol=symbol, price=tick.price, at=tick.at)
+            await session.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[Quote.symbol], set_={"price": tick.price, "at": tick.at}
+                )
+            )
+        await session.commit()
+    priced = sum(1 for s in symbols if s in ticks)
+    return Outcome(priced, no_price, no_data)
+
+
+def summary(outcome: Outcome) -> str:
+    """The run's line on the System page."""
+    parts = [f"{outcome.priced} symbol{'' if outcome.priced == 1 else 's'} priced"]
+    if outcome.no_price:
+        parts.append("no price for " + ", ".join(outcome.no_price))
+    if outcome.no_data:
+        parts.append("nothing delivered for " + ", ".join(outcome.no_data))
+    return " · ".join(parts)

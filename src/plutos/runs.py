@@ -64,6 +64,36 @@ async def has_open(session: AsyncSession, job: str) -> bool:
     return found is not None
 
 
+async def last_queued(session: AsyncSession, job: str) -> dt.datetime | None:
+    """When `job` was last started, by anyone and with any outcome."""
+    return await session.scalar(
+        select(Run.queued_at).where(Run.job == job).order_by(Run.queued_at.desc()).limit(1)
+    )
+
+
+async def succeeded_since(session: AsyncSession, job: str, since: dt.datetime) -> bool:
+    """True if a run of `job` that started at or after `since` delivered something."""
+    done = (RunStatus.OK, RunStatus.WARNING)
+    found = await session.scalar(
+        select(Run.id).where(Run.job == job, Run.status.in_(done), Run.started_at >= since).limit(1)
+    )
+    return found is not None
+
+
+async def start(session: AsyncSession, job: str, source: str | None = None) -> Run:
+    """A run that begins right now, outside the queue (a collector run by hand)."""
+    run = Run(
+        job=job,
+        source=source,
+        status=RunStatus.RUNNING,
+        usage={},
+        started_at=dt.datetime.now(dt.UTC),
+    )
+    session.add(run)
+    await session.commit()
+    return run
+
+
 async def claim_next(
     sessions: async_sessionmaker[AsyncSession], now: dt.datetime | None = None
 ) -> Run | None:

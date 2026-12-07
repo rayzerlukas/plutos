@@ -1,0 +1,38 @@
+[
+ {
+  "Code": "GDX",
+  "Exchange": "LSE",
+  "Name": "VanEck Gold Miners UCITS ETF",
+  "Type": "ETF",
+  "Country": "UK",
+  "Currency": "USD",
+  "ISIN": "IE00BQQP9F84",
+  "previousClose": 49.6,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "G2X",
+  "Exchange": "XETRA",
+  "Name": "VanEck Gold Miners UCITS ETF",
+  "Type": "ETF",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "IE00BQQP9F84",
+  "previousClose": 46.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "GDX",
+  "Exchange": "PA",
+  "Name": "VanEck Gold Miners UCITS ETF",
+  "Type": "ETF",
+  "Country": "France",
+  "Currency": "EUR",
+  "ISIN": "IE00BQQP9F84",
+  "previousClose": 46.1,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]
