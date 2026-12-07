@@ -138,7 +138,8 @@ messages and docs are in English.
   up", the economy calendar, the next report date and the news blocks.
   `plutos.reports` – the same for the reads: the Reports page (the season, the read,
   "Do they keep their word?") and the read, outlook and connections of a position
-  page. Both take one object of plain values, filled by `load` or by `plutos.demo`;
+  page, with "What changed since last quarter" and the revenue bars (`changed`,
+  `revenue_bars`: rules on the stored figures and the stored reads' ranges). Both take one object of plain values, filled by `load` or by `plutos.demo`;
   neither calls Claude.
 - `plutos.demo` – demo mode (`PLUTOS_DEMO=true`): the mockup's sample data behind the
   same API, read only, including dates, news and reads. It runs no job and never calls

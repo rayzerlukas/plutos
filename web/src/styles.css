@@ -3052,3 +3052,49 @@ h2.read-name {
   border: 1px solid var(--muted);
   background: transparent;
 }
+
+/* --- position page: what changed and the revenue bars of the latest read --- */
+
+.changed-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.revenue-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  height: 96px;
+  border-bottom: 1px solid var(--outline);
+}
+
+.revenue-bars > div {
+  flex: 1 1 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.revenue-bar {
+  display: block;
+  width: 100%;
+  max-width: 24px;
+  background: #1b64be;
+  border-radius: 4px 4px 0 0;
+}
+
+.revenue-bar.latest {
+  background: var(--blue);
+}
+
+.bar-notes {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}

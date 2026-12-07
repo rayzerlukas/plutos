@@ -297,6 +297,117 @@ def test_a_company_without_a_stored_read_is_not_available_and_a_fund_has_no_read
     assert reports.read(book(), "US92189F1066") is None
 
 
+# --- what changed since last quarter, and the revenue bars ---
+
+YEAR = [day(d) for d in ("2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30")]
+
+
+def over_a_year(reads: list[reports.QuarterRead], **figure_values: list[float]) -> reports.Company:
+    """A company with figures from the third quarter of 2025 on, in billions."""
+    data = figures.Company(ISIN, Kind.COMPANY, TODAY, currency="USD")
+    for name, values in figure_values.items():
+        data.figures[name] = [
+            Point(None, end, value * B) for end, value in zip(YEAR, values, strict=False)
+        ]
+    return reports.Company(figures=data, name="Sample Chips", ticker="SMPL", reads=reads)
+
+
+def own(**values: float) -> dict[str, Any]:
+    """The numbers a read took from the documents itself, in billions."""
+    none = {"status": "not reported", "value": 0, "quote": "", "doc": "release"}
+    said = {"status": "reported", "quote": QUOTE, "doc": "release"}
+    return {
+        name: {**said, "value": values[name] * B} if name in values else none for name in FIGURES
+    }
+
+
+def test_what_changed_sets_the_quarter_against_the_one_before_and_a_year_before():
+    before = quarter_read(YEAR[3], layout(revenue=(52 * B, 54 * B)))
+    latest = quarter_read(YEAR[4], layout(revenue=(58 * B, 60 * B), margin=(74.0, 75.0)))
+    held = over_a_year(
+        [latest, before],
+        revenue=[34, 38, 42, 48, 54],
+        operating_income=[17, 20, 22, 27, 32.4],
+        operating_cash_flow=[18, 20, 22, 26, 30],
+        capital_spending=[2, 2, 2, 3, 3],
+    )
+    out = reports.changed(held, latest)
+    assert out.revenue == 54 * B
+    assert out.revenue_on_quarter_pct == pytest.approx(12.5)  # against 48
+    assert out.revenue_on_year_pct == pytest.approx(58.8235, abs=1e-4)  # against 34
+    # 32.4 of 54 are 60%; a year before 17 of 34 were 50%
+    assert out.operating_margin == pytest.approx(60)
+    assert out.operating_margin_points == pytest.approx(10)
+    # 30 from operations less 3 spent on equipment, of 54
+    assert out.free_cash_flow == 27 * B
+    assert out.free_cash_flow_margin == pytest.approx(50)
+    revenue, margin = out.guidance
+    assert (revenue.label, revenue.unit) == ("Next quarter revenue", "money")
+    assert (revenue.low, revenue.high) == (58 * B, 60 * B)
+    assert (revenue.was_low, revenue.was_high) == (52 * B, 54 * B)
+    # the read before held no range for the margin: nothing to set it against
+    assert (margin.low, margin.high, margin.was_low, margin.was_high) == (74.0, 75.0, None, None)
+    # the same through the read, with the bars up to its quarter
+    read = reports.read(book(held), ISIN)
+    assert read is not None and read.changed == out
+    assert [(bar.period_end, bar.revenue / B) for bar in read.revenue_bars] == list(
+        zip(YEAR, [34, 38, 42, 48, 54], strict=True)
+    )
+
+
+def test_what_cannot_be_set_against_anything_is_not_available():
+    latest = quarter_read(YEAR[4], layout())
+    # two quarters only, no operating income, no cash figures, no guidance
+    held = over_a_year([latest], revenue=[0, 0, 0, 48, 54])
+    held.figures.figures["revenue"] = held.figures.figures["revenue"][3:]
+    out = reports.changed(held, latest)
+    assert (out.revenue, out.revenue_on_quarter_pct) == (54 * B, pytest.approx(12.5))
+    assert out.revenue_on_year_pct is None
+    assert (out.operating_margin, out.operating_margin_points) == (None, None)
+    assert (out.free_cash_flow, out.free_cash_flow_margin) == (None, None)
+    assert out.guidance == []
+    # a company without any revenue at EDGAR and none in the read
+    nothing = reports.changed(over_a_year([latest]), latest)
+    assert nothing.revenue is None and reports.revenue_bars(over_a_year([latest]), latest) == []
+
+
+def test_before_the_report_the_reads_own_numbers_stand_for_the_newest_quarter():
+    # EDGAR ends in June; the read is about September, from the announcement alone
+    early = quarter_read(YEAR[4], layout(figures=own(revenue=54, operating_income=32.4)))
+    held = over_a_year(
+        [early], revenue=[34, 38, 42, 48], operating_income=[17, 20, 22, 27],
+        operating_cash_flow=[18, 20, 22, 26], capital_spending=[2, 2, 2, 3],
+    )  # fmt: skip
+    out = reports.changed(held, early)
+    assert (out.revenue, out.revenue_on_quarter_pct) == (54 * B, pytest.approx(12.5))
+    assert out.revenue_on_year_pct == pytest.approx(58.8235, abs=1e-4)
+    assert out.operating_margin == pytest.approx(60)
+    assert out.operating_margin_points == pytest.approx(10)
+    assert out.free_cash_flow is None  # the announcement's cash flow is not in a read
+    bars = reports.revenue_bars(held, early)
+    assert (len(bars), bars[-1].period_end, bars[-1].revenue) == (5, YEAR[4], 54 * B)
+    # once EDGAR has the quarter, its figure counts and not the read's
+    held.figures.figures["revenue"].append(Point(None, YEAR[4], 53.9 * B))
+    assert reports.changed(held, early).revenue == 53.9 * B
+    # a read that did not find the revenue leaves the quarter open
+    silent = quarter_read(YEAR[4], layout())
+    held = over_a_year([silent], revenue=[34, 38, 42, 48])
+    assert reports.changed(held, silent).revenue is None
+    assert reports.revenue_bars(held, silent)[-1].period_end == YEAR[3]
+
+
+def test_the_bars_are_the_eight_quarters_up_to_the_reads():
+    latest = quarter_read(YEAR[3], layout())
+    held = over_a_year([latest])
+    ends = [dt.date(2024 + i // 4, 3 * (i % 4) + 3, 28) for i in range(11)]  # to Sep 2026
+    held.figures.figures["revenue"] = [Point(None, end, (i + 1) * B) for i, end in enumerate(ends)]
+    latest = quarter_read(ends[9], layout())
+    bars = reports.revenue_bars(held, latest)
+    # EDGAR is a quarter ahead of the read: the bars end with the read's quarter
+    assert [bar.revenue / B for bar in bars] == [3, 4, 5, 6, 7, 8, 9, 10]
+    assert bars[-1].period_end == ends[9]
+
+
 # --- the page ---
 
 

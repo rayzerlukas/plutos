@@ -258,6 +258,14 @@ What holds for all three:
   lies a quarter after the last reported quarter's end. Where there is no single such
   date, the read waits for the report. If the second read fails a check, the first one
   stays.
+- The card "Latest earnings read" of a position also shows "What changed since last
+  quarter" and the revenue of the last eight quarters as bars. Both are computed from
+  what is stored, without another call: revenue against the quarter before and a year
+  ago, the operating margin against a year ago and free cash flow from SEC EDGAR's
+  figures, and the range the company gave for the next quarter against the one it gave
+  a quarter earlier, from the two reads. While the report is not filed, EDGAR has no
+  figures for the newest quarter: revenue and operating income then come from the
+  read of the announcement, and free cash flow says "Not available".
 - Model, tokens and dollars of every call are recorded with the run. The System page
   shows the cost per job and day ("What it costs") against the budget of $200 a
   month.

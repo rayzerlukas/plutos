@@ -13,7 +13,9 @@ import { figure } from "../components/FigureLine";
 import { KeyFigures } from "../components/KeyFigures";
 import { LineChart } from "../components/LineChart";
 import { NewsList } from "../components/NewsList";
+import { barHeights, changedLines } from "../components/reads";
 import {
+  amount,
   calendarDay,
   cents,
   count,
@@ -262,6 +264,41 @@ function PriceChart({
 
 // --- what the reads job stored ---
 
+function RevenueBars({ read }: { read: Read }) {
+  const bars = read.revenue_bars ?? [];
+  const first = bars[0];
+  const last = bars[bars.length - 1];
+  if (!first || !last) return null;
+  const currency = read.currency ?? null;
+  const heights = barHeights(bars.map((bar) => bar.revenue));
+  const back = bars.length - 1;
+  return (
+    <>
+      <h3 className="caps">
+        {bars.length === 1 ? "Revenue, latest quarter" : `Revenue, last ${bars.length} quarters`}
+      </h3>
+      <div className="revenue-bars" role="img" aria-label="Revenue per quarter">
+        {bars.map((bar, index) => (
+          <div key={bar.period_end} title={calendarDay(bar.period_end)}>
+            <span
+              className={index === back ? "revenue-bar latest" : "revenue-bar"}
+              style={{ height: heights[index] }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="bar-notes">
+        <span>
+          {back === 0
+            ? ""
+            : `${amount(first.revenue, currency)}, ${back === 1 ? "1 quarter" : `${back} quarters`} ago`}
+        </span>
+        <span>{amount(last.revenue, currency)}, latest</span>
+      </div>
+    </>
+  );
+}
+
 function LatestRead({ read }: { read: Read }) {
   return (
     <section className="card">
@@ -282,6 +319,19 @@ function LatestRead({ read }: { read: Read }) {
           <p className="read-verdict" title={read.verdict.quote}>
             {read.verdict.text}
           </p>
+          {read.changed ? (
+            <>
+              <h3 className="caps">What changed since last quarter</h3>
+              <ul className="changed-list">
+                {changedLines(read.changed, read.currency ?? null).map((line) => (
+                  <li key={line.label}>
+                    {line.label}: {line.text ?? <span className="muted">{line.missing}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          <RevenueBars read={read} />
           <h3 className="caps">The reading</h3>
           <p className="reading">
             {read.reading.map((sentence) => (

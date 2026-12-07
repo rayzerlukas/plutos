@@ -533,6 +533,20 @@ def test_a_sample_read_fills_every_block_of_the_reports_page():
     assert len(out.history) == 8 and out.history[-1].verdict == "more"
     assert out.history_judged == 7  # the first of eight has no read before it
     assert out.next_report is not None and out.next_report.day == dt.date(2027, 2, 25)
+    # what changed and the revenue bars follow from the same sample figures
+    assert out.changed is not None and out.changed.revenue == pytest.approx(39e9)
+    assert out.changed.revenue_on_year_pct == pytest.approx(58)
+    assert out.changed.operating_margin == pytest.approx(61)
+    assert [move.label for move in out.changed.guidance] == [
+        "Next quarter revenue",
+        "Next quarter gross margin",
+    ]
+    assert all(move.was_low is not None for move in out.changed.guidance)
+    assert len(out.revenue_bars) == 8 and out.revenue_bars[-1].revenue == pytest.approx(39e9)
+    early = reports.read(demo.reports_book(), "US22788C1053")  # the report is not filed yet
+    assert early is not None and early.report_filed is None
+    assert early.changed is not None and early.changed.revenue is not None
+    assert len(early.revenue_bars) == 8
     # a company without figures has no read, a fund has no Reports page at all
     missing = reports.read(demo.reports_book(), "US8740391003")
     assert missing is not None and not missing.available

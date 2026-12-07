@@ -856,6 +856,38 @@ export const READ: Read = {
     { text: "The next quarter is guided higher.", quote: WORDS },
   ],
   connections: [{ isin: "US0000000002", name: "Beta Search", tie: "buys its chips", quote: WORDS }],
+  changed: {
+    revenue: 39e9,
+    revenue_on_quarter_pct: 8.3,
+    revenue_on_year_pct: 58,
+    operating_margin: 61,
+    operating_margin_points: 1.5,
+    free_cash_flow: 20.7e9,
+    free_cash_flow_margin: 53.1,
+    guidance: [
+      {
+        label: "Next quarter revenue",
+        unit: "money",
+        low: 41e9,
+        high: 43e9,
+        was_low: 37e9,
+        was_high: 38.5e9,
+      },
+    ],
+  },
+  revenue_bars: [
+    ["2024-12-31", 22],
+    ["2025-03-31", 24.5],
+    ["2025-06-30", 26],
+    ["2025-09-30", 28],
+    ["2025-12-31", 30.5],
+    ["2026-03-31", 33],
+    ["2026-06-30", 36],
+    ["2026-09-30", 39],
+  ].map(([period_end, billions]) => ({
+    period_end: String(period_end),
+    revenue: Number(billions) * 1e9,
+  })),
   history: [],
   history_kept: 0,
   history_judged: 0,
@@ -893,6 +925,8 @@ export const NO_READ: Read = {
   outlook: [],
   reading: [],
   connections: [],
+  changed: null,
+  revenue_bars: [],
   next_report: { available: true, day: null, source_url: null },
 };
 

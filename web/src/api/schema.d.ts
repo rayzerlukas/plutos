@@ -449,6 +449,16 @@ export interface components {
              */
             reads_job: boolean;
         };
+        /** BarOut */
+        BarOut: {
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Revenue */
+            revenue: number;
+        };
         /** Buy */
         Buy: {
             /** Cost */
@@ -527,6 +537,30 @@ export interface components {
             tone: "up" | "down" | "flat";
             /** Value */
             value?: number | null;
+        };
+        /**
+         * ChangedOut
+         * @description "What changed since last quarter": the read's quarter against the one before and
+         *     the one a year before, and the new guidance against the last. All of it is computed
+         *     from what is stored; None means "Not available".
+         */
+        ChangedOut: {
+            /** Free Cash Flow */
+            free_cash_flow: number | null;
+            /** Free Cash Flow Margin */
+            free_cash_flow_margin: number | null;
+            /** Guidance */
+            guidance: components["schemas"]["RangeMoveOut"][];
+            /** Operating Margin */
+            operating_margin: number | null;
+            /** Operating Margin Points */
+            operating_margin_points: number | null;
+            /** Revenue */
+            revenue: number | null;
+            /** Revenue On Quarter Pct */
+            revenue_on_quarter_pct: number | null;
+            /** Revenue On Year Pct */
+            revenue_on_year_pct: number | null;
         };
         /** ComingEvent */
         ComingEvent: {
@@ -1083,6 +1117,28 @@ export interface components {
             range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
             together: components["schemas"]["Together"] | null;
         };
+        /**
+         * RangeMoveOut
+         * @description A range the company gave for the next quarter, beside the one it gave a quarter
+         *     earlier for the quarter this read is about.
+         */
+        RangeMoveOut: {
+            /** High */
+            high: number;
+            /** Label */
+            label: string;
+            /** Low */
+            low: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "money" | "percent";
+            /** Was High */
+            was_high: number | null;
+            /** Was Low */
+            was_low: number | null;
+        };
         /** RangeOut */
         RangeOut: {
             /** High */
@@ -1124,6 +1180,7 @@ export interface components {
         ReadOut: {
             /** Available */
             available: boolean;
+            changed?: components["schemas"]["ChangedOut"] | null;
             /**
              * Connections
              * @default []
@@ -1201,6 +1258,11 @@ export interface components {
             results_out?: string | null;
             /** Results Url */
             results_url?: string | null;
+            /**
+             * Revenue Bars
+             * @default []
+             */
+            revenue_bars: components["schemas"]["BarOut"][];
             /**
              * Segments
              * @default []

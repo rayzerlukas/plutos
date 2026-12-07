@@ -14,6 +14,11 @@ Rules first: whatever a rule can compute is computed here and not taken from a r
   figures say it then did: above the range, inside it, or short of it.
 - The price's reaction is the first close after the results came out against the close
   before, from the prices plutos has.
+- "What changed since last quarter" and the revenue bars set the read's quarter against
+  the quarter before and the one a year before, from EDGAR's figures, and the range
+  the company gave now against the one it gave a quarter earlier, from the two reads.
+  While the report is not filed, EDGAR has nothing for the newest quarter: then the
+  revenue and the operating income the read took from the announcement stand for it.
 
 A read supplies only what has to be read: the one-line verdict, the split of revenue,
 the largest customers, one-off items, the company's own outlook, the reading and the
@@ -37,7 +42,7 @@ from plutos import portfolio as portfolio_rules
 from plutos import rules
 from plutos.briefing import Briefing, Named, NextReportOut
 from plutos.claude import reads as read_rules
-from plutos.claude.reads import ReadLayout
+from plutos.claude.reads import Number, ReadLayout
 from plutos.collectors import edgar
 from plutos.db import models
 from plutos.db.models import FilingKind, Kind
@@ -215,6 +220,42 @@ class OrdersOut(BaseModel):
     """The orders as a multiple of the quarter's revenue."""
 
 
+class RangeMoveOut(BaseModel):
+    """A range the company gave for the next quarter, beside the one it gave a quarter
+    earlier for the quarter this read is about."""
+
+    label: str
+    unit: Literal["money", "percent"]
+    low: float
+    high: float
+    was_low: float | None
+    """None: the read of the quarter before holds no such range (or there is none)."""
+    was_high: float | None
+
+
+class ChangedOut(BaseModel):
+    """ "What changed since last quarter": the read's quarter against the one before and
+    the one a year before, and the new guidance against the last. All of it is computed
+    from what is stored; None means "Not available"."""
+
+    revenue: float | None
+    revenue_on_quarter_pct: float | None
+    revenue_on_year_pct: float | None
+    operating_margin: float | None
+    """Operating income as a share of revenue, in percent."""
+    operating_margin_points: float | None
+    """Against the same quarter a year before, in percentage points."""
+    free_cash_flow: float | None
+    free_cash_flow_margin: float | None
+    guidance: list[RangeMoveOut]
+    """The ranges the company gave this time; empty if it gave none."""
+
+
+class BarOut(BaseModel):
+    period_end: dt.date
+    revenue: float
+
+
 class WordOut(BaseModel):
     period_end: dt.date
     verdict: Verdict | None
@@ -249,6 +290,9 @@ class ReadOut(BaseModel):
     outlook: list[OutlookOut] = []
     reading: list[Statement] = []
     connections: list[ConnectionOut] = []
+    changed: ChangedOut | None = None
+    revenue_bars: list[BarOut] = []
+    """Revenue of up to eight quarters, the read's quarter last."""
     history: list[WordOut] = []
     """The last eight quarters, oldest first."""
     history_kept: int = 0
@@ -423,6 +467,83 @@ def _orders(company: Company, end: dt.date) -> OrdersOut | None:
     )
 
 
+def _by_quarter(company: Company, read: QuarterRead, figure: str, own: Number) -> dict[
+    dt.date, float
+]:  # fmt: skip
+    """A figure by quarter end, up to the read's quarter: what the company tagged at
+    EDGAR. While EDGAR has nothing for the read's own quarter (the report is not filed
+    yet), the number the read took from the announcement stands for it."""
+    values = {
+        p.end: p.value for p in company.figures.figures.get(figure, ()) if p.end <= read.period_end
+    }
+    if read.period_end not in values and own.status == "reported":
+        values[read.period_end] = own.value
+    return values
+
+
+def _share_of(part: float | None, whole: float | None) -> float | None:
+    return part / whole * 100 if part is not None and whole is not None and whole > 0 else None
+
+
+def _on(now: float | None, was: float | None) -> float | None:
+    """The change in percent; None where there is nothing to set it against."""
+    return (now / was - 1) * 100 if now is not None and was is not None and was > 0 else None
+
+
+def changed(company: Company, read: QuarterRead) -> ChangedOut:
+    """The read's quarter against the quarter before and the one a year before."""
+    end = read.period_end
+    revenue = _by_quarter(company, read, "revenue", read.layout.figures.revenue)
+    operating = _by_quarter(company, read, "operating_income", read.layout.figures.operating_income)
+    low, high = QUARTER_DAYS
+    before = next((e for e in revenue if low <= (end - e).days <= high), None)
+    year_ago = figure_rules.year_before(sorted(revenue), end)
+    now = revenue.get(end)
+    margin = _share_of(operating.get(end), now)
+    margin_was = _share_of(operating.get(year_ago), revenue.get(year_ago)) if year_ago else None
+    stored = company.figures.figures
+    from_operations = _value(stored.get("operating_cash_flow", ()), end)
+    spent = _value(stored.get("capital_spending", ()), end)
+    free = from_operations - spent if from_operations is not None and spent is not None else None
+    earlier = _before(company, read)
+    moves: list[RangeMoveOut] = []
+    for label, unit, name in _GUIDED:
+        span = getattr(read.layout.guidance, name)
+        if span.status != "reported":
+            continue
+        was = getattr(earlier.layout.guidance, name) if earlier else None
+        if was is not None and was.status != "reported":
+            was = None
+        moves.append(
+            RangeMoveOut(
+                label=label,
+                unit=unit,
+                low=span.low,
+                high=span.high,
+                was_low=was.low if was else None,
+                was_high=was.high if was else None,
+            )
+        )
+    return ChangedOut(
+        revenue=now,
+        revenue_on_quarter_pct=_on(now, revenue.get(before) if before else None),
+        revenue_on_year_pct=_on(now, revenue.get(year_ago) if year_ago else None),
+        operating_margin=margin,
+        operating_margin_points=(
+            margin - margin_was if margin is not None and margin_was is not None else None
+        ),
+        free_cash_flow=free,
+        free_cash_flow_margin=_share_of(free, now),
+        guidance=moves,
+    )
+
+
+def revenue_bars(company: Company, read: QuarterRead) -> list[BarOut]:
+    """Revenue of the last quarters up to the read's, oldest first."""
+    revenue = _by_quarter(company, read, "revenue", read.layout.figures.revenue)
+    return [BarOut(period_end=end, revenue=revenue[end]) for end in sorted(revenue)[-QUARTERS:]]
+
+
 def _history(company: Company) -> list[WordOut]:
     """The last eight quarters EDGAR has figures for, oldest first."""
     ends = sorted({p.end for p in company.figures.figures.get("revenue", ())})[-QUARTERS:]
@@ -574,6 +695,8 @@ def read(book: Book, isin: str) -> ReadOut | None:
             for held in (book.tickers.get(c.ticker.strip().upper()),)
             if held is not None and held.isin != isin
         ],
+        changed=changed(company, newest),
+        revenue_bars=revenue_bars(company, newest),
         history=history,
         history_kept=sum(w.verdict in ("more", "as_said") for w in judged),
         history_judged=len(judged),
