@@ -132,8 +132,9 @@ async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     async with ctx.http() as http:
         client = eodhd.Client(http, key, run)
         outcome = await eodhd.refresh(ctx.sessions, client, table, with_history=with_history)
-    run.result = eodhd.summary(outcome)
-    run.warning = bool(outcome.no_price or outcome.no_data)
+        market = await eodhd.refresh_market(ctx.sessions, client, with_history=with_history)
+    run.result = f"{eodhd.summary(outcome)} · {eodhd.market_summary(market)}"
+    run.warning = bool(outcome.no_price or outcome.no_data or market.nothing)
 
 
 JOBS: dict[str, Job] = {

@@ -169,8 +169,10 @@ async def test_a_collector_run_by_hand_is_recorded_like_any_other(
 
     monkeypatch.setattr(worker, "context", context)
     run = await worker.run_once(settings, jobs.PRICE_REFRESH)
-    assert (run.status, run.source, run.result) == (RunStatus.OK, "eodhd", "1 symbol priced")
-    assert run.usage == {"requests": 3}
+    assert (run.status, run.source) == (RunStatus.OK, "eodhd")
+    assert run.result == "1 symbol priced · market: 9 of 9 tiles, 11 of 11 sectors"
+    # the yardstick, the rate and their quotes; 19 histories, Brent and two quote calls
+    assert run.usage == {"requests": 3 + 19 + 1 + 2}
     assert run.started_at is not None and run.finished_at is not None
 
     # and without the key it fails in plain words, with nothing asked

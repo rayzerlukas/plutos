@@ -152,17 +152,20 @@ EODHD_KEY = "made-up-eodhd-key-0123456789abcdef"
 class FakeEodhd:
     """Answers EODHD's endpoints from `samples/eodhd`, the way the real service does:
     an empty list for an unknown ISIN, 404 for an unknown symbol, "NA" where a symbol
-    has no quote, 401 for a wrong key."""
+    has no quote (gold and silver never have one), 401 for a wrong key."""
 
     def __init__(self, key: str = EODHD_KEY) -> None:
         self.key = key
         self.requests: list[httpx.Request] = []
         self.status: int | None = None
         """Set to answer every request with this HTTP status."""
+        self.unknown: set[str] = set()
+        """Symbols and feed codes this EODHD does not carry, whatever the samples hold."""
 
-    @staticmethod
-    def _sample(name: str) -> Any:
+    def _sample(self, name: str) -> Any:
         path = SAMPLES / "eodhd" / name
+        if name.removesuffix(".json").split("_", 1)[-1] in self.unknown:
+            return None
         return json.loads(path.read_text()) if path.is_file() else None
 
     def paths(self, kind: str) -> list[str]:
@@ -193,12 +196,18 @@ class FakeEodhd:
                     if dt.date.fromisoformat(r["date"]) >= dt.date.fromisoformat(since)
                 ]
             return httpx.Response(200, json=rows)
+        if kind == "commodities":
+            feed = self._sample(f"commodity_{name.removeprefix('historical/')}.json")
+            if feed is None:
+                return httpx.Response(404, text="Not Found")
+            return httpx.Response(200, json=feed)
         if kind == "real-time":
             book = self._sample("real_time.json")
             more = request.url.params.get("s")
             symbols = [name, *(more.split(",") if more else [])]
+            none = {"timestamp": "NA", "gmtoffset": 0, "close": "NA"}
             rows = [
-                book.get(s, {"code": s, "timestamp": "NA", "gmtoffset": 0, "close": "NA"})
+                book[s] if s in book and s not in self.unknown else {"code": s, **none}
                 for s in symbols
             ]
             return httpx.Response(200, json=rows if more else rows[0])
