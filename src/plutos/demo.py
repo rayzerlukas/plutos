@@ -1,20 +1,25 @@
 """Demo mode: a fixed sample data set behind the same API.
 
-The values are the mockup's (`design/mockup/Main.dc.html`, `System.dc.html`,
-`Settings.dc.html`): the same seeded random walks, ported from its JavaScript, and the
-same sample runs, renamed to the jobs of the build plan. Everything is invented; the
-demo clock stands still at `NOW`.
+The values are the mockup's (`design/mockup/*.dc.html`): its invented positions, buys and
+prices (the same seeded random walks, ported from its JavaScript) and its sample runs,
+renamed to the jobs of the build plan. Positions, trades and prices are put into a
+`Portfolio`, so the pages are computed by the same rules as with real data. Everything is
+invented; the demo clock stands still at `NOW`.
 """
 
 import datetime as dt
 import math
+from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
 from zoneinfo import ZoneInfo
 
-from plutos import jobs
-from plutos.db.models import Run, RunStatus
-from plutos.networth import NetWorthOut, NetWorthPoint, NetWorthSummary, Range
+from plutos import jobs, rules
+from plutos import portfolio as portfolio_rules
+from plutos.collectors.eodhd import YARDSTICK
+from plutos.db.models import Kind, Run, RunStatus
+from plutos.networth import NetWorthOut, Range
+from plutos.portfolio import Line, Paper, Portfolio, PositionOut, PositionsOut
 from plutos.secrets import FIELDS, SecretStatus
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -23,45 +28,53 @@ TODAY = NOW.date()
 
 _M = 2147483647
 _DAYS = 2200
-_SPANS: dict[Range, int] = {
-    "1D": 1,
-    "1W": 7,
-    "1M": 30,
-    "3M": 90,
-    "6M": 180,
-    "1Y": 365,
-    "5Y": 1826,
-    "All": _DAYS,
-}
 
 
 def _js_round(x: float) -> int:
     return math.floor(x + 0.5)
 
 
-# --- net worth (Main.dc.html) ---
+# --- positions, trades and prices (Main, Positions and Position .dc.html) ---
 
 
-@cache
-def _walk() -> tuple[list[float], list[float], float]:
-    """Daily net worth ending at 24,000 euros, the daily returns, and euros added per day."""
-    seed, value = 11, 1500.0
-    worth: list[float] = []
-    returns: list[float] = []
+def _noise(seed: int) -> list[float]:
+    """The mockup's random numbers: `_DAYS` values between -0.5 and 0.5 from one seed."""
+    out: list[float] = []
     for _ in range(_DAYS):
         seed = (seed * 16807) % _M
-        a = seed / _M - 0.48
-        seed = (seed * 16807) % _M  # the mockup draws a second number for the market line
-        r = a * 0.024
-        value = value * (1 + r) + 9
-        worth.append(value)
-        returns.append(r)
-    k = 24000 / worth[-1]
-    return [x * k for x in worth], returns, 9 * k
+        out.append(seed / _M - 0.5)
+    return out
+
+
+def _walk(
+    seed: int,
+    drift: float,
+    vol: float,
+    end: float,
+    last_move: float = 0.0,
+    shared: tuple[tuple[float, int], ...] = (),
+) -> list[float]:
+    """The mockup's seeded random walk: one value a day for `_DAYS` days, ending at `end`.
+
+    `shared` mixes in other walks' daily moves (weight and seed each), so that positions
+    of one kind move together as the mockup's "What moves together" says they do. The
+    weights are shares of the variance; what is left is the walk's own move."""
+    own = 1 - sum(weight for weight, _ in shared)
+    parts = [(math.sqrt(own), _noise(seed)), *((math.sqrt(w), _noise(sd)) for w, sd in shared)]
+    value = 1.0
+    out: list[float] = []
+    for day in range(_DAYS):
+        move = sum(weight * noise[day] for weight, noise in parts)
+        value *= 1 + (move + drift) * vol
+        out.append(value)
+    if last_move:
+        out[-1] = out[-2] * (1 + last_move)
+    k = end / out[-1]
+    return [x * k for x in out]
 
 
 def _bridge(seed: int, points: int, start: float, end: float, amp: float) -> list[float]:
-    """A random path from `start` to `end`, for the ranges within a week."""
+    """A random path from `start` to `end`, for the prices within a day."""
     walk = [0.0]
     for _ in range(1, points):
         seed = (seed * 16807) % _M
@@ -73,68 +86,130 @@ def _bridge(seed: int, points: int, start: float, end: float, amp: float) -> lis
     ]
 
 
-def net_worth(range_: Range) -> NetWorthOut:
-    worth, returns, per_day = _walk()
-    n = _SPANS[range_]
-    last = worth[-1]
+@dataclass(frozen=True)
+class _Sample:
+    isin: str
+    name: str
+    ticker: str
+    exchange: str
+    kind: Kind
+    value: float
+    """Euros held now."""
+    walk: tuple[int, float, float, float]
+    """Seed, drift, volatility and last day's move of the price walk."""
+    moves_with: tuple[tuple[float, int], ...]
+    """What the price shares its daily moves with: weight and seed (see `_walk`)."""
+    buys: tuple[tuple[int, int], ...]
+    """Days back and shares of each buy."""
+
+
+_C, _F = Kind.COMPANY, Kind.FUND
+# what moves together, as in the mockup: everything a little with the market, technology
+# more with each other, and chip makers or software companies most with their own kind
+_MARKET, _TECH, _CHIPS_ONLY, _SOFTWARE_ONLY = (0.4, 401), (0.2, 409), (0.2, 419), (0.2, 421)
+_CHIPS = (_MARKET, _TECH, _CHIPS_ONLY)
+_SOFTWARE = (_MARKET, _TECH, _SOFTWARE_ONLY)
+_INTERNET = (_MARKET, _TECH)
+_OTHER = (_MARKET,)
+_GOLD = ((0.025, 401),)
+_SAMPLES: tuple[_Sample, ...] = (
+    _Sample("US67066G1040", "Nvidia", "NVDA", "NASDAQ", _C, 4200, (29, 0.03, 0.036, 0),
+            _CHIPS, ((900, 8), (420, 8), (150, 8), (40, 4))),
+    _Sample("US02079K3059", "Alphabet", "GOOGL", "NASDAQ", _C, 3100, (43, 0.02, 0.026, 0),
+            _INTERNET, ((1100, 6), (600, 6), (210, 6))),
+    _Sample("US0079031078", "AMD", "AMD", "NASDAQ", _C, 2600, (57, 0.02, 0.04, 0),
+            _CHIPS, ((700, 8), (330, 7), (95, 5))),
+    _Sample("US69608A1088", "Palantir", "PLTR", "NASDAQ", _C, 2300, (61, 0.03, 0.05, -0.053),
+            _SOFTWARE, ((520, 10), (260, 10), (70, 5))),
+    _Sample("US22788C1053", "CrowdStrike", "CRWD", "NASDAQ", _C, 2100, (67, 0.02, 0.04, 0),
+            _SOFTWARE, ((640, 2), (300, 2), (120, 2))),
+    _Sample("US8740391003", "TSMC", "TSM", "NYSE", _C, 1900, (73, 0.02, 0.03, 0),
+            _CHIPS, ((800, 4), (380, 3), (130, 3))),
+    _Sample("US92189F1066", "Gold miners ETF", "GDX", "ARCA", _F, 1200, (79, 0.008, 0.03, 0),
+            _GOLD, ((450, 15), (200, 15))),
+    _Sample("US84615Q1031", "SpaceX", "SPCX", "NASDAQ", _C, 900, (83, 0.02, 0.04, 0),
+            _OTHER, ((160, 6), (60, 6))),
+    _Sample("US03703U1079", "Anthropic", "ANT", "NASDAQ", _C, 700, (89, 0.025, 0.045, 0),
+            _SOFTWARE, ((110, 3), (30, 2))),
+    _Sample("US45841N1072", "Interactive Brokers", "IBKR", "NASDAQ", _C, 100,
+            (97, 0.015, 0.025, 0), _OTHER, ((75, 2),)),
+)  # fmt: skip
+"""The mockup's positions without Bitcoin, which joins in step 2."""
+
+_DOLLARS_PER_EURO = 1.083
+_INTRADAY_POINTS = 85
+
+
+def _day(index: int) -> dt.date:
+    return TODAY - dt.timedelta(days=_DAYS - 1 - index)
+
+
+@cache
+def portfolio() -> Portfolio:
+    """The sample portfolio, in the shape the collectors would have stored it: every
+    position is one line in dollars on its US exchange, bought as the mockup says, with
+    daily closes up to yesterday and a quote from a quarter of an hour ago."""
+    last = _DAYS - 1
+    # euros for one dollar, from the mockup's EUR / USD walk
+    rate = [1 / (x * _DOLLARS_PER_EURO) for x in _walk(137, 0.012, 0.006, 1)]
     midnight = dt.datetime.combine(TODAY, dt.time(), tzinfo=TZ)
-
-    if range_ in ("1D", "1W"):
-        start = worth[_DAYS - 1 - n]
-        if range_ == "1D":
-            values = _bridge(5, 85, start, last, 40)
-            m = len(values)
-            times = [
-                midnight + dt.timedelta(minutes=480 + _js_round(i / (m - 1) * 168) * 5)
-                for i in range(m)
-            ]
-        else:
-            values = _bridge(9, 120, start, last, 60)
-            m = len(values)
-            times = [
-                midnight + dt.timedelta(hours=22 - _js_round((m - 1 - i) / (m - 1) * 168))
-                for i in range(m)
-            ]
-        points = [
-            NetWorthPoint(t=t, value=v, performance_pct=(v / values[0] - 1) * 100)
-            for t, v in zip(times, values, strict=True)
-        ]
-        summary = NetWorthSummary(
-            net_worth=last,
-            change=last - start,
-            performance_pct=(last - start) / start * 100,
-            added=None,
-        )
-        return NetWorthOut(
-            range=range_, available=True, intraday=True, summary=summary, points=points
-        )
-
-    first = _DAYS - n
-    every = math.ceil(n / 240)
-    index = list(range(0, n, every))
-    if index[-1] != n - 1:
-        index.append(n - 1)
-    # performance: daily returns chained, so money added does not count
-    chained = 1.0
-    performance: list[float] = []
-    for j in range(n):
-        chained *= 1 + returns[first + j]
-        performance.append((chained - 1) * 100)
-    points = [
-        NetWorthPoint(
-            t=midnight - dt.timedelta(days=n - 1 - i),
-            value=worth[first + i],
-            performance_pct=performance[i],
-        )
-        for i in index
+    minutes = [
+        480 + _js_round(i / (_INTRADAY_POINTS - 1) * 168) * 5 for i in range(_INTRADAY_POINTS)
     ]
-    summary = NetWorthSummary(
-        net_worth=last,
-        change=last - worth[first],
-        performance_pct=performance[-1],
-        added=per_day * n,
-    )
-    return NetWorthOut(range=range_, available=True, intraday=False, summary=summary, points=points)
+    times = [midnight + dt.timedelta(minutes=m) for m in minutes]
+
+    out = Portfolio(now=NOW, tz=TZ)
+    out.rates = {"USD": [(_day(i), rate[i]) for i in range(_DAYS)]}
+    worth = [0.0] * _DAYS
+    first_buy = last
+    for sample in _SAMPLES:
+        shares = sum(n for _, n in sample.buys)
+        seed, drift, vol, last_move = sample.walk
+        euros = _walk(seed, drift, vol, sample.value / shares, last_move, sample.moves_with)
+        dollars = [e / r for e, r in zip(euros, rate, strict=True)]
+        symbol = f"{sample.ticker}.US"
+        line = Line(sample.isin, sample.exchange, sample.ticker, "USD", shares, symbol)
+        out.papers[sample.isin] = Paper(sample.isin, sample.name, sample.kind, symbol, "USD")
+        out.lines.append(line)
+        out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
+        out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])
+        path = _bridge(
+            seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002
+        )
+        out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
+        held = 0
+        for back, n in sorted(sample.buys, reverse=True):
+            index = last - back
+            first_buy = min(first_buy, index)
+            out.trades.append(
+                rules.Trade(line.key, _day(index), n, -n * dollars[index], rate[index])
+            )
+        for i in range(_DAYS):
+            held += sum(n for back, n in sample.buys if last - back == i)
+            worth[i] += held * euros[i]
+    out.trades.sort(key=lambda t: t.day)
+    # the broker's daily stock value: from the day before the first buy up to yesterday
+    out.stock_days = [(_day(i), worth[i]) for i in range(first_buy - 1, last)]
+    market = _walk(131, 0.012, 0.014, 100)
+    out.market = [(_day(i), market[i]) for i in range(_DAYS)]
+    path = _bridge(134, _INTRADAY_POINTS, market[last - 1], market[last], market[last] * 0.002)
+    out.today[YARDSTICK] = list(zip(times, path, strict=True))
+    return out
+
+
+@cache
+def net_worth(range_: Range) -> NetWorthOut:
+    return portfolio_rules.net_worth(portfolio(), range_)
+
+
+@cache
+def positions(range_: Range) -> PositionsOut:
+    return portfolio_rules.positions(portfolio(), range_)
+
+
+@cache
+def position(isin: str, range_: Range) -> PositionOut | None:
+    return portfolio_rules.position(portfolio(), isin, range_)
 
 
 # --- runs (System.dc.html) ---

@@ -7,14 +7,16 @@ import pytest
 from sqlalchemy import select
 
 from plutos import jobs
+from plutos.collectors import eodhd, flex
 from plutos.config import Settings
 from plutos.db.models import Run, RunStatus
+from plutos.runs import RunHandle
 from plutos.secrets import FIELDS, SecretStore
 from plutos.web.api import create_app
 
 KEY = "made-up-key-ABCDEFGH-0123456789-wxyz"
 READ_PATHS = ["/api/health", "/api/meta", "/api/secrets", "/api/system", "/api/settings",
-              "/api/net-worth", "/api/openapi.json"]  # fmt: skip
+              "/api/net-worth", "/api/positions", "/api/openapi.json"]  # fmt: skip
 
 
 def client_for(settings: Settings, sessions) -> httpx.AsyncClient:
@@ -153,7 +155,7 @@ async def test_the_connection_test_is_queued_once(api, sessions):
 # --- net worth ---
 
 
-async def test_net_worth_is_not_available_before_step_1(api):
+async def test_net_worth_and_positions_are_not_available_before_anything_is_collected(api):
     body = (await api.get("/api/net-worth", params={"range": "1Y"})).json()
     assert body == {
         "range": "1Y",
@@ -163,6 +165,35 @@ async def test_net_worth_is_not_available_before_step_1(api):
         "points": [],
     }
     assert (await api.get("/api/net-worth", params={"range": "2Y"})).status_code == 422
+    held = (await api.get("/api/positions")).json()
+    assert (held["available"], held["positions"], held["no_price"]) == (False, [], [])
+    missing = await api.get("/api/positions/US67066G1040")
+    assert (missing.status_code, missing.json()) == (
+        404,
+        {"detail": "Nothing is held under this ISIN."},
+    )
+    assert (await api.get("/api/positions", params={"range": "2Y"})).status_code == 422
+
+
+async def test_the_pages_show_what_the_collectors_stored(api, sessions, fake_eodhd):
+    samples = Path(__file__).parent / "samples"
+    async with sessions() as session:
+        await flex.store(session, flex.parse((samples / "flex_report.xml").read_bytes()))
+    async with fake_eodhd.client() as http:
+        client = eodhd.Client(http, fake_eodhd.key, RunHandle(1, jobs.PRICE_REFRESH))
+        table = {("US22788C1053", "IBIS"): "45C.F"}
+        await eodhd.refresh(sessions, client, table, with_history=True)
+
+    worth = (await api.get("/api/net-worth", params={"range": "All"})).json()
+    assert worth["available"] and worth["summary"]["net_worth"] == 4539.74
+    held = (await api.get("/api/positions", params={"range": "1M"})).json()
+    assert [p["ticker"] for p in held["positions"]] == ["NVDA", "GOOGL", "GDX", "CRWD", "MWK"]
+    assert held["no_price"] == ["MWK on Xetra"]
+    page = (await api.get("/api/positions/US02079K3059", params={"range": "1M"})).json()
+    assert [line["where"] for line in page["lines"]] == ["Xetra", "Nasdaq"]
+    assert page["shares"] == 5
+    sold = await api.get("/api/positions/US90353T1007")  # sold positions have no page
+    assert sold.status_code == 404
 
 
 # --- demo mode ---
@@ -172,8 +203,13 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
     meta = (await demo_api.get("/api/meta")).json()
     assert meta["demo"] is True and meta["now"].startswith("2026-12-06T22:06")
     worth = (await demo_api.get("/api/net-worth")).json()
-    assert worth["range"] == "6M" and worth["available"] and len(worth["points"]) == 180
-    assert round(worth["summary"]["net_worth"]) == 24000
+    assert worth["range"] == "6M" and worth["available"] and len(worth["points"]) == 181
+    assert round(worth["summary"]["net_worth"]) == 19100
+    held = (await demo_api.get("/api/positions")).json()
+    assert len(held["positions"]) == 10 and held["positions"][0]["name"] == "Nvidia"
+    page = (await demo_api.get("/api/positions/US67066G1040", params={"range": "1Y"})).json()
+    assert (page["name"], page["shares"], page["range"]) == ("Nvidia", 28, "1Y")
+    assert (await demo_api.get("/api/positions/US0000000000")).status_code == 404
     body = (await demo_api.get("/api/system")).json()
     assert [s["status"] for s in body["sources"]] == ["ok"] * 6
     assert body["runs"][0]["label"] == "Price refresh"

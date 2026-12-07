@@ -7,6 +7,7 @@ written. The frontend's TypeScript types are generated from this module's OpenAP
 """
 
 import datetime as dt
+import time
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -18,13 +19,20 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from plutos import demo, jobs, networth, runs, settings_store, system
+from plutos import demo, jobs, networth, portfolio, runs, settings_store, system
 from plutos.common.version import app_version
 from plutos.config import Settings
 from plutos.secrets import MAX_LENGTH, InvalidSecret, SecretStatus, SecretStore
 from plutos.sources import SOURCES
 
 DEMO_READ_ONLY = "Demo mode shows sample data and cannot be changed."
+PORTFOLIO_SECONDS = 15.0
+"""How long the loaded portfolio is reused: a page asks for it several times at once,
+and prices change every quarter of an hour at most."""
+NOT_HELD = "Nothing is held under this ISIN."
+
+Chosen = Annotated[networth.Range, Query(alias="range")]
+"""The time range of a page, as the `range` query parameter."""
 
 
 class MetaOut(BaseModel):
@@ -90,13 +98,41 @@ def create_api(
             now=demo.NOW if settings.demo else dt.datetime.now(dt.UTC),
         )
 
+    loaded: dict[str, tuple[float, portfolio.Portfolio]] = {}
+
+    async def current() -> portfolio.Portfolio:
+        """What the collectors stored, loaded at most every `PORTFOLIO_SECONDS`."""
+        if settings.demo:
+            return demo.portfolio()
+        have = loaded.get("portfolio")
+        if have is not None and time.monotonic() - have[0] < PORTFOLIO_SECONDS:
+            return have[1]
+        async with sessions() as session:
+            fresh = await portfolio.load(session, dt.datetime.now(dt.UTC), tz)
+        loaded["portfolio"] = (time.monotonic(), fresh)
+        return fresh
+
     @api.get("/net-worth")
-    async def net_worth(
-        range_: Annotated[networth.Range, Query(alias="range")] = "6M",
-    ) -> networth.NetWorthOut:
+    async def net_worth(range_: Chosen = "6M") -> networth.NetWorthOut:
         if settings.demo:
             return demo.net_worth(range_)
-        return networth.not_available(range_)
+        return portfolio.net_worth(await current(), range_)
+
+    @api.get("/positions")
+    async def positions(range_: Chosen = "6M") -> portfolio.PositionsOut:
+        if settings.demo:
+            return demo.positions(range_)
+        return portfolio.positions(await current(), range_)
+
+    @api.get("/positions/{isin}")
+    async def position(isin: str, range_: Chosen = "6M") -> portfolio.PositionOut:
+        if settings.demo:
+            found = demo.position(isin, range_)
+        else:
+            found = portfolio.position(await current(), isin, range_)
+        if found is None:
+            raise HTTPException(status_code=404, detail=NOT_HELD)
+        return found
 
     @api.get("/system")
     async def system_page() -> system.SystemOut:

@@ -18,54 +18,115 @@ def demo_system() -> system.SystemOut:
     )
 
 
+STOCKS = 19_100  # the mockup's 24,000 euros less Bitcoin, which joins in step 2
+
+
 @pytest.mark.parametrize("range_", RANGES)
-def test_every_range_ends_at_the_mockups_net_worth(range_):
+def test_every_range_ends_at_the_value_of_the_mockups_positions(range_):
     out = demo.net_worth(range_)
     assert out.available and out.summary is not None
-    assert out.points[-1].value == pytest.approx(24000)
-    assert out.summary.net_worth == pytest.approx(24000)
+    assert out.points[-1].value == pytest.approx(STOCKS)
+    assert out.summary.net_worth == pytest.approx(STOCKS)
     assert 2 <= len(out.points) <= 241
     times = [p.t for p in out.points]
     assert times == sorted(times) and len(set(times)) == len(times)
-    assert out.summary.change == pytest.approx(
-        out.points[-1].value - out.points[0].value, abs=1e-6
-    ) or (not out.intraday)
+    assert out.summary.change == pytest.approx(out.points[-1].value - out.points[0].value)
+    assert out.points[0].performance_pct == 0 and out.points[0].market_pct == 0
+    assert out.summary.market_pct is not None
 
 
-def test_the_day_range_runs_from_8_to_22_in_five_minute_steps():
+def test_the_day_range_runs_from_8_to_22_by_the_minute():
     out = demo.net_worth("1D")
     assert out.intraday and len(out.points) == 85
     assert out.points[0].t == dt.datetime(2026, 12, 6, 8, 0, tzinfo=demo.TZ)
     assert out.points[-1].t == dt.datetime(2026, 12, 6, 22, 0, tzinfo=demo.TZ)
     assert out.summary is not None and out.summary.added is None
-    assert out.points[0].performance_pct == 0
 
 
-def test_the_week_range_is_hourly_and_ends_now():
-    out = demo.net_worth("1W")
-    assert len(out.points) == 120
-    assert out.points[-1].t == dt.datetime(2026, 12, 6, 22, 0, tzinfo=demo.TZ)
-    assert out.points[0].t == dt.datetime(2026, 11, 29, 22, 0, tzinfo=demo.TZ)
-
-
-def test_daily_ranges_are_dated_and_leave_added_money_out_of_the_performance():
+def test_longer_ranges_are_by_day_and_end_now():
     out = demo.net_worth("6M")
-    assert not out.intraday and len(out.points) == 180
-    assert out.points[-1].t.date() == dt.date(2026, 12, 6)
-    assert out.points[0].t.date() == dt.date(2026, 6, 10)
-    assert out.summary is not None and out.summary.added is not None
-    # the owner adds the same amount every day in the sample data
-    assert out.summary.added == pytest.approx(180 * demo.net_worth("1M").summary.added / 30)  # type: ignore[union-attr]
-    assert out.summary.performance_pct == pytest.approx(out.points[-1].performance_pct)
-    # the walk is fixed: the same numbers on every call and in every process
-    assert out.points[0].value == pytest.approx(demo.net_worth("6M").points[0].value)
+    assert not out.intraday and len(out.points) == 181
+    assert out.points[0].t.date() == dt.date(2026, 6, 9)
+    assert out.points[-1].t == demo.NOW  # today's value is from live prices
+    assert out.points[-2].t.date() == dt.date(2026, 12, 5)
+    # the sample data is fixed: the same numbers on every call and in every process
+    assert out.points[0].value == pytest.approx(10_573.43, abs=0.01)
 
 
-def test_long_ranges_are_thinned_but_keep_first_and_last_day():
+def test_the_sample_history_starts_at_zero_the_day_before_the_first_buy():
     out = demo.net_worth("All")
-    assert len(out.points) <= 241
-    assert out.points[-1].t.date() == dt.date(2026, 12, 6)
-    assert out.points[0].t.date() == dt.date(2026, 12, 6) - dt.timedelta(days=2199)
+    first_buy = dt.date(2026, 12, 6) - dt.timedelta(days=1100)
+    assert (out.points[0].t.date(), out.points[0].value) == (first_buy - dt.timedelta(days=1), 0)
+    assert out.summary is not None
+    # everything it is worth is either money added or gain: the rules hold on the sample
+    paid = demo.positions("All").paid
+    assert paid is not None and out.summary.added == pytest.approx(paid)
+    assert out.summary.change == STOCKS
+    assert 0 < out.summary.performance_pct < 100
+    assert demo.net_worth("5Y").summary == out.summary  # the account is three years old
+
+
+def test_the_positions_are_the_mockups_without_bitcoin():
+    out = demo.positions("6M")
+    assert [(r.name, r.ticker, round(r.value or 0)) for r in out.positions] == [
+        ("Nvidia", "NVDA", 4200),
+        ("Alphabet", "GOOGL", 3100),
+        ("AMD", "AMD", 2600),
+        ("Palantir", "PLTR", 2300),
+        ("CrowdStrike", "CRWD", 2100),
+        ("TSMC", "TSM", 1900),
+        ("Gold miners ETF", "GDX", 1200),
+        ("SpaceX", "SPCX", 900),
+        ("Anthropic", "ANT", 700),
+        ("Interactive Brokers", "IBKR", 100),
+    ]
+    assert out.net_worth == pytest.approx(STOCKS)
+    assert out.no_price == []
+    assert sum(r.share_pct or 0 for r in out.positions) == pytest.approx(100)
+    assert all(len(r.spark) >= 2 and r.paid and r.moved is not None for r in out.positions)
+    assert [(p.label, round(p.value)) for p in out.by_kind] == [
+        ("Companies", 17_900),
+        ("Funds", 1200),
+    ]
+    assert [(p.label, round(p.share_pct)) for p in out.by_currency] == [("US dollar", 100)]
+    assert out.concentration is not None
+    assert out.concentration.three_largest == ["Nvidia", "Alphabet", "AMD"]
+    assert out.concentration.equal_positions == pytest.approx(7.286, abs=0.001)
+
+
+def test_the_sample_buys_are_the_mockups():
+    out = demo.position("US67066G1040", "6M")
+    assert out is not None
+    assert (out.name, out.shares, out.buys_count, out.price) == ("Nvidia", 28, 4, 150)
+    assert [(b.day, b.shares) for b in out.buys] == [
+        (dt.date(2026, 10, 27), 4),  # 40 days back
+        (dt.date(2026, 7, 9), 8),
+        (dt.date(2025, 10, 12), 8),
+        (dt.date(2024, 6, 19), 8),  # 900 days back
+    ]
+    assert out.average_buy_price == pytest.approx((out.paid or 0) / 28)
+    assert [line.where for line in out.lines] == ["Nasdaq"]
+    assert out.points[-1].value == pytest.approx(150)
+    day = demo.position("US67066G1040", "1D")
+    assert day is not None and day.intraday and len(day.points) == 85
+    assert demo.position("US0000000000", "6M") is None
+
+
+def test_sample_positions_of_one_kind_move_together_as_in_the_mockup():
+    together = demo.positions("1Y").together
+    assert together is not None
+    value = {
+        (a, b): together.matrix[i][j]
+        for i, a in enumerate(together.tickers)
+        for j, b in enumerate(together.tickers)
+    }
+    assert value["NVDA", "NVDA"] is None
+    assert (value["NVDA", "AMD"] or 0) > 0.7  # chip makers move almost as one
+    assert (value["PLTR", "CRWD"] or 0) > 0.7
+    assert 0.45 < (value["NVDA", "GOOGL"] or 0) < 0.7
+    assert (value["GDX", "NVDA"] or 0) < 0.25  # the gold miners fund moves on its own
+    assert together.least == "Gold miners ETF"
+    assert set(together.most) <= {"Nvidia", "AMD", "TSMC", "Palantir", "CrowdStrike", "Anthropic"}
 
 
 def test_sample_runs_give_every_source_a_status():
