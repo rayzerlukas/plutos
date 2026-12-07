@@ -234,7 +234,7 @@ def create_api(
             return await settings_store.load(session)
 
     @api.put("/settings")
-    async def put_settings(body: settings_store.AppSettings) -> settings_store.AppSettings:
+    async def put_settings(body: settings_store.SettingsChange) -> settings_store.AppSettings:
         refuse_in_demo()
         async with sessions() as session:
             return await settings_store.save(session, body)

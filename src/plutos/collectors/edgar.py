@@ -30,6 +30,7 @@ nowhere else: not into a request's address, an error, a run's result or a log.
 """
 
 import datetime as dt
+import html.parser
 import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -54,6 +55,7 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 INDEX_URL = "https://www.sec.gov/Archives/edgar/data/{number}/{folder}/index.json"
+DOCUMENT_URL = "https://www.sec.gov/Archives/edgar/data/{number}/{folder}/{name}"
 
 PAUSE_SECONDS = 0.25
 """Waited after every request: at most four a second. EDGAR allows ten."""
@@ -417,6 +419,76 @@ def figures(body: Any, report: dt.date | None) -> list[Value]:
     return sorted(out, key=lambda v: (v.figure, v.end))
 
 
+def _host(address: Any) -> str | None:
+    """The host of an address as EDGAR writes it: `https://www.example.com/ir` is
+    `example.com`."""
+    if not isinstance(address, str):
+        return None
+    host = re.sub(r"^[a-z]+://", "", address.strip().lower()).split("/", 1)[0]
+    host = host.removeprefix("www.")
+    return host if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host) else None
+
+
+def websites(body: Any) -> str | None:
+    """The company's own sites from its submissions answer (`website` and
+    `investorWebsite`), hosts only and joined by commas; None if EDGAR names none."""
+    if not isinstance(body, dict):
+        return None
+    hosts: list[str] = []
+    for key in ("website", "investorWebsite"):
+        host = _host(body.get(key))
+        if host and host not in hosts:
+            hosts.append(host)
+    return ",".join(hosts) or None
+
+
+class _Text(html.parser.HTMLParser):
+    """A filing's page as readable text: one line per block or table row, cells
+    separated by " | ". Scripts, styles and the hidden tagging header are left out."""
+
+    BLOCK = frozenset(
+        {"p", "div", "tr", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "title"}
+    )
+    SKIP = frozenset({"script", "style", "ix:header", "head"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append(" | ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.SKIP and self.skip:
+            self.skip -= 1
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip:
+            self.out.append(data)
+
+
+def to_text(page: str) -> str:
+    """The text of a filing's HTML page, as a reader sees it."""
+    parser = _Text()
+    parser.feed(page)
+    parser.close()
+    lines: list[str] = []
+    for line in "".join(parser.out).replace("\xa0", " ").split("\n"):
+        line = re.sub(r"[ \t]+", " ", line)
+        line = re.sub(r"(\| )+\|", "|", line).strip(" |")
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
 # --- asking EDGAR ---
 
 _PRINTABLE = re.compile(r"^[\x20-\x7e]+$")
@@ -446,8 +518,8 @@ class Client:
         self._pause = pause
         self._base = base
 
-    async def _get(self, url: str) -> Any:
-        """The JSON answer, or None if EDGAR has nothing under this address (404)."""
+    async def _ask(self, url: str) -> httpx.Response | None:
+        """The answer, or None if EDGAR has nothing under this address (404)."""
         self._count()
         try:
             response = await self._http.get(stats.address(self._base, url), headers=self._headers)
@@ -466,6 +538,13 @@ class Client:
             raise Refused("SEC EDGAR's request limit is reached (HTTP status 429).")
         if response.status_code != 200:
             raise EdgarError(f"SEC EDGAR answered with HTTP status {response.status_code}.")
+        return response
+
+    async def _get(self, url: str) -> Any:
+        """The JSON answer, or None if EDGAR has nothing under this address (404)."""
+        response = await self._ask(url)
+        if response is None:
+            return None
         try:
             return response.json()
         except ValueError:
@@ -478,10 +557,19 @@ class Client:
             raise EdgarError("SEC EDGAR's list of companies was not readable.")
         return numbers
 
-    async def filings(self, cik: str) -> list[Filed] | None:
-        """The company's filings; None if EDGAR does not know the number."""
+    async def company(self, cik: str) -> tuple[list[Filed], str | None] | None:
+        """The company's filings and its own sites; None if EDGAR does not know the
+        number."""
         body = await self._get(SUBMISSIONS_URL.format(cik=cik))
-        return None if body is None else filings(body)
+        return None if body is None else (filings(body), websites(body))
+
+    async def document(self, cik: str, accession: str, name: str) -> str | None:
+        """A document of a filing as plain text; None if EDGAR does not have it."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or ".." in name:
+            return None
+        folder = accession.replace("-", "")
+        response = await self._ask(DOCUMENT_URL.format(number=int(cik), folder=folder, name=name))
+        return None if response is None else to_text(response.text)
 
     async def facts(self, cik: str) -> Any:
         """The company's tagged values; None if it has none."""
@@ -590,13 +678,17 @@ async def _collect_company(
 ) -> tuple[int, int]:
     """Filings and figures of one company; says how many filings were new and how many
     values are stored."""
-    found = await client.filings(cik)
-    if found is None:
+    answer = await client.company(cik)
+    if answer is None:
         raise EdgarError("SEC EDGAR does not know the company's number.")
+    found, sites = answer
     values = figures(await client.facts(cik), latest_report(found))
     async with sessions() as session:
         new = await _store_filings(session, company.isin, found)
         await _store_figures(session, company.isin, values)
+        paper = await session.get(Instrument, company.isin)
+        if paper is not None:
+            paper.website = sites
         await session.commit()
         waiting = (
             await session.scalars(

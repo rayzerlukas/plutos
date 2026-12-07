@@ -2,6 +2,8 @@
  "cik": "0000002488",
  "entityType": "operating",
  "sic": "3674",
+ "website": "https://www.sample-processors.example",
+ "investorWebsite": "",
  "sicDescription": "Semiconductors & Related Devices",
  "name": "ADVANCED MICRO DEVICES INC",
  "tickers": [

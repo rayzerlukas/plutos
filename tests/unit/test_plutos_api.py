@@ -100,14 +100,35 @@ async def test_invalid_keys_are_refused_without_echoing_the_value(api):
 # --- settings ---
 
 
+DEFAULTS = {
+    "price_refresh": "15min",
+    "dates_job": False,
+    "news_job": False,
+    "reads_job": False,
+    "claude_cap_usd": 150.0,
+}
+
+
 async def test_settings_default_and_survive_in_the_database(api, sessions, tmp_path):
-    assert (await api.get("/api/settings")).json() == {"price_refresh": "15min"}
+    # every Claude job is off until the owner switches it on
+    assert (await api.get("/api/settings")).json() == DEFAULTS
     saved = await api.put("/api/settings", json={"price_refresh": "daily"})
     assert saved.status_code == 200
+    assert saved.json() == DEFAULTS | {"price_refresh": "daily"}
     settings = Settings(data_dir=tmp_path, web_dir=tmp_path / "no-frontend")
     async with client_for(settings, sessions) as restarted:  # a new web process
-        assert (await restarted.get("/api/settings")).json() == {"price_refresh": "daily"}
+        assert (await restarted.get("/api/settings")).json()["price_refresh"] == "daily"
     assert (await api.put("/api/settings", json={"price_refresh": "5min"})).status_code == 422
+
+
+async def test_a_change_of_one_setting_leaves_the_others(api):
+    await api.put("/api/settings", json={"news_job": True, "claude_cap_usd": 40})
+    saved = (await api.put("/api/settings", json={"price_refresh": "60min"})).json()
+    assert saved == DEFAULTS | {"news_job": True, "claude_cap_usd": 40.0, "price_refresh": "60min"}
+    # the cap cannot be set above the monthly budget, and not below nothing
+    assert (await api.put("/api/settings", json={"claude_cap_usd": 201})).status_code == 422
+    assert (await api.put("/api/settings", json={"claude_cap_usd": -1})).status_code == 422
+    assert (await api.get("/api/settings")).json()["claude_cap_usd"] == 40.0
 
 
 # --- System page and the connection test ---

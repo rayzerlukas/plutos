@@ -13,16 +13,24 @@ prices the last full quarter hour, full hour or 22:30, depending on the refresh 
 on weekdays between 8:00 and 22:15. So a collector also runs soon after its key is typed
 in or after the server was off, and a failed run waits for the next moment instead of
 asking again every minute.
+
+Step 5 adds four jobs that have a switch in Settings (`JobInfo.switch`) and are never
+due while it is off: news from EODHD three times a day and, ten minutes later, the news
+job; the reads job once a day after the filings check, and every hour while requests
+are waiting at the Batch API; the dates job on Mondays, and again once a company has
+published results since its last run.
 """
 
 import datetime as dt
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos import jobs, runs, settings_store
 from plutos.common.logging import get_logger
 from plutos.config import Settings
+from plutos.db.models import ClaudeBatch, Filing, FilingKind
 from plutos.secrets import SecretStore
 from plutos.settings_store import PriceRefresh
 
@@ -34,6 +42,12 @@ DAILY_PRICES = dt.time(22, 30)
 """Xetra opens at 8:00 (Frankfurt) and the US exchanges close at 22:00, in the app's
 time zone (Europe/Berlin)."""
 STEP_MINUTES: dict[PriceRefresh, int | None] = {"15min": 15, "60min": 60, "daily": None}
+NEWS_SLOTS = (dt.time(7, 0), dt.time(13, 0), dt.time(19, 0))
+NEWS_LINK_AFTER = dt.timedelta(minutes=10)
+"""The news job starts this long after the news was fetched."""
+DATES_WEEKDAY = 1
+"""Monday."""
+BATCH_LOOK = dt.timedelta(hours=1)
 
 
 def last_daily(now: dt.datetime, at: dt.time) -> dt.datetime:
@@ -62,6 +76,19 @@ def last_price_slot(now: dt.datetime, refresh: PriceRefresh) -> dt.datetime:
     raise AssertionError("a week without a weekday")
 
 
+def last_slot(now: dt.datetime, slots: tuple[dt.time, ...]) -> dt.datetime:
+    """The last of several times of day, at or before `now`."""
+    return max(last_daily(now, slot) for slot in slots)
+
+
+def last_weekly(now: dt.datetime, weekday: int, at: dt.time) -> dt.datetime:
+    """The last time it was `at` on `weekday` (1 is Monday), at or before `now`."""
+    moment = last_daily(now, at)
+    while moment.isoweekday() != weekday:
+        moment -= dt.timedelta(days=1)
+    return moment
+
+
 def keys_set(secrets: SecretStore, job: str) -> bool:
     return all(secrets.status_of(name).is_set for name in jobs.JOB_INFO[job].needs)
 
@@ -70,21 +97,56 @@ async def due(
     session: AsyncSession, settings: Settings, secrets: SecretStore, now: dt.datetime
 ) -> list[str]:
     """The collectors to start now. `now` is in the app's time zone."""
-    refresh = (await settings_store.load(session)).price_refresh
+    chosen = await settings_store.load(session)
+    refresh = chosen.price_refresh
+    news_slot = last_slot(now, NEWS_SLOTS)
     moments = {
         jobs.IBKR_FLEX_REPORT: last_daily(now, settings.flex_time),
         jobs.PRICE_REFRESH: last_price_slot(now, refresh),
         jobs.FILINGS_CHECK: last_daily(now, settings.edgar_time),
         **dict.fromkeys(jobs.STATISTICS, last_daily(now, settings.statistics_time)),
+        jobs.NEWS_COLLECT: news_slot,
+        jobs.NEWS_LINK: last_slot(now - NEWS_LINK_AFTER, NEWS_SLOTS) + NEWS_LINK_AFTER,
+        jobs.REPORT_READS: last_daily(now, settings.reads_time),
+        jobs.DATES_LOOKUP: last_weekly(now, DATES_WEEKDAY, settings.dates_time),
     }
     out: list[str] = []
     for job, moment in moments.items():
+        switch = jobs.JOB_INFO[job].switch
+        if switch is not None and getattr(chosen, switch) is not True:
+            continue  # switched off in Settings: never due
         if not keys_set(secrets, job) or await runs.has_open(session, job):
             continue
         last = await runs.last_queued(session, job)
-        if last is None or last < moment:
+        if last is None or last < moment or await _again(session, job, last, now):
             out.append(job)
     return out
+
+
+async def _again(session: AsyncSession, job: str, last: dt.datetime, now: dt.datetime) -> bool:
+    """True if a job has a reason to run before its next moment on the clock."""
+    if job == jobs.DATES_LOOKUP:
+        return await _results_since(session, last)
+    if job == jobs.REPORT_READS:
+        return last < now - BATCH_LOOK and await _batch_open(session)
+    return False
+
+
+async def _results_since(session: AsyncSession, since: dt.datetime) -> bool:
+    """True if a company has published results since `since`: its next date is open."""
+    found = await session.scalar(
+        select(Filing.accession)
+        .where(Filing.kind == FilingKind.RESULTS, Filing.accepted_at > since)
+        .limit(1)
+    )
+    return found is not None
+
+
+async def _batch_open(session: AsyncSession) -> bool:
+    found = await session.scalar(
+        select(ClaudeBatch.id).where(ClaudeBatch.collected_at.is_(None)).limit(1)
+    )
+    return found is not None
 
 
 async def tick(

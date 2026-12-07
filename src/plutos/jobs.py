@@ -10,6 +10,12 @@
   collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
 - Step 4: `filings_check` asks SEC EDGAR once a day for the filings and the tagged
   figures of every company held. It needs the contact address EDGAR asks for.
+- Step 5: `news_collect` fetches news from EODHD, and three jobs call Claude:
+  `dates_lookup`, `news_link` and `report_reads` (`plutos.claude`). Each of the three
+  has a switch in Settings that is off until the owner turns it on (`JobInfo.switch`).
+  With its switch off a job is never scheduled, and started by hand it stops before it
+  reads the key or builds a client: nothing is sent to Claude. Ahead of every request
+  the monthly cap is checked (`plutos.claude.budget`). Demo mode runs none of them.
 """
 
 import asyncio
@@ -21,7 +27,8 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from plutos import backup, runs
+from plutos import backup, runs, settings_store
+from plutos.claude import budget, dates, news, reads
 from plutos.claude.client import ClaudeClient
 from plutos.collectors import (
     bls,
@@ -45,6 +52,10 @@ BACKUP = "backup"
 IBKR_FLEX_REPORT = "ibkr_flex_report"
 PRICE_REFRESH = "price_refresh"
 FILINGS_CHECK = "filings_check"
+NEWS_COLLECT = "news_collect"
+DATES_LOOKUP = "dates_lookup"
+NEWS_LINK = "news_link"
+REPORT_READS = reads.JOB
 NY_FED = "statistics_ny_fed"
 BLS = "statistics_bls"
 UMICH = "statistics_umich"
@@ -73,6 +84,9 @@ class JobInfo:
     """Id of the source the job talks to (`plutos.sources`), if any."""
     needs: tuple[str, ...] = ()
     """The keys (`plutos.secrets`) that must be set before the job is scheduled."""
+    switch: str | None = None
+    """The switch in Settings (`plutos.settings_store.AppSettings`) that must be on
+    before the job is scheduled; None for a job that has none."""
 
 
 JOB_INFO: dict[str, JobInfo] = {
@@ -83,6 +97,12 @@ JOB_INFO: dict[str, JobInfo] = {
     ),
     PRICE_REFRESH: JobInfo("Price refresh", "eodhd", ("eodhd_api_key",)),
     FILINGS_CHECK: JobInfo("Filings check", edgar.SOURCE, ("sec_contact",)),
+    NEWS_COLLECT: JobInfo("News collection", eodhd.SOURCE, ("eodhd_api_key",), "news_job"),
+    DATES_LOOKUP: JobInfo("Dates lookup", "claude", ("anthropic_api_key",), "dates_job"),
+    NEWS_LINK: JobInfo("News linking", "claude", ("anthropic_api_key",), "news_job"),
+    REPORT_READS: JobInfo(
+        "Report reads", "claude", ("anthropic_api_key", "sec_contact"), "reads_job"
+    ),
     NY_FED: JobInfo("US rate (New York Fed)", stats.SOURCE),
     BLS: JobInfo("US prices and unemployment (labour statistics office)", stats.SOURCE),
     UMICH: JobInfo("Consumer mood (University of Michigan)", stats.SOURCE),
@@ -188,6 +208,84 @@ async def filings_check(ctx: JobContext, run: RunHandle) -> None:
     run.warning = bool(outcome.failed)
 
 
+async def news_collect(ctx: JobContext, run: RunHandle) -> None:
+    (key,) = ctx.need(NEWS_COLLECT)
+    async with ctx.http() as http:
+        outcome = await eodhd.collect_news(ctx.sessions, eodhd.Client(http, key, run))
+    run.result = eodhd.news_summary(outcome)
+
+
+SWITCHED_OFF = "This job is switched off in Settings."
+NO_CLAUDE_IN_DEMO = "Demo mode runs no Claude jobs."
+
+
+async def claude_for(ctx: JobContext, job: str) -> ClaudeClient:
+    """The client for a Claude job, or the reason the job must not run.
+
+    The order matters: the switch is looked at first. With the switch off nothing else
+    happens: the key is not read and no client is built, so nothing can reach Claude.
+    The client that is returned checks the monthly cap ahead of every request.
+    """
+    if ctx.settings.demo:
+        raise JobError(NO_CLAUDE_IN_DEMO)
+    switch = JOB_INFO[job].switch
+    assert switch is not None
+    async with ctx.sessions() as session:
+        chosen = await settings_store.load(session)
+    if getattr(chosen, switch) is not True:
+        raise JobError(SWITCHED_OFF)
+    api_key = ctx.secrets.get("anthropic_api_key")
+    if not api_key:
+        raise JobError("No Claude API key is set.")
+    client = ctx.claude(api_key)
+    client.before = budget.guard(ctx.sessions, ZoneInfo(ctx.settings.timezone))
+    return client
+
+
+async def dates_lookup(ctx: JobContext, run: RunHandle) -> None:
+    client = await claude_for(ctx, DATES_LOOKUP)
+    now = dt.datetime.now(ZoneInfo(ctx.settings.timezone))
+    try:
+        outcome = await dates.run_job(ctx.sessions, client, run, now, now.date())
+    finally:
+        await client.close()
+    run.result = dates.summary(outcome)
+    run.warning = bool(outcome.failed)
+
+
+async def news_link(ctx: JobContext, run: RunHandle) -> None:
+    client = await claude_for(ctx, NEWS_LINK)
+    try:
+        outcome = await news.run_job(ctx.sessions, client, run, dt.datetime.now(dt.UTC))
+    finally:
+        await client.close()
+    run.result = news.summary(outcome)
+    run.warning = bool(outcome.failed)
+
+
+async def report_reads(ctx: JobContext, run: RunHandle) -> None:
+    client = await claude_for(ctx, REPORT_READS)
+    try:
+        contact = ctx.secrets.get("sec_contact")
+        if not contact:
+            raise JobError("The SEC contact is not set in Settings.")
+        async with ctx.http() as http:
+            filed = edgar.Client(
+                http,
+                contact,
+                count=lambda: run.count(edgar_requests=1),
+                pause=ctx.pause,
+                base=ctx.settings.edgar_base_url,
+            )
+            outcome = await reads.run_job(
+                ctx.sessions, client, run, filed.document, dt.datetime.now(dt.UTC)
+            )
+    finally:
+        await client.close()
+    run.result = reads.summary(outcome)
+    run.warning = bool(outcome.rejected)
+
+
 def _statistics(collector: stats.Collector) -> Job:
     """The job of one statistics office: ask, store what it published, say the newest."""
 
@@ -210,5 +308,9 @@ JOBS: dict[str, Job] = {
     IBKR_FLEX_REPORT: ibkr_flex_report,
     PRICE_REFRESH: price_refresh,
     FILINGS_CHECK: filings_check,
+    NEWS_COLLECT: news_collect,
+    DATES_LOOKUP: dates_lookup,
+    NEWS_LINK: news_link,
+    REPORT_READS: report_reads,
     **{name: _statistics(collector) for name, collector in STATISTICS.items()},
 }
