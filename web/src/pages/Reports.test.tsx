@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../App";
-import { META, NO_READ, READ, REPORTS, renderAt, stubApi } from "../test/api";
+import { META, NO_READ, READ, REPORTS, renderAt, stubApi, WATCHED_READ } from "../test/api";
 
 const routes = () => ({
   "GET /api/meta": META,
@@ -68,6 +68,7 @@ describe("the Reports page", () => {
     expect(read.querySelector(".trail")).toHaveTextContent(
       "Results out 19 NovFull report filed 20 NovRead written 21 Nov, 06:00",
     );
+    expect(inside.queryByText("Full report not filed yet")).not.toBeInTheDocument();
     const verdict = inside.getByText("A record quarter on data-centre demand.");
     expect(verdict).toHaveAttribute("title", "the exact words of the document");
 
@@ -125,6 +126,55 @@ describe("the Reports page", () => {
       "Revenue rose on data-centre sales. Supply was the limit, not demand. The next quarter is guided higher.",
     );
     expect(read.querySelectorAll(".reading span[title]")).toHaveLength(3);
+  });
+
+  it("says that the full report is not filed yet for a read from the announcement", async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/reports/{isin}": { ...READ, report_filed: null, report_url: null },
+    });
+    renderAt("/reports", <App />);
+    const read = await screen.findByRole("region", { name: "The read of Alpha Chips" });
+    expect(read.querySelector(".trail")).toHaveTextContent(
+      "Results out 19 NovRead written 21 Nov, 06:00Full report not filed yet",
+    );
+    expect(within(read).queryByText("Full report filed")).not.toBeInTheDocument();
+    expect(within(read).getByText("Full report not filed yet").closest("li")).toHaveClass("open");
+  });
+
+  it("lists a watched company after the ones held, without a share of net worth", async () => {
+    const [alpha] = REPORTS.lanes;
+    if (!alpha) throw new Error("the fixture has no lane");
+    stubApi({
+      ...routes(),
+      "GET /api/reports": {
+        ...REPORTS,
+        lanes: [
+          ...REPORTS.lanes,
+          {
+            ...alpha,
+            isin: "US0000000009",
+            name: "Gamma Software",
+            ticker: "GMS",
+            watched: true,
+            share_pct: null,
+            position_eur: null,
+          },
+        ],
+      },
+      "GET /api/reports/{isin}": WATCHED_READ,
+    });
+    renderAt("/reports/US0000000009", <App />);
+    const season = await section("This season");
+    const lane = within(season).getByRole("link", { name: /Gamma Software/ });
+    expect(lane).toHaveTextContent("Gamma SoftwareGMS · Watchlist19 Nov▲Did more−2.5%25 Feb 2027");
+    expect(lane).not.toHaveTextContent("€");
+
+    const read = await screen.findByRole("region", { name: "The read of Gamma Software" });
+    expect(within(read).getByRole("link", { name: "Open the watchlist page" })).toHaveAttribute(
+      "href",
+      "/watchlist/US0000000009",
+    );
   });
 
   it('says "Not available" for a company without a read', async () => {

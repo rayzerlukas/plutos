@@ -46,6 +46,7 @@ def test_the_export_needs_no_database_and_lists_every_route(tmp_path):
         "/api/watchlist/lookup",
         "/api/watchlist/{isin}",
         "/api/watchlist/{isin}/brief",
+        "/api/watchlist/{isin}/figures",
     ]
 
 

@@ -1,6 +1,7 @@
 // Words and geometry for what the reads job stored: how a quarter stood against the
 // company's own guidance, and where the marks of the small plots sit.
-import type { Kept, Reaction, Verdict } from "../api/client";
+import type { Changed, Kept, Reaction, Verdict } from "../api/client";
+import { amount, pct, percent, points } from "../format";
 
 export const VERDICTS: Record<Verdict, { symbol: string; short: string; long: string }> = {
   more: { symbol: "▲", short: "Did more", long: "Did more than it said" },
@@ -16,6 +17,78 @@ export const KEPT: Record<Kept["verdict"], { symbol: string; word: string; tone:
 };
 
 const percentOf = (share: number) => `${(share * 100).toFixed(1)}%`;
+
+export type ChangedLine = { label: string; text: string | null; missing: string };
+
+/**
+ * The lines of "What changed since last quarter". A line without text says what is
+ * missing: a figure is "Not available", a range the company did not give "Not reported".
+ */
+export function changedLines(changed: Changed, currency: string | null): ChangedLine[] {
+  const range = (unit: "money" | "percent", low: number, high: number) =>
+    unit === "money"
+      ? `${amount(low, currency)} to ${amount(high, currency)}`
+      : `${percent(low)} to ${percent(high)}`;
+  const against = [
+    changed.revenue_on_quarter_pct === null
+      ? null
+      : `${pct(changed.revenue_on_quarter_pct)} on the previous quarter`,
+    changed.revenue_on_year_pct === null
+      ? null
+      : `${pct(changed.revenue_on_year_pct)} on a year ago`,
+  ].filter((part) => part !== null);
+  const lines: ChangedLine[] = [
+    {
+      label: "Revenue",
+      text:
+        changed.revenue === null
+          ? null
+          : `${amount(changed.revenue, currency)}${against.length ? `, ${against.join(" and ")}` : ""}.`,
+      missing: "Not available",
+    },
+    {
+      label: "Operating margin",
+      text:
+        changed.operating_margin === null
+          ? null
+          : changed.operating_margin_points === null
+            ? `${percent(changed.operating_margin)}.`
+            : `${percent(changed.operating_margin)}, ${points(changed.operating_margin_points)} on a year ago.`,
+      missing: "Not available",
+    },
+    {
+      label: "Free cash flow",
+      text:
+        changed.free_cash_flow === null
+          ? null
+          : changed.free_cash_flow_margin === null
+            ? `${amount(changed.free_cash_flow, currency)} in the quarter.`
+            : `${amount(changed.free_cash_flow, currency)} in the quarter, ${percent(changed.free_cash_flow_margin)} of revenue.`,
+      missing: "Not available",
+    },
+  ];
+  for (const move of changed.guidance) {
+    const now = range(move.unit, move.low, move.high);
+    lines.push({
+      label: move.label,
+      text:
+        move.was_low === null || move.was_high === null
+          ? `${now}.`
+          : `${now}, against ${range(move.unit, move.was_low, move.was_high)} a quarter ago.`,
+      missing: "Not reported",
+    });
+  }
+  if (changed.guidance.length === 0) {
+    lines.push({ label: "Guidance for next quarter", text: null, missing: "Not reported" });
+  }
+  return lines;
+}
+
+/** How high each bar stands, the largest filling the box; no bar is lower than 4%. */
+export function barHeights(values: number[]): string[] {
+  const top = Math.max(...values, 0);
+  return values.map((value) => `${Math.max(4, top > 0 ? (value / top) * 100 : 0).toFixed(1)}%`);
+}
 
 /**
  * Where the band (what the company said) and the mark (what it did) sit on a line that

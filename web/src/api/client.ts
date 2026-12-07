@@ -39,6 +39,7 @@ export type Reports = Schemas["ReportsOut"];
 export type Lane = Schemas["LaneOut"];
 export type Read = Schemas["ReadOut"];
 export type Kept = Schemas["KeptOut"];
+export type Changed = Schemas["ChangedOut"];
 export type Reaction = Schemas["ReactionOut"];
 export type Verdict = NonNullable<Read["word"]>;
 export type CostDay = Schemas["CostDay"];

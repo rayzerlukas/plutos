@@ -173,6 +173,12 @@ class Instrument(Base):
     website: Mapped[str | None] = mapped_column(String(128))
     """The company's own site as SEC EDGAR names it, host only (`example.com`); the
     dates job searches there and nowhere else. Null where EDGAR names none."""
+    industry_code: Mapped[str | None] = mapped_column(String(4))
+    """The company's industry code (SIC) as SEC EDGAR names it, e.g. `3674`.
+    `plutos.labels` turns it into the sector."""
+    address_code: Mapped[str | None] = mapped_column(String(2))
+    """EDGAR's code for the state or country of the company's business address, e.g.
+    `CA` or `F5`. `plutos.labels` turns it into the country."""
 
 
 class Listing(Base):
@@ -283,6 +289,18 @@ class Quote(Base):
     price: Mapped[Decimal] = mapped_column(Amount)
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     """The time of the quote, as the source states it."""
+
+
+class PriceMoment(Base):
+    """A price during a day: every quote a price fetch brought, by the time the source
+    states for it. A fetch that brings the same quote again (the exchange is closed)
+    stores nothing new. Kept for a week; the range "1D" is drawn from these."""
+
+    __tablename__ = "price_moments"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    price: Mapped[Decimal] = mapped_column(Amount)
 
 
 class ExchangeRate(Base):
@@ -466,6 +484,10 @@ class Read(Base):
     stands in one of the two documents and its headline numbers equal EDGAR's. A row
     without a layout records that the quarter was tried and why nothing was stored, so
     it is not tried, and paid for, without end.
+
+    A read is first written from the results announcement alone (`report_accession` is
+    null) and written again once the report is filed. If that second read fails a
+    check, the first one stays.
     """
 
     __tablename__ = "reads"
@@ -474,13 +496,17 @@ class Read(Base):
     period_end: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     """The last day of the quarter the read is about."""
     results_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
-    report_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
-    """The two filings it was written from; their text is in `filing_texts`."""
+    report_accession: Mapped[str | None] = mapped_column(ForeignKey("filings.accession"))
+    """The filings it was written from; their text is in `filing_texts`. Without a report
+    it was written from the announcement alone."""
     layout: Mapped[dict[str, Any] | None] = mapped_column(JsonValue)
     model: Mapped[str] = mapped_column(String(64))
     written_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     """When the read was written, or last tried."""
     attempts: Mapped[int] = mapped_column(default=1)
+    """Tries from the documents named above."""
+    refresh_attempts: Mapped[int] = mapped_column(default=0)
+    """Tries to write the read again with the report that stored nothing."""
     error: Mapped[str | None] = mapped_column(Text)
     """Why the last try stored no read."""
 

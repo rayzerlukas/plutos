@@ -399,6 +399,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist/{isin}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watched Figures */
+        get: operations["watched_figures_api_watchlist__isin__figures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -431,6 +448,16 @@ export interface components {
              * @default false
              */
             reads_job: boolean;
+        };
+        /** BarOut */
+        BarOut: {
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Revenue */
+            revenue: number;
         };
         /** Buy */
         Buy: {
@@ -511,6 +538,30 @@ export interface components {
             /** Value */
             value?: number | null;
         };
+        /**
+         * ChangedOut
+         * @description "What changed since last quarter": the read's quarter against the one before and
+         *     the one a year before, and the new guidance against the last. All of it is computed
+         *     from what is stored; None means "Not available".
+         */
+        ChangedOut: {
+            /** Free Cash Flow */
+            free_cash_flow: number | null;
+            /** Free Cash Flow Margin */
+            free_cash_flow_margin: number | null;
+            /** Guidance */
+            guidance: components["schemas"]["RangeMoveOut"][];
+            /** Operating Margin */
+            operating_margin: number | null;
+            /** Operating Margin Points */
+            operating_margin_points: number | null;
+            /** Revenue */
+            revenue: number | null;
+            /** Revenue On Quarter Pct */
+            revenue_on_quarter_pct: number | null;
+            /** Revenue On Year Pct */
+            revenue_on_year_pct: number | null;
+        };
         /** ComingEvent */
         ComingEvent: {
             /**
@@ -533,6 +584,11 @@ export interface components {
              * @enum {string}
              */
             type: "Earnings" | "Big picture";
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Weight Pct */
             weight_pct: number | null;
         };
@@ -751,6 +807,11 @@ export interface components {
             share_pct: number | null;
             /** Ticker */
             ticker: string | null;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Word */
             word: ("more" | "as_said" | "short" | "none") | null;
         };
@@ -821,6 +882,8 @@ export interface components {
             month: string;
             /** Rate */
             rate: number | null;
+            /** Rate Low */
+            rate_low: number | null;
         };
         /** Named */
         Named: {
@@ -828,6 +891,11 @@ export interface components {
             isin: string;
             /** Name */
             name: string;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
         };
         /** NetWorthOut */
         NetWorthOut: {
@@ -939,7 +1007,7 @@ export interface components {
         };
         /**
          * PositionBriefOut
-         * @description What the Claude jobs stored about one position.
+         * @description What the Claude jobs stored about one position, or about one watched listing.
          */
         PositionBriefOut: {
             news: components["schemas"]["NewsOut"];
@@ -956,6 +1024,8 @@ export interface components {
             buys_count: number;
             /** Change Pct */
             change_pct: number | null;
+            /** Country */
+            country: string | null;
             /** Gain */
             gain: number | null;
             /** Gain Pct */
@@ -984,6 +1054,8 @@ export interface components {
              * @enum {string}
              */
             range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Sector */
+            sector: string | null;
             /** Share Pct */
             share_pct: number | null;
             /** Shares */
@@ -1012,6 +1084,8 @@ export interface components {
             name: string;
             /** Paid */
             paid: number | null;
+            /** Sector */
+            sector: string | null;
             /** Share Pct */
             share_pct: number | null;
             /** Spark */
@@ -1025,10 +1099,14 @@ export interface components {
         PositionsOut: {
             /** Available */
             available: boolean;
+            /** By Country */
+            by_country: components["schemas"]["SplitPart"][];
             /** By Currency */
             by_currency: components["schemas"]["SplitPart"][];
             /** By Kind */
             by_kind: components["schemas"]["SplitPart"][];
+            /** By Sector */
+            by_sector: components["schemas"]["SplitPart"][];
             /** By Size */
             by_size: components["schemas"]["SplitPart"][];
             concentration: components["schemas"]["Concentration"] | null;
@@ -1036,6 +1114,7 @@ export interface components {
             gain: number | null;
             /** Gain Pct */
             gain_pct: number | null;
+            largest_sector: components["schemas"]["SplitPart"] | null;
             /** Moved */
             moved: number | null;
             /** Net Worth */
@@ -1052,6 +1131,28 @@ export interface components {
              */
             range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
             together: components["schemas"]["Together"] | null;
+        };
+        /**
+         * RangeMoveOut
+         * @description A range the company gave for the next quarter, beside the one it gave a quarter
+         *     earlier for the quarter this read is about.
+         */
+        RangeMoveOut: {
+            /** High */
+            high: number;
+            /** Label */
+            label: string;
+            /** Low */
+            low: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "money" | "percent";
+            /** Was High */
+            was_high: number | null;
+            /** Was Low */
+            was_low: number | null;
         };
         /** RangeOut */
         RangeOut: {
@@ -1094,6 +1195,7 @@ export interface components {
         ReadOut: {
             /** Available */
             available: boolean;
+            changed?: components["schemas"]["ChangedOut"] | null;
             /**
              * Connections
              * @default []
@@ -1172,11 +1274,21 @@ export interface components {
             /** Results Url */
             results_url?: string | null;
             /**
+             * Revenue Bars
+             * @default []
+             */
+            revenue_bars: components["schemas"]["BarOut"][];
+            /**
              * Segments
              * @default []
              */
             segments: components["schemas"]["SegmentOut"][];
             verdict?: components["schemas"]["Statement"] | null;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
             /** Word */
             word?: ("more" | "as_said" | "short" | "none") | null;
             /** Written At */
@@ -1194,6 +1306,11 @@ export interface components {
             kept: number;
             /** Name */
             name: string;
+            /**
+             * Watched
+             * @default false
+             */
+            watched: boolean;
         };
         /** RegionOut */
         RegionOut: {
@@ -1207,6 +1324,7 @@ export interface components {
             /** Name */
             name: string;
             rate: components["schemas"]["Latest"] | null;
+            rate_low: components["schemas"]["Latest"] | null;
         };
         /** ReportsOut */
         ReportsOut: {
@@ -1481,10 +1599,6 @@ export interface components {
             spark: number[];
             /** Ticker */
             ticker: string;
-        };
-        /** WatchedBriefOut */
-        WatchedBriefOut: {
-            news: components["schemas"]["NewsOut"];
         };
         /** WatchedOut */
         WatchedOut: {
@@ -2283,7 +2397,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WatchedBriefOut"];
+                    "application/json": components["schemas"]["PositionBriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watched_figures_api_watchlist__isin__figures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiguresOut"];
                 };
             };
             /** @description Validation Error */

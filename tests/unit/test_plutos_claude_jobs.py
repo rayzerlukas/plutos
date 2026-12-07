@@ -16,10 +16,12 @@ from plutos.db.models import (
     ComingDate,
     Filing,
     FilingKind,
+    Instrument,
     Kind,
     NewsItem,
     Run,
     RunStatus,
+    Watched,
 )
 from plutos.secrets import SecretStore
 
@@ -31,6 +33,7 @@ CLAUDE_JOBS = {
 }
 ALL_KEYS = ("anthropic_api_key", "sec_contact", "eodhd_api_key")
 NVIDIA = "US67066G1040"
+WATCHED, GONE = "US0079031078", "US0000000099"
 
 
 def at(day: int, hour: int, minute: int = 0) -> dt.datetime:
@@ -223,6 +226,43 @@ async def test_dates_are_looked_up_on_mondays_and_after_a_company_has_reported(
     assert await tick(at(13, 23)) == []
     assert await tick(at(14, 6, 19)) == []
     assert await tick(at(14, 6, 20)) == [jobs.DATES_LOOKUP]  # the next Monday
+
+    # an announcement of something that is neither held nor watched (sold since, or
+    # taken off the watchlist) opens no date
+    async with sessions() as session:
+        session.add(Instrument(isin=GONE, name="Sold Since", kind=Kind.COMPANY))
+        await session.flush()
+        session.add(
+            Filing(
+                accession="0000009999-26-012001",
+                isin=GONE,
+                kind=FilingKind.RESULTS,
+                form="8-K",
+                filed=dt.date(2026, 12, 15),
+                accepted_at=at(15, 10, 5),
+            )
+        )
+        await session.commit()
+    assert await tick(at(15, 10, 6)) == []
+
+    # the announcement of a watched company opens its date like one of a company held
+    async with sessions() as session:
+        session.add(Instrument(isin=WATCHED, name="AMD", kind=Kind.COMPANY))
+        session.add(Watched(isin=WATCHED, symbol="AMD.US", exchange="US", currency="USD"))
+        await session.flush()
+        session.add(
+            Filing(
+                accession="0000002488-26-012001",
+                isin=WATCHED,
+                kind=FilingKind.RESULTS,
+                form="8-K",
+                filed=dt.date(2026, 12, 15),
+                accepted_at=at(15, 22, 5),
+            )
+        )
+        await session.commit()
+    assert await tick(at(15, 22, 6)) == [jobs.DATES_LOOKUP]
+    assert await tick(at(15, 22, 7)) == []
 
     # a results announcement arrives: the next date is open again
     async with sessions() as session:

@@ -15,8 +15,9 @@ messages and docs are in English.
 - `docs/build-plan.md` is the decided design and the build order (steps 0 to 6). Build
   only the current step; do not create tables, collectors or pages of later steps. If the
   plan seems wrong or unclear, say so; do not work around it.
-- `design/mockup/` is the look (17 `*.dc.html` pages). It is a reference, not code: do
-  not edit it. Where mockup and plan differ, the plan wins.
+- The built app is the look from now on. `design/mockup/` (17 `*.dc.html` pages) is where
+  it came from: it is not updated and not code, so do not edit it. Where the mockup and
+  the plan or the app differ, the plan and the app win.
 
 ## Rules that hold everywhere
 - **Pull only.** No notifications of any kind.
@@ -33,6 +34,10 @@ messages and docs are in English.
 - **No flags, no explainer blocks** in the pages.
 - **Tests never call a real source.** They run on recorded or made-up answers, and need
   no network and no key.
+- **Public repository.** This repository is public. Nothing of the owner's is in it: no
+  key, account number, address or real amount, and no statement of what the owner holds.
+  The owner's own configuration lives in the app's data folder, never here. Sample data,
+  tests and examples are made up.
 
 ## Secrets
 - Keys, tokens and the wallet's public key are typed into the Settings page and stored in
@@ -78,11 +83,18 @@ messages and docs are in English.
   never into a branch for one company. The first listed tag a company uses gives the
   figure, unless its newest period is older than the company's latest report.
   `overrides` reads
-  `config/listing_overrides.yaml`: the only way a line gets a price from another
-  listing than ISIN plus held exchange gives.
+  `<data dir>/listing_overrides.yaml`, the owner's own list: the only way a line gets
+  a price from another listing than ISIN plus held exchange gives. The repository
+  ships an example of the layout (`config/listing_overrides.yaml`) that is never read.
+- `plutos.labels` – sector and country of a company: the two tables that turn EDGAR's
+  industry code (SIC) and the code of its business address into one of the Market
+  page's eleven sectors and into a country. Valid for all companies: a new code goes
+  into a table, never into a branch for one company; an unknown code is "Not available"
+  and named in the result of the filings run.
 - `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
   day by day, added by you, paid first in first out, what moves together, a figure's
-  single quarter out of sums since the start of the year). Every rule
+  single quarter out of sums since the start of the year, the course of a day for the
+  range "1D" out of the prices every fetch stored). Every rule
   has a hand-calculated example in `tests/unit/test_plutos_rules.py`; change both
   together.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position
@@ -91,8 +103,13 @@ messages and docs are in English.
 - `plutos.watchlist` – what is watched without being owned: the lookup at EODHD (which
   listings can be added is decided by kind and exchange, with the reason shown for the
   rest), add, remove, and the watchlist rows and the page of one watched listing, built
-  from `Portfolio.watched`. Something watched gets prices and news like a position, has
-  no buys and no value, and never counts into net worth. The lookup and the add are the
+  from `Portfolio.watched`. Something watched gets prices and news like a position. A
+  watched company is treated like one held: the filings check, the "Key figures" card
+  (`Company.held` is False: no row about the owner's dividends), the next report date
+  and the reads (`claude.holdings.followed` is every company held or watched; the dates
+  job and the reads job take it, and a read names only positions held as connected).
+  Only what needs a purchase stays empty (value, gain, dividends, buys), and nothing
+  watched ever counts into net worth. The lookup and the add are the
   one place where the web process asks a source itself; each is recorded as a run.
 - `plutos.backup` – the daily backup and `check`, which restores today's backup into
   an empty database, compares every table and removes the copy
@@ -111,10 +128,13 @@ messages and docs are in English.
   Before changing this, check the current SDK and prices in the official Anthropic
   documentation; do not write them from memory.
   The three Claude jobs live here, one module each: `dates` (web search on the
-  organisation's own site, then the fixed layout; the events of the economy calendar
-  are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
+  organisation's own site and, for a company, the three release services in
+  `dates.WIRES`, then the fixed layout; no other host is searched or accepted; the
+  events of the economy calendar are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
   results announcement and the quarterly report from EDGAR; directly for the latest
-  quarter, through the Batch API for the seven before). Each answer has a `Layout`
+  quarter, through the Batch API for the seven before; a read is written from the
+  announcement as soon as it is out and written again when the report follows, and a
+  second read that fails a check leaves the first). Each answer has a `Layout`
   (a pydantic model sent as JSON schema); a declined, cut-off or non-matching answer
   fails the job and stores nothing. What a rule can check is checked in code after
   the answer: a date in the past or from a foreign address becomes "not announced", a
@@ -127,11 +147,13 @@ messages and docs are in English.
   up", the economy calendar, the next report date and the news blocks.
   `plutos.reports` – the same for the reads: the Reports page (the season, the read,
   "Do they keep their word?") and the read, outlook and connections of a position
-  page. Both take one object of plain values, filled by `load` or by `plutos.demo`;
+  page, with "What changed since last quarter" and the revenue bars (`changed`,
+  `revenue_bars`: rules on the stored figures and the stored reads' ranges). Both take one object of plain values, filled by `load` or by `plutos.demo`;
   neither calls Claude.
 - `plutos.demo` – demo mode (`PLUTOS_DEMO=true`): the mockup's sample data behind the
   same API, read only, including dates, news and reads. It runs no job and never calls
-  Claude. Tests, screenshots and anything shown in public use it.
+  Claude. It is for development, tests and screenshots: there is no public demo, and
+  the released stack (`docker-compose.prod.yml`) has no switch for it.
 - `web/` – the frontend. `src/api/schema.d.ts` is generated from the backend, never
   edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
   two-point measuring) for every page; `src/components/rates.ts` is the geometry of

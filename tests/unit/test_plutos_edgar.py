@@ -27,6 +27,7 @@ from plutos.db.models import (
     Kind,
     Listing,
     Position,
+    Watched,
 )
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
@@ -75,7 +76,8 @@ def test_every_figure_has_its_tags_and_no_tag_serves_two_figures():
     assert list(edgar.FIGURES) == [
         "revenue", "gross_profit", "operating_income", "net_income", "eps",
         "operating_cash_flow", "capital_spending", "research", "stock_pay", "shares", "cash",
-        "debt", "buybacks", "dividends_paid", "orders_signed",
+        "cash_and_investments", "short_term_investments", "debt", "current_assets",
+        "current_liabilities", "buybacks", "dividends_paid", "orders_signed",
     ]  # fmt: skip
     ids = [tag.id for tags in edgar.FIGURES.values() for tag in tags]
     assert len(ids) == len(set(ids))
@@ -90,6 +92,106 @@ def test_every_figure_has_its_tags_and_no_tag_serves_two_figures():
     assert shapes["us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding"] is Shape.AVERAGE
     assert shapes["dei:EntityCommonStockSharesOutstanding"] is Shape.COVER
     assert shapes["us-gaap:LongTermDebt"] is Shape.BALANCE
+    # the wider line stands before the narrower one
+    assert [tag.id for tag in edgar.FIGURES["debt"]] == [
+        "us-gaap:DebtLongtermAndShorttermCombinedAmount",
+        "us-gaap:LongTermDebt",
+        "us-gaap:LongTermDebtNoncurrent",
+    ]
+    for figure in ("cash_and_investments", "short_term_investments", "current_assets",
+                   "current_liabilities"):  # fmt: skip
+        assert {tag.shape for tag in edgar.FIGURES[figure]} == {Shape.BALANCE}
+
+
+def quarter_facts(tags: dict[str, list[tuple[str | None, str, int]]]) -> dict[str, Any]:
+    """A made-up company's tagged values in EDGAR's layout: per tag its periods as
+    (start, end, millions), all from the report for the quarter to 30 September 2026."""
+    return {
+        "facts": {
+            "us-gaap": {
+                name: {
+                    "units": {
+                        "USD": [
+                            {
+                                **({"start": start} if start else {}),
+                                "end": end,
+                                "val": value * M,
+                                "accn": "0009999999-26-000001",
+                                "fy": 2026,
+                                "fp": "Q3",
+                                "form": "10-Q",
+                                "filed": "2026-11-02",
+                            }
+                            for start, end, value in periods
+                        ]
+                    }
+                }
+                for name, periods in tags.items()
+            }
+        }
+    }
+
+
+def test_a_company_that_reports_all_revenue_and_a_part_of_it_gets_the_total():
+    # a broker: commissions are "revenue from contracts with customers", interest is
+    # not; the whole stands under `Revenues`
+    third = ("2026-07-01", "2026-09-30")
+    second = ("2026-04-01", "2026-06-30")
+    facts = quarter_facts(
+        {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": [(*second, 500), (*third, 520)],
+            "Revenues": [(*second, 1400), (*third, 1480)],
+        }
+    )
+    values = edgar.figures(facts, day("2026-09-30"))
+    revenue = {v.end: v for v in values if v.figure == "revenue"}
+    assert {v.tag for v in revenue.values()} == {"us-gaap:Revenues"}
+    assert [v.value / M for v in revenue.values()] == [1400, 1480]
+    # the same whichever of the two EDGAR lists first
+    facts["facts"]["us-gaap"] = dict(reversed(facts["facts"]["us-gaap"].items()))
+    again = edgar.figures(facts, day("2026-09-30"))
+    assert [(v.tag, v.value) for v in again] == [(v.tag, v.value) for v in values]
+    # a company that reports only the part has only the part: no total is made up
+    del facts["facts"]["us-gaap"]["Revenues"]
+    part = [v for v in edgar.figures(facts, day("2026-09-30")) if v.figure == "revenue"]
+    assert {v.tag for v in part} == {"us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"}
+    assert [v.value / M for v in part] == [500, 520]
+
+
+def test_all_debt_in_one_line_is_taken_before_long_term_debt_alone():
+    end = (None, "2026-09-30")
+    facts = quarter_facts(
+        {
+            "Revenues": [("2026-07-01", "2026-09-30", 1480)],  # the quarter the lines end
+            "LongTermDebtNoncurrent": [(*end, 700)],
+            "LongTermDebt": [(*end, 800)],
+            "DebtLongtermAndShorttermCombinedAmount": [(*end, 950)],
+        }
+    )
+    debt = [v for v in edgar.figures(facts, day("2026-09-30")) if v.figure == "debt"]
+    assert [(v.tag, v.value / M) for v in debt] == [
+        ("us-gaap:DebtLongtermAndShorttermCombinedAmount", 950)
+    ]
+    del facts["facts"]["us-gaap"]["DebtLongtermAndShorttermCombinedAmount"]
+    debt = [v for v in edgar.figures(facts, day("2026-09-30")) if v.figure == "debt"]
+    assert [(v.tag, v.value / M) for v in debt] == [("us-gaap:LongTermDebt", 800)]
+
+
+def test_the_wider_balance_sheet_lines_are_read_where_a_company_reports_them():
+    full = read(FULL)
+    assert millions(full["current_assets"])[-1] == 66000
+    assert millions(full["current_liabilities"])[-1] == 22000
+    assert "cash_and_investments" not in full and "short_term_investments" not in full
+    total = read(NO_GROSS_PROFIT)
+    assert millions(total["cash_and_investments"])[-1] == 98000
+    assert millions(total["cash"])[-1] == 56000
+    parts = read(REVENUE_TAG_CHANGED)
+    assert {v.tag for v in parts["short_term_investments"].values()} == {
+        "us-gaap:ShortTermInvestments"
+    }
+    assert millions(parts["short_term_investments"])[-1] == 2200
+    # a broker's balance sheet has no "current" part
+    assert "current_assets" not in read(BROKER)
 
 
 def test_three_companies_report_revenue_under_three_different_tags():
@@ -432,6 +534,28 @@ async def filings_of(sessions, isin: str, kind: FilingKind) -> list[Filing]:
         return list(rows.all())
 
 
+async def watch(sessions, isin: str, name: str, main: str, kind: Kind = Kind.COMPANY) -> None:
+    """Put something on the watchlist, as the Positions page does."""
+    async with sessions() as session:
+        session.add(Instrument(isin=isin, name=name, kind=kind, main_symbol=main))
+        session.add(Watched(isin=isin, symbol=main, exchange="US", currency="USD"))
+        await session.commit()
+
+
+async def test_a_watched_company_is_asked_like_a_held_one(held, tmp_path, fake_edgar):
+    await watch(held, "US0079031078", "AMD", "AMD.US")
+    await watch(held, "IE00B4L5Y983", "A watched fund", "IWDA.US", Kind.FUND)
+    run = await check(held, tmp_path, fake_edgar)
+    assert (run.result or "").startswith("5 companies checked")
+    assert len(fake_edgar.asked("/submissions/")) == 5
+    amd = await figures_of(held, "US0079031078")
+    assert amd["revenue"] and amd["cash"]
+    assert await filings_of(held, "US0079031078", FilingKind.REPORT)
+    async with held() as session:
+        fund = await session.get_one(Instrument, "IE00B4L5Y983")
+        assert fund.cik is None  # a fund is not a company: nothing is asked about it
+
+
 async def test_a_run_stores_numbers_filings_and_figures(held, tmp_path, fake_edgar):
     run = await check(held, tmp_path, fake_edgar)
     assert run.result == "4 companies checked, 57 new filings"
@@ -718,6 +842,62 @@ async def test_the_sites_are_stored_with_the_company(held, tmp_path, fake_edgar)
         alphabet = await session.get_one(Instrument, "US02079K3059")
     assert nvidia.website == "sample-chips.example,investor.sample-chips.example"
     assert alphabet.website is None
+
+
+# --- step 7: the industry code and the code of the address ---
+
+
+def test_the_industry_code_and_the_address_code_come_from_the_list_of_filings():
+    nvidia = sample(f"submissions_CIK{FULL}.json")
+    assert (edgar.industry(nvidia), edgar.address_code(nvidia)) == ("3674", "CA")
+    abroad = sample(f"submissions_CIK{YEARLY}.json")
+    assert (edgar.industry(abroad), edgar.address_code(abroad)) == ("3674", "F5")
+    # a company without an address at EDGAR
+    no_address = sample(f"submissions_CIK{OTHER_REVENUE_TAG}.json")
+    assert (edgar.industry(no_address), edgar.address_code(no_address)) == ("7372", None)
+    assert edgar.industry({"sic": "100"}) == "0100"
+    assert edgar.industry({"sic": 3674}) == "3674"
+    for body in ({}, [], {"sic": ""}, {"sic": "36745"}, {"sic": "chips"}, {"sic": None}):
+        assert edgar.industry(body) is None, body
+    # the mailing address does not stand in for the business address
+    mailing_only = {"addresses": {"mailing": {"stateOrCountry": "CA"}}}
+    for body in (
+        mailing_only,
+        {"addresses": {"business": {"stateOrCountry": None}}},
+        {"addresses": {"business": {"stateOrCountry": "California"}}},
+        {"addresses": []},
+        [],
+    ):
+        assert edgar.address_code(body) is None, body
+    assert edgar.address_code({"addresses": {"business": {"stateOrCountry": " f5 "}}}) == "F5"
+
+
+async def test_the_two_codes_are_stored_with_the_company(held, tmp_path, fake_edgar):
+    handle = await check(held, tmp_path, fake_edgar)
+    async with held() as session:
+        codes = {
+            paper.name: (paper.industry_code, paper.address_code)
+            for paper in (await session.scalars(select(Instrument))).all()
+        }
+    assert codes == {
+        "Nvidia": ("3674", "CA"),
+        "Alphabet": ("7370", "CA"),
+        "CrowdStrike": ("7372", None),  # EDGAR names no address in this sample
+        "Anthropic": ("7372", "CA"),
+    }
+    assert "no label" not in (handle.result or "")
+
+
+async def test_a_code_without_a_label_is_named_in_the_runs_result(held, tmp_path, fake_edgar):
+    body = sample(f"submissions_CIK{FULL}.json")
+    body["sic"] = "9995"
+    body["addresses"]["business"]["stateOrCountry"] = "ZZ"
+    fake_edgar.instead = {f"/submissions/CIK{FULL}.json": httpx.Response(200, json=body)}
+    handle = await check(held, tmp_path, fake_edgar)
+    assert (handle.result or "").endswith("no label for: industry code 9995, address code ZZ")
+    async with held() as session:
+        nvidia = await session.get_one(Instrument, "US67066G1040")
+    assert (nvidia.industry_code, nvidia.address_code) == ("9995", "ZZ")
 
 
 def test_a_filings_page_becomes_the_text_a_reader_sees():

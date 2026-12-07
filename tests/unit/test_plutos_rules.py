@@ -2,6 +2,7 @@
 
 import datetime as dt
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -308,3 +309,58 @@ def test_quarters_of_thirteen_and_fourteen_weeks_count_and_longer_periods_do_not
         reported("2026-07-01", "2026-07-31", 4),  # a month
     ]
     assert [q.value for q in rules.single_quarters(weeks, sums=False)] == [2, 1]
+
+
+# --- the course of a day (range "1D") ---
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def at(n: int, hour: int, minute: int = 0) -> dt.datetime:
+    return dt.datetime(2026, 6, n, hour, minute, tzinfo=BERLIN)
+
+
+def test_the_course_of_a_day_is_the_close_before_and_then_every_price_stored_that_day():
+    closes = [(day(3), 98.0), (day(4), 100.0)]
+    stored = [
+        (at(4, 21, 45), 100.0),  # the evening before
+        (at(5, 15, 45), 101.0),
+        (at(5, 16, 0), 103.0),
+        (at(5, 16, 15), 102.0),
+    ]
+    course = rules.course_of_day(stored, closes, BERLIN)
+    assert course == [
+        (at(5, 0), 100.0),  # the close of 4 June, at the start of the day
+        (at(5, 15, 45), 101.0),
+        (at(5, 16, 0), 103.0),
+        (at(5, 16, 15), 102.0),
+    ]
+    # the day's change is against the close before: 102 / 100 = +2 %
+    assert course[-1][1] / course[0][1] - 1 == pytest.approx(0.02)
+    # in the evening the day's own close is stored too: the course stays as it is
+    assert rules.course_of_day(stored, [*closes, (day(5), 102.0)], BERLIN) == course
+
+
+def test_a_day_is_a_day_in_the_apps_time_zone():
+    # 23:30 in New York on 4 June is 05:30 on 5 June in Berlin
+    late = dt.datetime(2026, 6, 4, 23, 30, tzinfo=ZoneInfo("America/New_York"))
+    course = rules.course_of_day([(at(4, 21), 100.0), (late, 101.0)], [(day(4), 100.0)], BERLIN)
+    assert course == [(at(5, 0), 100.0), (late, 101.0)]
+
+
+def test_there_is_no_course_without_a_line_or_when_the_closes_are_newer():
+    closes = [(day(3), 98.0), (day(4), 100.0)]
+    assert rules.course_of_day([], closes, BERLIN) == []
+    # one price and no close before it: a single point is no line
+    assert rules.course_of_day([(at(5, 16), 101.0)], [], BERLIN) == []
+    # no price was stored since 2 June, but closes came in up to 4 June
+    assert rules.course_of_day([(at(2, 16), 97.0), (at(2, 17), 97.5)], closes, BERLIN) == []
+
+
+def test_the_price_at_a_moment_is_the_latest_one_stored_by_then():
+    course = [(at(5, 0), 100.0), (at(5, 15, 45), 101.0), (at(5, 16, 15), 102.0)]
+    assert rules.at_moment(course, at(5, 9)) == 100.0
+    assert rules.at_moment(course, at(5, 15, 45)) == 101.0
+    assert rules.at_moment(course, at(5, 16)) == 101.0
+    assert rules.at_moment(course, at(5, 22)) == 102.0
+    assert rules.at_moment(course, at(4, 22)) == 100.0  # before the first: the first

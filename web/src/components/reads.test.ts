@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { READ } from "../test/api";
-import { addDays, bandOf, dayShare, monthStarts, reactionPlot } from "./reads";
+import { addDays, bandOf, barHeights, dayShare, monthStarts, reactionPlot } from "./reads";
 
 describe("the band of what a company said", () => {
   it("leaves three quarters of its width free on both sides", () => {
@@ -19,6 +19,15 @@ describe("the band of what a company said", () => {
     const band = bandOf(50, 50, 50);
     expect(band.left).toBe(band.mark);
     expect(band.width).toBe("0.0%");
+  });
+});
+
+describe("the revenue bars", () => {
+  it("stand against the largest quarter, and never lower than 4%", () => {
+    expect(barHeights([10, 20, 40])).toEqual(["25.0%", "50.0%", "100.0%"]);
+    expect(barHeights([0.5, 40])).toEqual(["4.0%", "100.0%"]);
+    expect(barHeights([0, 0])).toEqual(["4.0%", "4.0%"]);
+    expect(barHeights([])).toEqual([]);
   });
 });
 

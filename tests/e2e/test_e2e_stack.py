@@ -14,7 +14,7 @@ def secrets(web: httpx.Client) -> dict[str, dict]:
 
 
 STATISTICS = {
-    "statistics_ny_fed": "US rate 3.89% on 3 Dec 2026",
+    "statistics_ny_fed": "US rate 3.75% to 4.00% on 3 Dec 2026",
     "statistics_bls": "Price index 337.511 for Oct 2026 · unemployment 4.0% for Nov 2026",
     "statistics_umich": "Consumer mood 51.5 for Nov 2026",
     "statistics_ecb": "Euro rate 2.5% on 7 Dec 2026",
@@ -109,7 +109,9 @@ def test_the_statistics_offices_are_asked_without_a_key_and_fill_the_market_page
 
     market = web.get("/api/market").json()
     us, euro = market["rates"]
-    assert us["rate"] == {"value": 3.89, "day": "2026-12-03"}
+    assert us["rate_low"] == {"value": 3.75, "day": "2026-12-03"}
+    assert us["rate"] == {"value": 4.0, "day": "2026-12-03"}
+    assert euro["rate_low"] is None
     assert euro["rate"] == {"value": 2.5, "day": "2026-12-07"}
     assert euro["inflation"] == {"value": 3.7, "day": "2026-11-01"}
     # October 2025 was never published, so the newest yearly change is September's
@@ -253,14 +255,28 @@ def test_no_key_ever_reaches_the_logs(stack: Stack):
     assert BAD_KEY not in logs
 
 
-def test_the_image_ships_the_listing_override_list(stack: Stack):
+def test_the_override_list_is_read_from_the_data_directory_only(stack: Stack):
     code = (
         "from plutos.collectors import overrides; from plutos.config import Settings; "
-        "print(overrides.load(Settings.load().config_dir))"
+        "print(overrides.load(Settings.load().data_dir))"
     )
-    result = stack.compose("exec", "-T", "worker", "python", "-c", code, check=False)
-    assert result.returncode == 0, result.stderr
-    assert "('US22788C1053', 'IBIS'): '45C.F'" in result.stdout
+
+    def loaded() -> str:
+        result = stack.compose("exec", "-T", "worker", "python", "-c", code, check=False)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    # the image ships the example of the layout, and the worker does not read it
+    example = "/opt/plutos/config/listing_overrides.yaml"
+    assert "IBIS: 45C.F" in stack.compose("exec", "-T", "worker", "cat", example).stdout
+    assert loaded() == "{}"
+    # a made-up list in the data directory is the one that counts
+    write = "printf 'DE000MADEUP1:\\n  IBIS: MWK.F\\n' > /data/listing_overrides.yaml"
+    stack.compose("exec", "-T", "worker", "sh", "-c", write)
+    try:
+        assert loaded() == "{('DE000MADEUP1', 'IBIS'): 'MWK.F'}"
+    finally:
+        stack.compose("exec", "-T", "worker", "rm", "-f", "/data/listing_overrides.yaml")
 
 
 def test_a_collector_without_its_keys_fetches_nothing_and_says_so(stack: Stack, web: httpx.Client):

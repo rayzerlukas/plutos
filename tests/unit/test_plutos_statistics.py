@@ -60,12 +60,33 @@ async def stored(sessions) -> dict[str, list[tuple[dt.date, Decimal]]]:
 # --- what each office's answer says ---
 
 
-def test_the_new_york_fed_answers_the_rate_of_every_business_day():
-    rate = sorted(nyfed.parse(json.loads(sample("ny_fed_effr.json"))), key=lambda o: o.day)
-    assert rate[-1] == Observation(dt.date(2026, 12, 3), Decimal("3.89"))
-    assert rate[0] == Observation(dt.date(2023, 10, 2), Decimal("5.33"))
-    assert len(rate) == 795
-    assert all(o.day.isoweekday() <= 5 for o in rate)
+def test_the_new_york_fed_answers_the_target_range_of_every_business_day():
+    answer = nyfed.parse(json.loads(sample("ny_fed_effr.json")))
+    low = sorted(answer[stats.US_RATE_LOW], key=lambda o: o.day)
+    high = sorted(answer[stats.US_RATE], key=lambda o: o.day)
+    # the range the Federal Reserve set, not the 3.89 % banks paid that day
+    assert (low[-1], high[-1]) == (
+        Observation(dt.date(2026, 12, 3), Decimal("3.75")),
+        Observation(dt.date(2026, 12, 3), Decimal("4.0")),
+    )
+    assert (low[0].value, high[0].value) == (Decimal("5.25"), Decimal("5.5"))
+    assert high[0].day == dt.date(2023, 10, 2)
+    assert len(low) == len(high) == 795
+    assert all(o.day.isoweekday() <= 5 for o in high)
+    assert all(a.value < b.value for a, b in zip(low, high, strict=True))
+
+
+def test_a_row_without_both_ends_of_the_range_is_left_out():
+    rows = [
+        {"effectiveDate": "2026-12-03", "type": "EFFR", "percentRate": 3.89,
+         "targetRateFrom": 3.75, "targetRateTo": 4.0},
+        {"effectiveDate": "2026-12-02", "type": "EFFR", "percentRate": 3.89,
+         "targetRateFrom": 3.75},
+        {"effectiveDate": "2026-12-01", "type": "EFFR", "percentRate": 3.89},
+    ]  # fmt: skip
+    answer = nyfed.parse({"refRates": rows})
+    assert [o.day for o in answer[stats.US_RATE]] == [dt.date(2026, 12, 3)]
+    assert [o.day for o in answer[stats.US_RATE_LOW]] == [dt.date(2026, 12, 3)]
 
 
 def test_the_labour_office_answers_prices_and_unemployment_by_month():
@@ -106,7 +127,7 @@ def test_eurostat_answers_euro_inflation_by_month():
 # --- the jobs ---
 
 RESULTS = {
-    jobs.NY_FED: "US rate 3.89% on 3 Dec 2026",
+    jobs.NY_FED: "US rate 3.75% to 4.00% on 3 Dec 2026",
     jobs.BLS: "Price index 337.511 for Oct 2026 · unemployment 4.0% for Nov 2026",
     jobs.UMICH: "Consumer mood 51.5 for Nov 2026",
     jobs.ECB: "Euro rate 2.5% on 7 Dec 2026",
@@ -126,7 +147,7 @@ async def test_each_office_is_one_job_that_says_its_newest_value(
     assert len(fake_statistics.requests) == 1
 
 
-async def test_all_five_store_six_series_and_a_second_run_changes_nothing(
+async def test_all_five_store_seven_series_and_a_second_run_changes_nothing(
     sessions, tmp_path, fake_statistics
 ):
     ctx = context(sessions, tmp_path, fake_statistics)
@@ -139,9 +160,11 @@ async def test_all_five_store_six_series_and_a_second_run_changes_nothing(
         stats.US_CONSUMER_MOOD: 679,
         stats.US_PRICES: 57,
         stats.US_RATE: 795,
+        stats.US_RATE_LOW: 795,
         stats.US_UNEMPLOYMENT: 58,
     }
-    assert first[stats.US_RATE][-1] == (dt.date(2026, 12, 3), Decimal("3.89"))
+    assert first[stats.US_RATE][-1] == (dt.date(2026, 12, 3), Decimal("4.0"))
+    assert first[stats.US_RATE_LOW][-1] == (dt.date(2026, 12, 3), Decimal("3.75"))
     assert first[stats.US_PRICES][-1] == (dt.date(2026, 10, 1), Decimal("337.511"))
 
     for job in jobs.STATISTICS:

@@ -13,6 +13,24 @@
   "Nasdaq"
  ],
  "fiscalYearEnd": "0125",
+ "addresses": {
+  "mailing": {
+   "street1": "1 SAMPLE WAY",
+   "street2": null,
+   "city": "SANTA CLARA",
+   "stateOrCountry": "CA",
+   "zipCode": "95000",
+   "stateOrCountryDescription": "CA"
+  },
+  "business": {
+   "street1": "1 SAMPLE WAY",
+   "street2": null,
+   "city": "SANTA CLARA",
+   "stateOrCountry": "CA",
+   "zipCode": "95000",
+   "stateOrCountryDescription": "CA"
+  }
+ },
  "filings": {
   "recent": {
    "accessionNumber": [

@@ -23,6 +23,7 @@ import {
   price,
   priceShort,
   ratePct,
+  rateRange,
   share,
   sharesOut,
   signedEur,
@@ -159,6 +160,11 @@ describe("the Market page", () => {
     expect(ratePct(3.89)).toBe("3.89%");
     expect(ratePct(2.5)).toBe("2.5%");
     expect(ratePct(4)).toBe("4.0%");
+  });
+
+  it("writes a policy rate that is a range with both ends", () => {
+    expect(rateRange(3.75, 4)).toBe("3.75–4.00%");
+    expect(rateRange(5.25, 5.5)).toBe("5.25–5.50%");
   });
 
   it("writes an index as published and a change in points", () => {

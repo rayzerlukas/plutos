@@ -7,12 +7,22 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from plutos import jobs, runs
 from plutos.collectors import eodhd, flex, overrides
 from plutos.config import Settings
-from plutos.db.models import ExchangeRate, Instrument, Listing, Price, Quote
+from plutos.db.models import (
+    ExchangeRate,
+    Instrument,
+    Kind,
+    Listing,
+    Price,
+    PriceMoment,
+    Quote,
+    Run,
+    Watched,
+)
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
 
@@ -48,9 +58,46 @@ async def listings(sessions) -> dict[str, Listing]:
 # --- the override list ---
 
 
-def test_the_shipped_override_list_prices_crowdstrikes_xetra_line_from_frankfurt():
-    assert overrides.load(REPO / "config") == {("US22788C1053", "IBIS"): "45C.F"}
-    assert Settings().config_dir == REPO / "config"  # found when run from the source tree
+EXAMPLE = REPO / "config" / overrides.FILE_NAME
+
+
+def test_the_shipped_example_has_the_layout_and_the_sample_datas_one_line(tmp_path):
+    (tmp_path / overrides.FILE_NAME).write_text(EXAMPLE.read_text())
+    assert overrides.load(tmp_path) == OVERRIDES
+
+
+async def price_run(sessions, fake_eodhd, data_dir: Path) -> RunHandle:
+    """The price refresh as the worker runs it, with this folder as the data folder."""
+    run = handle()
+    await jobs.price_refresh(context(sessions, data_dir, fake_eodhd), run)
+    return run
+
+
+async def test_without_a_list_in_the_data_folder_nothing_is_overridden(held, fake_eodhd, tmp_path):
+    # the example in the repository exists, and the worker does not read it
+    assert EXAMPLE.is_file() and overrides.load(tmp_path) == {}
+    run = await price_run(held, fake_eodhd, tmp_path)
+    assert (await listings(held))["45C"].price_symbol is None
+    assert "no price for 45C on IBIS, MWK on IBIS" in (run.result or "")
+    assert "45C.F" not in fake_eodhd.paths("eod")
+
+
+async def test_the_list_in_the_data_folder_is_the_one_that_counts(held, fake_eodhd, tmp_path):
+    (tmp_path / overrides.FILE_NAME).write_text("US22788C1053:\n  IBIS: 45C.F\n")
+    run = await price_run(held, fake_eodhd, tmp_path)
+    found = (await listings(held))["45C"]
+    assert (found.price_symbol, found.price_from) == ("45C.F", "override")
+    assert "no price for MWK on IBIS" in (run.result or "")
+
+
+async def test_with_both_files_only_the_data_folders_entries_are_used(held, fake_eodhd, tmp_path):
+    # the owner's list names another line; the example's line is not added to it
+    (tmp_path / overrides.FILE_NAME).write_text("DE000MADEUP1:\n  IBIS: MWK.F\n")
+    assert overrides.load(tmp_path) == {("DE000MADEUP1", "IBIS"): "MWK.F"}
+    assert overrides.load(EXAMPLE.parent) == OVERRIDES  # what the example would have added
+    await price_run(held, fake_eodhd, tmp_path)
+    assert (await listings(held))["45C"].price_symbol is None
+    assert "45C.F" not in fake_eodhd.paths("eod")
 
 
 def test_a_missing_override_list_is_empty_and_a_broken_one_stops_the_run(tmp_path):
@@ -113,17 +160,8 @@ async def test_an_override_into_another_currency_is_not_used(held, fake_eodhd):
 
 
 async def test_a_line_with_no_listing_at_all_has_no_price_and_warns(held, fake_eodhd, tmp_path):
-    secrets = SecretStore(tmp_path)
-    secrets.set("eodhd_api_key", KEY)
-    ctx = jobs.JobContext(
-        settings=Settings(data_dir=tmp_path),
-        sessions=held,
-        secrets=secrets,
-        claude=lambda key: pytest.fail("no Claude in a collector"),
-        http=fake_eodhd.client,
-    )
-    run = handle()
-    await jobs.price_refresh(ctx, run)
+    (tmp_path / overrides.FILE_NAME).write_text(EXAMPLE.read_text())
+    run = await price_run(held, fake_eodhd, tmp_path)
     assert (await listings(held))["MWK"].price_symbol is None
     assert run.warning
     assert run.result == (
@@ -229,10 +267,66 @@ async def test_a_symbol_without_a_quote_is_not_counted(held, fake_eodhd, monkeyp
         assert await session.get(Quote, "GDX.PA") is None
 
 
+# --- prices during a day ---
+
+QUOTED = dt.datetime(2026, 12, 7, 15, 45, tzinfo=dt.UTC)
+"""The time every sample quote carries."""
+
+
+async def moments(sessions, symbol: str) -> list[tuple[dt.datetime, Decimal]]:
+    async with sessions() as session:
+        rows = await session.scalars(
+            select(PriceMoment).where(PriceMoment.symbol == symbol).order_by(PriceMoment.at)
+        )
+        return [(row.at, row.price) for row in rows.all()]
+
+
+async def test_every_fetch_stores_the_quote_as_a_point_of_its_day(held, fake_eodhd, monkeypatch):
+    await refresh(held, fake_eodhd)
+    assert await moments(held, "NVDA.US") == [(QUOTED, Decimal("159.2"))]
+
+    # a quarter of an hour later Nvidia has moved; the Paris fund has not traded since
+    book = fake_eodhd._sample("real_time.json")
+    later = book["NVDA.US"]["timestamp"] + 900
+    book["NVDA.US"] = {**book["NVDA.US"], "timestamp": later, "close": 160.4}
+    monkeypatch.setattr(fake_eodhd, "_sample", lambda name, real=fake_eodhd._sample: (
+        book if name == "real_time.json" else real(name)
+    ))  # fmt: skip
+    await refresh(held, fake_eodhd, with_history=False)
+
+    assert await moments(held, "NVDA.US") == [
+        (QUOTED, Decimal("159.2")),
+        (QUOTED + dt.timedelta(minutes=15), Decimal("160.4")),
+    ]
+    assert await moments(held, "GDX.PA") == [(QUOTED, Decimal("46.4"))]  # the same quote again
+    async with held() as session:
+        latest = await session.get(Quote, "NVDA.US")
+    assert latest is not None and latest.price == Decimal("160.4")
+
+
+async def test_prices_during_a_day_are_kept_for_a_week(held, fake_eodhd):
+    async with held() as session:
+        for days in (8, 6):
+            at = QUOTED - dt.timedelta(days=days)
+            session.add(PriceMoment(symbol="NVDA.US", at=at, price=Decimal("150")))
+        await session.commit()
+    await refresh(held, fake_eodhd)
+    assert [at for at, _ in await moments(held, "NVDA.US")] == [
+        QUOTED - dt.timedelta(days=6),
+        QUOTED,
+    ]
+
+
 # --- the job, and failures ---
 
 
-def context(sessions, tmp_path, fake, *, key: str | None = KEY) -> jobs.JobContext:
+MONDAY = dt.datetime(2026, 12, 7, 17, 0, tzinfo=dt.UTC)
+SATURDAY = dt.datetime(2026, 12, 12, 12, 0, tzinfo=dt.UTC)
+
+
+def context(
+    sessions, tmp_path, fake, *, key: str | None = KEY, now: dt.datetime = MONDAY
+) -> jobs.JobContext:
     secrets = SecretStore(tmp_path)
     if key:
         secrets.set("eodhd_api_key", key)
@@ -242,6 +336,7 @@ def context(sessions, tmp_path, fake, *, key: str | None = KEY) -> jobs.JobConte
         secrets=secrets,
         claude=lambda key: pytest.fail("no Claude in a collector"),
         http=fake.client,
+        clock=lambda: now,
     )
 
 
@@ -254,11 +349,57 @@ async def test_the_first_run_of_a_day_takes_history_the_later_ones_do_not(
     run = RunHandle(first.id, first.job)
     await jobs.price_refresh(ctx, run)
     await runs.finish(held, run)
-    assert len(fake_eodhd.paths("eod")) == 8 + len(eodhd.BOARD) + len(eodhd.SECTORS)
+    # seven symbols of the lines: there is no override list in this data folder
+    assert len(fake_eodhd.paths("eod")) == 7 + len(eodhd.BOARD) + len(eodhd.SECTORS)
 
     fake_eodhd.requests.clear()
     await jobs.price_refresh(ctx, handle())
     assert fake_eodhd.paths("eod") == []
+
+
+async def test_at_the_weekend_only_the_first_run_of_a_day_is_a_whole_one(
+    held, fake_eodhd, tmp_path
+):
+    ctx = context(held, tmp_path, fake_eodhd, now=SATURDAY)
+    async with held() as session:
+        first = await runs.start(session, jobs.PRICE_REFRESH, "eodhd")
+    run = RunHandle(first.id, first.job)
+    await jobs.price_refresh(ctx, run)
+    await runs.finish(held, run)
+    assert run.result is not None and "market: 9 of 9 tiles, 11 of 11 sectors" in run.result
+    async with held() as session:  # the run was on that Saturday
+        await session.execute(update(Run).values(started_at=SATURDAY))
+        await session.commit()
+
+    # later that day: the exchanges are closed, Bitcoin trades
+    fake_eodhd.requests.clear()
+    later = handle()
+    await jobs.price_refresh(ctx, later)
+    assert later.result == "weekend: 1 of 1 symbols that trade every day priced"
+    assert not later.warning
+    assert fake_eodhd.paths("real-time") == ["BTC-USD.CC"]
+    assert fake_eodhd.paths("eod") == []
+    assert later.usage == {"requests": 1}  # one quote; nothing else is asked
+
+    # a listing put on the watchlist has no price yet: the next run is a whole one again
+    async with held() as session:
+        session.add(Instrument(isin="DE0007164600", name="SAP SE", kind=Kind.COMPANY))
+        await session.flush()
+        session.add(
+            Watched(isin="DE0007164600", symbol="SAP.XETRA", exchange="XETRA", currency="EUR")
+        )
+        await session.commit()
+    fake_eodhd.requests.clear()
+    whole = handle()
+    await jobs.price_refresh(ctx, whole)
+    assert whole.result is not None and "market: 9 of 9 tiles" in whole.result
+    assert "SAP.XETRA" in fake_eodhd.paths("eod")
+
+
+def test_what_trades_every_day_is_told_by_its_exchange():
+    assert eodhd.trades_every_day("BTC-USD.CC")
+    assert not any(eodhd.trades_every_day(symbol) for symbol in eodhd.SECTORS.values())
+    assert [id_ for id_, s in eodhd.BOARD.items() if eodhd.trades_every_day(s)] == ["bitcoin"]
 
 
 async def test_without_a_key_the_job_says_so_and_asks_nothing(held, fake_eodhd, tmp_path):

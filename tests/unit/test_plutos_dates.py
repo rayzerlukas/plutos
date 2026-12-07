@@ -19,6 +19,9 @@ NOW = dt.datetime(2026, 12, 7, 6, 20, tzinfo=dt.UTC)
 NVIDIA = "US67066G1040"
 ALPHABET = "US02079K3059"
 OWN_SITES = ("sample-chips.example", "investor.sample-chips.example")
+SITES = (*OWN_SITES, *dates.WIRES)
+"""Where a company's date may come from: its own site and the three release services."""
+WIRE_PAGE = "https://www.businesswire.com/news/home/20261201000000/en/Sample-Chips-Sets-Date"
 EVENTS_PAGE = "https://investor.sample-chips.example/events"
 FED_PAGE = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 
@@ -81,13 +84,35 @@ async def stored(sessions) -> dict[str, ComingDate]:
 # --- the checks in code ---
 
 
-def judge(answer: dict[str, str], pages: list[str], sites=OWN_SITES) -> dates.Finding:
+def judge(answer: dict[str, str], pages: list[str], sites=SITES) -> dates.Finding:
     return dates.judge(DateAnswer(**answer), Found("text", tuple(pages)), sites, TODAY)
 
 
 def test_a_future_date_on_the_organisations_own_site_counts():
     finding = judge(announced("2027-02-24", EVENTS_PAGE, "14:20"), [EVENTS_PAGE])
     assert finding == dates.Finding(dt.date(2027, 2, 24), dt.time(14, 20), EVENTS_PAGE)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        WIRE_PAGE,
+        "https://www.prnewswire.com/news-releases/sample-chips-sets-date-302000000.html",
+        "https://www.globenewswire.com/news-release/2026/12/01/3000000/0/en/Sample-Chips.html",
+    ],
+)
+def test_a_companys_date_in_a_release_on_one_of_the_three_services_counts(page):
+    finding = judge(announced("2027-02-24", page), [page])
+    assert (finding.day, finding.source, finding.note) == (dt.date(2027, 2, 24), page, None)
+
+
+def test_the_release_services_are_exactly_three():
+    assert dates.WIRES == ("businesswire.com", "prnewswire.com", "globenewswire.com")
+
+
+def test_an_event_of_the_calendar_counts_on_its_organisations_site_only():
+    finding = judge(announced("2026-12-09", WIRE_PAGE), [WIRE_PAGE], ("federalreserve.gov",))
+    assert (finding.day, finding.note) == (None, dates.NOT_ACCEPTED)
 
 
 @pytest.mark.parametrize("date", ["2026-11-17", "2026-12-07", "2025-02-24"])
@@ -100,6 +125,9 @@ def test_a_date_that_is_not_in_the_future_is_not_announced(date):
     "source",
     [
         "https://www.marketcalendar.example/nvda/earnings",  # another party's calendar
+        "https://finance.yahoo.example/news/sample-chips-sets-date",  # a copy of the release
+        "https://www.accesswire.example/sample-chips-sets-date",  # a fourth release service
+        "https://businesswire.com.copies.example/sample-chips",  # a look-alike of a service
         "https://investor.sample-chips.example.dates.example/events",  # a look-alike host
         "https://notsample-chips.example/events",
         "investor.sample-chips.example/events",  # not an address
@@ -108,13 +136,13 @@ def test_a_date_that_is_not_in_the_future_is_not_announced(date):
 )
 def test_a_date_from_a_foreign_address_is_not_announced(source):
     finding = judge(announced("2027-02-24", source), [source, EVENTS_PAGE])
-    assert (finding.day, finding.source, finding.note) == (None, None, dates.NOT_OWN_SITE)
+    assert (finding.day, finding.source, finding.note) == (None, None, dates.NOT_ACCEPTED)
 
 
 def test_an_address_the_search_did_not_return_is_not_believed():
     other = "https://investor.sample-chips.example/made-up-page"
     finding = judge(announced("2027-02-24", other), [EVENTS_PAGE])
-    assert finding.note == dates.NOT_OWN_SITE
+    assert finding.note == dates.NOT_ACCEPTED
     # the same page written slightly differently is the same page
     finding = judge(
         announced("2027-02-24", EVENTS_PAGE + "/"), [EVENTS_PAGE.replace("s://", "://")]
@@ -160,7 +188,7 @@ async def test_a_run_stores_firm_dates_with_their_source_and_the_rest_as_not_ann
     outcome, run, fake = await look(sessions, fake_anthropic, web)
 
     rows = await stored(sessions)
-    assert set(rows) == {NVIDIA, *dates.EVENT}  # no row for the company without a site
+    assert set(rows) == {NVIDIA, ALPHABET, *dates.EVENT}
     nvidia = rows[NVIDIA]
     assert (nvidia.kind, nvidia.day, nvidia.source_url) == (
         DateKind.REPORT, dt.date(2027, 2, 24), EVENTS_PAGE,
@@ -172,23 +200,52 @@ async def test_a_run_stores_firm_dates_with_their_source_and_the_rest_as_not_ann
     inflation = rows["us_inflation"]
     assert (inflation.day, inflation.source_url, inflation.note) == (None, None, "Not announced")
     assert dates.summary(outcome) == (
-        "1 report dates: 1 firm, 0 not announced · 6 economy dates: 1 firm, 5 not announced"
-        " · no site at EDGAR: Alphabet"
+        "2 report dates: 1 firm, 1 not announced · 6 economy dates: 1 firm, 5 not announced"
     )
 
-    # two requests per date on the cheapest model: a search on the own site, then the layout
-    assert len(fake.messages.calls) == 14
+    # two requests per date on the cheapest model: a search on the sites that count, then
+    # the layout
+    assert len(fake.messages.calls) == 16
     assert {call["model"] for call in fake.messages.calls} == {"claude-haiku-5-5"}
-    search, layout = fake.messages.calls[0], fake.messages.calls[1]
-    assert search["tools"][0]["allowed_domains"] == list(OWN_SITES)
+    first = next(i for i, c in enumerate(fake.messages.calls) if "Nvidia" in str(c["messages"]))
+    search, layout = fake.messages.calls[first], fake.messages.calls[first + 1]
+    # a company: its own site and the three release services, and nothing else
+    assert search["tools"][0]["allowed_domains"] == [*OWN_SITES, *dates.WIRES]
+    assert (
+        "businesswire.com, prnewswire.com, globenewswire.com" in (search["messages"][0]["content"])
+    )
+    # a company for which EDGAR names no site: the release services only
+    alphabet = next(c for c in fake.messages.calls if "Alphabet" in str(c["messages"]))
+    assert alphabet["tools"][0]["allowed_domains"] == list(dates.WIRES)
     assert search["tools"][0]["type"].startswith("web_search_")
     assert "Today is 2026-12-07" in search["messages"][0]["content"]
     assert "tools" not in layout and layout["output_config"]["format"]["type"] == "json_schema"
     assert EVENTS_PAGE in layout["messages"][0]["content"]
     fed_search = next(c for c in fake.messages.calls if "Federal Open" in str(c["messages"]))
     assert fed_search["tools"][0]["allowed_domains"] == ["federalreserve.gov"]
-    assert run.usage["web_search_requests"] == 7
+    assert run.usage["web_search_requests"] == 8
     assert run.cost_usd
+
+
+async def test_a_watched_company_gets_its_date_like_one_held(
+    sessions, held, watch, fake_anthropic, web
+):
+    amd = "US0079031078"
+    await watch(amd, "AMD", "AMD.US", cik="0000002488", website="ir.amd.example")
+    await watch("IE00B4L5Y983", "A watched fund", "IWDA.US", Kind.FUND)
+    page = "https://ir.amd.example/events"
+    web.say("AMD", [page], announced("2027-02-02", page))
+
+    outcome, _, fake = await look(sessions, fake_anthropic, web)
+
+    rows = await stored(sessions)
+    assert set(rows) == {NVIDIA, ALPHABET, amd, *dates.EVENT}  # nothing for a fund
+    assert (rows[amd].kind, rows[amd].day, rows[amd].source_url) == (
+        DateKind.REPORT, dt.date(2027, 2, 2), page,
+    )  # fmt: skip
+    search = next(c for c in fake.messages.calls if "AMD" in str(c["messages"]))
+    assert search["tools"][0]["allowed_domains"] == ["ir.amd.example", *dates.WIRES]
+    assert dates.summary(outcome).startswith("3 report dates: 1 firm, 2 not announced")
 
 
 async def test_a_date_in_the_past_is_stored_as_not_announced(sessions, held, fake_anthropic, web):
@@ -205,7 +262,7 @@ async def test_a_date_from_a_foreign_address_is_stored_as_not_announced(
     web.say("Nvidia", [foreign], announced("2027-02-24", foreign))
     await look(sessions, fake_anthropic, web)
     row = (await stored(sessions))[NVIDIA]
-    assert (row.day, row.source_url, row.note) == (None, None, dates.NOT_OWN_SITE)
+    assert (row.day, row.source_url, row.note) == (None, None, dates.NOT_ACCEPTED)
 
 
 async def test_an_answer_that_cannot_be_used_stores_nothing_for_that_date(
@@ -246,7 +303,7 @@ async def test_the_job_through_the_worker(held, fake_anthropic, web, claude_cont
     fake = fake_anthropic(web)
     row = await work(await claude_context(fake, on=("dates_job",)), jobs.DATES_LOOKUP)
     assert row.status is RunStatus.OK
-    assert row.result is not None and row.result.startswith("1 report dates: 1 firm")
+    assert row.result is not None and row.result.startswith("2 report dates: 1 firm")
     assert (row.source, row.model) == ("claude", "claude-haiku-5-5")
-    assert row.usage["requests"] == 14 and row.cost_usd
+    assert row.usage["requests"] == 16 and row.cost_usd
     assert fake.closed

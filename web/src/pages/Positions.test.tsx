@@ -81,9 +81,19 @@ describe("Positions", () => {
     );
     expect(within(section).getByText("1.9 equal positions")).toBeInTheDocument();
     expect(within(section).getByText("2 positions, weighted by size")).toBeInTheDocument();
+    expect(within(section).getByText("Largest sector").parentElement).toHaveTextContent(
+      "Largest sector60.0%Technology, 1 position",
+    );
   });
 
-  it("shows the spread by currency, and by kind when asked", async () => {
+  it("leaves the largest sector out while no company has one", async () => {
+    stubApi({ ...routes(), "GET /api/positions": { ...positions("6M"), largest_sector: null } });
+    renderAt("/positions", <App />);
+    await screen.findByText("3 positions worth €10,000");
+    expect(within(card("Where the money sits")).queryByText("Largest sector")).toBeNull();
+  });
+
+  it("shows the spread by sector, and by country, currency, kind or size when asked", async () => {
     stubApi(routes());
     renderAt("/positions", <App />);
     await screen.findByText("3 positions worth €10,000");
@@ -93,8 +103,17 @@ describe("Positions", () => {
       within(group)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Currency", "Kind", "Company size"]);
+    ).toEqual(["Sector", "Country", "Currency", "Kind", "Company size"]);
 
+    expect(within(section).getByText("Technology")).toBeInTheDocument();
+    expect(within(section).getByText("60.0%")).toBeInTheDocument();
+    expect(within(section).getByText("Not a company")).toBeInTheDocument();
+
+    await userEvent.click(within(group).getByRole("button", { name: "Country" }));
+    expect(within(section).getByText("Taiwan")).toBeInTheDocument();
+    expect(within(section).queryByText("Technology")).not.toBeInTheDocument();
+
+    await userEvent.click(within(group).getByRole("button", { name: "Currency" }));
     expect(within(section).getByText("US dollar")).toBeInTheDocument();
     expect(within(section).getByText("75.0%")).toBeInTheDocument();
     expect(within(section).getByText("Euro")).toBeInTheDocument();
@@ -137,7 +156,7 @@ describe("Positions", () => {
 
     const alpha = rowOf("Alpha Chips");
     expect(alpha).toHaveAttribute("href", "/positions/US0000000001");
-    expect(alpha).toHaveTextContent("Alpha Chips ALPH€4,000€6,000+€2,000 (+50.0%)+20.0%");
+    expect(alpha).toHaveTextContent("Alpha Chips ALPHTechnology€4,000€6,000+€2,000 (+50.0%)+20.0%");
     expect(within(alpha).getByText("+€2,000 (+50.0%)")).toHaveClass("up");
     expect(alpha.querySelector(".against i")).toHaveStyle({ width: "100%" });
     expect(alpha.querySelector(".against b")).toHaveStyle({
@@ -146,12 +165,14 @@ describe("Positions", () => {
 
     // bought before the first report: what was paid is not known
     const fund = rowOf("World Fund");
-    expect(fund).toHaveTextContent("World Fund WRLDNot available€4,000Not available−5.0%");
+    expect(fund).toHaveTextContent("World Fund WRLDFundNot available€4,000Not available−5.0%");
     expect(fund.querySelector(".against b")).toBeNull();
     expect(within(fund).getByText("−5.0%")).toHaveClass("down");
 
     const unpriced = rowOf("Musterwerk");
-    expect(unpriced).toHaveTextContent("Musterwerk MWK€500no priceNot availableNot available");
+    expect(unpriced).toHaveTextContent(
+      "Musterwerk MWKNot available€500no priceNot availableNot available",
+    );
 
     const total = rowOf("All positions");
     expect(total).toHaveTextContent("All positionsNot available€10,000Not available");

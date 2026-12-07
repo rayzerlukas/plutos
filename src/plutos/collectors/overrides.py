@@ -1,7 +1,10 @@
-"""The listing override list: `config/listing_overrides.yaml`.
+"""The listing override list: `<data dir>/listing_overrides.yaml`.
 
 Where EODHD does not carry the exchange a line is held on, the list names the listing to
-price it from. Tickers appear here as data only; no code branches on one.
+price it from. The list is the owner's and lies in the app's data folder, next to the
+keys; the repository ships only an example of the layout (`config/listing_overrides.yaml`),
+which the worker never reads. Tickers appear in the list as data only; no code branches
+on one.
 """
 
 import re
@@ -18,9 +21,10 @@ Overrides = dict[tuple[str, str], str]
 """(ISIN, IBKR exchange) -> EODHD listing, e.g. `45C.F`."""
 
 
-def load(config_dir: Path) -> Overrides:
-    """Read the list. A missing file is an empty list; a malformed one stops the run."""
-    path = config_dir / FILE_NAME
+def load(data_dir: Path) -> Overrides:
+    """Read the list from the data folder. A missing file is an empty list; a malformed
+    one stops the run."""
+    path = data_dir / FILE_NAME
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except FileNotFoundError:

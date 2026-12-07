@@ -15,6 +15,7 @@ import {
   netWorth,
   position,
   positions,
+  READ,
   renderAt,
   stubApi,
 } from "../test/api";
@@ -52,7 +53,7 @@ describe("the Overview", () => {
     const coming = await section("Coming up");
 
     expect(coming.querySelectorAll(".coming-week")).toHaveLength(12);
-    const [rate, earnings] = within(coming).getAllByRole("link");
+    const [rate, earnings, watched] = within(coming).getAllByRole("link");
     expect(rate).toHaveTextContent(
       "9 Dec, 20:00United States: rate decisionBig pictureall holdings",
     );
@@ -61,8 +62,20 @@ describe("the Overview", () => {
     expect(earnings).toHaveTextContent("28 JanAlpha ChipsEarnings60.0% of net worth");
     expect(earnings).toHaveAttribute("href", "/positions/US0000000001");
     expect(earnings).toHaveClass("heavy");
+    // a watched company's date has no weight and leads to its own page
+    expect(watched).toHaveTextContent("2 FebGamma SoftwareEarningsWatchlist");
+    expect(watched).toHaveAttribute("href", "/watchlist/US0000000009");
+    expect(watched).not.toHaveClass("heavy");
     expect(within(coming).getByText(/Not announced:/)).toHaveTextContent(
-      "Not announced: Beta Search",
+      "Not announced: Beta Search, Delta Cars",
+    );
+    expect(within(coming).getByRole("link", { name: "Beta Search" })).toHaveAttribute(
+      "href",
+      "/positions/US0000000002",
+    );
+    expect(within(coming).getByRole("link", { name: "Delta Cars" })).toHaveAttribute(
+      "href",
+      "/watchlist/US0000000004",
     );
   });
 
@@ -164,6 +177,32 @@ describe("a position page", () => {
     expect(within(read).getByText("A record quarter on data-centre demand.")).toBeInTheDocument();
     expect(read.querySelectorAll(".reading span[title]")).toHaveLength(3);
 
+    // what changed, by rule from the stored figures and the two reads' ranges
+    expect(
+      within(read).getByRole("heading", { level: 3, name: "What changed since last quarter" }),
+    ).toBeInTheDocument();
+    expect([...read.querySelectorAll(".changed-list li")].map((li) => li.textContent)).toEqual([
+      "Revenue: $39.0bn, +8.3% on the previous quarter and +58.0% on a year ago.",
+      "Operating margin: 61.0%, +1.5 pts on a year ago.",
+      "Free cash flow: $20.7bn in the quarter, 53.1% of revenue.",
+      "Next quarter revenue: $41.0bn to $43.0bn, against $37.0bn to $38.5bn a quarter ago.",
+    ]);
+    // the revenue of eight quarters as bars, the latest full height and highlighted
+    expect(
+      within(read).getByRole("heading", { level: 3, name: "Revenue, last 8 quarters" }),
+    ).toBeInTheDocument();
+    const bars = [
+      ...within(read)
+        .getByRole("img", { name: "Revenue per quarter" })
+        .querySelectorAll<HTMLElement>(".revenue-bar"),
+    ];
+    expect(bars).toHaveLength(8);
+    expect(bars.map((bar) => bar.style.height).slice(-2)).toEqual(["92.3%", "100%"]);
+    expect(bars.filter((bar) => bar.classList.contains("latest"))).toEqual([bars[7]]);
+    expect(read.querySelector(".bar-notes")).toHaveTextContent(
+      "$22.0bn, 7 quarters ago$39.0bn, latest",
+    );
+
     const outlook = await section("Outlook");
     expect([...outlook.querySelectorAll(".said-list > div")].map((d) => d.textContent)).toEqual([
       "Next quarter revenue$41.0bn to $43.0bn",
@@ -179,6 +218,39 @@ describe("a position page", () => {
     );
     const news = await section("News and drivers for Alpha Chips");
     expect(within(news).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("says what is missing in what changed, and draws no bars without revenue", async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/positions/{isin}/brief": {
+        ...BRIEF,
+        read: {
+          ...READ,
+          changed: {
+            revenue: 39e9,
+            revenue_on_quarter_pct: null,
+            revenue_on_year_pct: null,
+            operating_margin: null,
+            operating_margin_points: null,
+            free_cash_flow: null,
+            free_cash_flow_margin: null,
+            guidance: [],
+          },
+          revenue_bars: [],
+        },
+      },
+    });
+    renderAt(PATH, <App />);
+    const read = await section("Latest earnings read");
+    expect([...read.querySelectorAll(".changed-list li")].map((li) => li.textContent)).toEqual([
+      "Revenue: $39.0bn.",
+      "Operating margin: Not available",
+      "Free cash flow: Not available",
+      "Guidance for next quarter: Not reported",
+    ]);
+    expect(within(read).queryByRole("img", { name: "Revenue per quarter" })).toBeNull();
+    expect(within(read).queryByText(/^Revenue, last/)).not.toBeInTheDocument();
   });
 
   it('says "Not available" and "Not announced" where nothing is stored', async () => {

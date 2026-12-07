@@ -29,7 +29,10 @@ from plutos.runs import RunHandle
 SOURCE = "statistics"
 
 US_RATE = "us_rate"
-"""The effective federal funds rate in percent, by day (New York Fed)."""
+"""The upper end of the Federal Reserve's target range for the federal funds rate, in
+percent, by day (New York Fed)."""
+US_RATE_LOW = "us_rate_low"
+"""The lower end of that range."""
 US_PRICES = "us_prices"
 """The consumer price index for all urban consumers, by month (labour statistics office)."""
 US_UNEMPLOYMENT = "us_unemployment"
@@ -157,7 +160,7 @@ async def store(session: AsyncSession, series: str, observations: list[Observati
 
 def latest(label: str, observations: list[Observation], *, unit: str = "", monthly: bool) -> str:
     """The newest value of a series as the office wrote it, for the System page:
-    "US rate 3.89% on 3 Dec 2026", "Consumer mood 51.5 for Nov 2026"."""
+    "Euro rate 2.5% on 7 Dec 2026", "Consumer mood 51.5 for Nov 2026"."""
     newest = observations[-1]
     when = f"for {newest.day:%b %Y}" if monthly else f"on {newest.day.day} {newest.day:%b %Y}"
     return f"{label} {newest.value}{unit} {when}"

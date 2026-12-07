@@ -60,6 +60,13 @@ def test_prod_uses_the_released_image_and_never_builds():
         assert "healthcheck" in service, name
 
 
+def test_the_released_stack_has_no_demo_mode():
+    # sample data is for development and tests; the released stack cannot be switched to it
+    services = services_of("docker-compose.prod.yml", PLUTOS_VERSION="1.2.3", PLUTOS_DEMO="true")
+    for name in ("worker", "web"):
+        assert "PLUTOS_DEMO" not in services[name]["environment"], name
+
+
 def test_prod_requires_a_version():
     result = config("docker-compose.prod.yml")
     assert result.returncode != 0

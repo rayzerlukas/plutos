@@ -4,14 +4,15 @@ import { describe, expect, it } from "vitest";
 import { App } from "../App";
 import {
   DEMO_META,
+  figures,
   LOOKUP,
   META,
-  NEWS,
-  NO_NEWS,
   NO_WATCHLIST,
   positions,
   renderAt,
   stubApi,
+  WATCHED_BRIEF,
+  WATCHED_BRIEF_EMPTY,
   watched,
   watchlist,
 } from "../test/api";
@@ -136,7 +137,8 @@ describe("The page of something watched", () => {
     "GET /api/watchlist/{isin}": (_: unknown, url: URL) => ({
       body: watched(url.searchParams.get("range") as "6M"),
     }),
-    "GET /api/watchlist/{isin}/brief": { news: NEWS },
+    "GET /api/watchlist/{isin}/brief": WATCHED_BRIEF,
+    "GET /api/watchlist/{isin}/figures": figures(),
   });
 
   it("shows the price, the chart and the news, and none of the owner's own figures", async () => {
@@ -152,6 +154,7 @@ describe("The page of something watched", () => {
       "Price",
       "Change",
       "On the watchlist since",
+      "Next earnings",
     ]);
     expect(within(tiles).getByText("€112.50")).toBeInTheDocument();
     expect(within(tiles).getByText("GMS.US")).toBeInTheDocument();
@@ -160,7 +163,8 @@ describe("The page of something watched", () => {
     expect(
       await screen.findByRole("heading", { level: 2, name: "News and drivers for Gamma Software" }),
     ).toBeInTheDocument();
-    for (const absent of ["Your value", "Shares", "Your buys", "Key figures", "Next earnings"]) {
+    // nothing that needs a purchase
+    for (const absent of ["Your value", "Shares", "Gain since buying", "Your buys"]) {
       expect(screen.queryByText(absent)).not.toBeInTheDocument();
     }
 
@@ -170,10 +174,81 @@ describe("The page of something watched", () => {
     );
   });
 
+  it("shows a watched company's next report date and its read like a position's", async () => {
+    stubApi(pageRoutes());
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Latest earnings read" });
+    const read = heading.closest("section") as HTMLElement;
+    const tile = screen.getByText("Next earnings").closest(".tile") as HTMLElement;
+    expect(tile).toHaveTextContent("Next earnings2 Feb 2027");
+    expect(within(read).getByText("A record quarter on data-centre demand.")).toBeInTheDocument();
+    expect(within(read).getByRole("link", { name: "The full read" })).toHaveAttribute(
+      "href",
+      "/reports/US0000000009",
+    );
+    expect(
+      within(read).getByRole("heading", { level: 3, name: "What changed since last quarter" }),
+    ).toBeInTheDocument();
+    expect(read.querySelectorAll(".revenue-bar")).toHaveLength(8);
+    expect(screen.getByRole("heading", { level: 2, name: "Outlook" })).toBeInTheDocument();
+    const ties = screen
+      .getByRole("heading", { level: 2, name: "Connected positions" })
+      .closest("section") as HTMLElement;
+    expect(ties).toHaveTextContent("No ties to your holdings in this report");
+  });
+
+  it('says "Not available" before the dates job and the reads job ran', async () => {
+    stubApi({ ...pageRoutes(), "GET /api/watchlist/{isin}/brief": WATCHED_BRIEF_EMPTY });
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Latest earnings read" });
+    expect(heading.closest("section")).toHaveTextContent("Not available");
+    const tile = screen.getByText("Next earnings").closest(".tile") as HTMLElement;
+    expect(tile).toHaveTextContent("Next earningsNot available");
+  });
+
+  it("leaves the report date and the read out for a watched fund", async () => {
+    stubApi({
+      ...pageRoutes(),
+      "GET /api/watchlist/{isin}": { ...watched("6M"), kind: "fund" },
+      "GET /api/watchlist/{isin}/brief": { ...WATCHED_BRIEF_EMPTY, read: null },
+    });
+    renderAt("/watchlist/US0000000009", <App />);
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "News and drivers for Gamma Software" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Next earnings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Latest earnings read")).not.toBeInTheDocument();
+  });
+
+  it("shows a watched company's key figures like a position's", async () => {
+    const sent = stubApi(pageRoutes());
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Key figures" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(
+      await within(section).findByText("Quarter to 30 Sep 2026 · reported 19 Nov 2026"),
+    ).toBeInTheDocument();
+    expect(within(section).getByRole("region", { name: "Growth" })).toBeInTheDocument();
+    expect(within(section).getByText("Revenue, quarter")).toBeInTheDocument();
+    expect(sent.map((s) => s.path)).toContain("/api/watchlist/US0000000009/figures");
+    expect(sent.map((s) => s.path)).not.toContain("/api/positions/US0000000009/figures");
+  });
+
+  it('says "Not available" where a watched company has no figures', async () => {
+    stubApi({
+      ...pageRoutes(),
+      "GET /api/watchlist/{isin}/figures": { ...figures(), available: false, blocks: [] },
+    });
+    renderAt("/watchlist/US0000000009", <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Key figures" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(await within(section).findByText("Not available")).toBeInTheDocument();
+  });
+
   it("goes back to the positions once it is removed", async () => {
     const sent = stubApi({
       ...pageRoutes(),
-      "GET /api/watchlist/{isin}/brief": { news: NO_NEWS },
+      "GET /api/watchlist/{isin}/brief": WATCHED_BRIEF_EMPTY,
       "DELETE /api/watchlist/{isin}": NO_WATCHLIST,
     });
     renderAt("/watchlist/US0000000009", <App />);

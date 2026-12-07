@@ -60,6 +60,11 @@ export function ratePct(value: number): string {
   return `${value.toFixed(2).replace(/0$/, "")}%`;
 }
 
+/** A policy rate that is a range: 3.75–4.00%. */
+export function rateRange(low: number, high: number): string {
+  return `${low.toFixed(2)}–${high.toFixed(2)}%`;
+}
+
 /** An index value as it was published: 71, 51.5. */
 export function indexValue(value: number): string {
   return `${value < 0 ? MINUS : ""}${Math.abs(value).toFixed(1).replace(/\.0$/, "")}`;

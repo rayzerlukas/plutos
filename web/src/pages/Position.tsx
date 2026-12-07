@@ -1,18 +1,12 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import {
-  ApiError,
-  type Brief,
-  type FigureBlock,
-  type Position as PositionData,
-  type Range,
-  type Read,
-} from "../api/client";
-import { useBrief, useFigures, useMeta, usePosition } from "../api/hooks";
+import { ApiError, type Brief, type Position as PositionData, type Range } from "../api/client";
+import { useBrief, useMeta, usePosition } from "../api/hooks";
 import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
-import { FigureLine, figure } from "../components/FigureLine";
+import { KeyFigures } from "../components/KeyFigures";
 import { LineChart } from "../components/LineChart";
 import { NewsList } from "../components/NewsList";
+import { Connected, LatestRead, Outlook } from "../components/ReadCards";
 import {
   calendarDay,
   cents,
@@ -82,6 +76,12 @@ export function Position() {
         </div>
         {data.kind === "company" ? (
           <div className="pills">
+            <span className="pill label-pill">
+              Sector: {data.sector ?? <span className="muted">Not available</span>}
+            </span>
+            <span className="pill label-pill">
+              Country: {data.country ?? <span className="muted">Not available</span>}
+            </span>
             <span className="pill label-pill">
               Company size: {data.size ?? <span className="muted">Not available</span>}
             </span>
@@ -250,158 +250,6 @@ function PriceChart({
         startLabel={first ? when(first) : ""}
         endLabel={data.intraday ? "Now" : "Today"}
       />
-    </section>
-  );
-}
-
-// --- key figures ---
-
-function Block({
-  block,
-  currency,
-  quarters,
-}: {
-  block: FigureBlock;
-  currency: string | null;
-  quarters: number;
-}) {
-  return (
-    <section className="figure-block" aria-label={block.title}>
-      <div className="figure-row figure-head">
-        <h3>{block.title}</h3>
-        <span>Latest</span>
-        <span>{block.column}</span>
-        <span>{quarters === 1 ? "1 quarter" : `${quarters} quarters`}</span>
-      </div>
-      {block.rows.map((row) => (
-        <FigureLine key={row.id} row={row} currency={currency} />
-      ))}
-    </section>
-  );
-}
-
-function KeyFigures({ isin }: { isin: string }) {
-  const figures = useFigures(isin);
-  const data = figures.data;
-  return (
-    <section className="card" aria-busy={figures.isPending}>
-      <div className="card-head baseline">
-        <h2>Key figures</h2>
-        {data?.available && data.quarter_end ? (
-          <span className="small muted">
-            Quarter to {calendarDay(data.quarter_end)}
-            {data.filed ? ` · reported ${calendarDay(data.filed)}` : ""}
-          </span>
-        ) : null}
-      </div>
-      {data?.available ? (
-        <div className="figure-blocks">
-          {data.blocks.map((block) => (
-            <Block key={block.id} block={block} currency={data.currency} quarters={data.quarters} />
-          ))}
-        </div>
-      ) : figures.isPending ? null : (
-        <div className="empty-row">Not available</div>
-      )}
-    </section>
-  );
-}
-
-// --- what the reads job stored ---
-
-function LatestRead({ read }: { read: Read }) {
-  return (
-    <section className="card">
-      <div className="card-head baseline">
-        <h2>Latest earnings read</h2>
-        <span className="small muted">
-          {read.available && read.period_end ? (
-            <>
-              Quarter to {calendarDay(read.period_end)}
-              {read.results_out ? ` · reported ${calendarDay(read.results_out)}` : ""} ·{" "}
-            </>
-          ) : null}
-          <Link to={`/reports/${read.isin}`}>The full read</Link>
-        </span>
-      </div>
-      {read.available && read.verdict ? (
-        <>
-          <p className="read-verdict" title={read.verdict.quote}>
-            {read.verdict.text}
-          </p>
-          <h3 className="caps">The reading</h3>
-          <p className="reading">
-            {read.reading.map((sentence) => (
-              <span key={sentence.text} title={sentence.quote}>
-                {sentence.text}{" "}
-              </span>
-            ))}
-          </p>
-        </>
-      ) : (
-        <div className="empty-row">Not available</div>
-      )}
-    </section>
-  );
-}
-
-function Outlook({ read }: { read: Read }) {
-  return (
-    <section className="card">
-      <h2>Outlook</h2>
-      {read.available ? (
-        <div className="said-list">
-          {read.guidance.map((range) => (
-            <div key={range.label} title={range.quote ?? undefined}>
-              <span className="muted">{range.label}</span>
-              {range.low === null || range.high === null ? (
-                <span className="muted">Not reported</span>
-              ) : (
-                <span className="strong">
-                  {figure(range.unit, range.low, read.currency ?? null)} to{" "}
-                  {figure(range.unit, range.high, read.currency ?? null)}
-                </span>
-              )}
-            </div>
-          ))}
-          {read.outlook.map((item) => (
-            <div key={item.label} className="stacked" title={item.quote ?? undefined}>
-              <span className="muted">{item.label}</span>
-              {item.text === null ? (
-                <span className="muted">Not reported</span>
-              ) : (
-                <span>{item.text}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="empty-row">Not available</div>
-      )}
-    </section>
-  );
-}
-
-function Connected({ read }: { read: Read }) {
-  return (
-    <section className="card">
-      <h2>Connected positions</h2>
-      {!read.available ? (
-        <div className="empty-row">Not available</div>
-      ) : read.connections.length === 0 ? (
-        <div className="empty-row">No ties to your other holdings in this report</div>
-      ) : (
-        <ul className="ties">
-          {read.connections.map((tie) => (
-            <li key={tie.isin} title={tie.quote}>
-              <Link className="strong" to={`/positions/${tie.isin}`}>
-                {tie.name}
-              </Link>{" "}
-              <span className="muted">{tie.tie}</span>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

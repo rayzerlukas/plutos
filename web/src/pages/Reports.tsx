@@ -190,7 +190,14 @@ function LaneRow({
       <span>
         <span className="block strong">{lane.name}</span>
         <span className="block tag">
-          {[lane.ticker, lane.share_pct === null ? null : `${share(lane.share_pct)} of net worth`]
+          {[
+            lane.ticker,
+            lane.watched
+              ? "Watchlist"
+              : lane.share_pct === null
+                ? null
+                : `${share(lane.share_pct)} of net worth`,
+          ]
             .filter(Boolean)
             .join(" · ")}
         </span>
@@ -268,8 +275,11 @@ function TheRead({ isin }: { isin: string }) {
                 <Mark verdict={data.word} long />
               </span>
             ) : null}
-            <Link className="small" to={`/positions/${data.isin}`}>
-              Open the position page
+            <Link
+              className="small"
+              to={`/${data.watched ? "watchlist" : "positions"}/${data.isin}`}
+            >
+              {data.watched ? "Open the watchlist page" : "Open the position page"}
             </Link>
           </div>
         </div>
@@ -299,6 +309,12 @@ function TheRead({ isin }: { isin: string }) {
                   <b>Read written</b> {shortDay(data.written_at?.slice(0, 10) ?? "")},{" "}
                   {clock(written, timeZone)}
                 </span>
+              </li>
+            ) : null}
+            {data.results_out && !data.report_filed ? (
+              <li className="open">
+                <i />
+                <span>Full report not filed yet</span>
               </li>
             ) : null}
           </ol>

@@ -37,17 +37,18 @@ def test_the_flex_report_is_due_at_half_past_five_every_day():
         ("15min", at(7, 14, 22), (7, 14, 15)),
         ("15min", at(7, 14, 15), (7, 14, 15)),
         ("15min", at(7, 8, 0), (7, 8, 0)),
-        ("15min", at(7, 7, 59), (4, 22, 15)),  # before Monday's open: Friday's last slot
+        ("15min", at(7, 7, 59), (6, 22, 15)),  # before the first slot: yesterday's last
         ("15min", at(7, 23, 40), (7, 22, 15)),
-        ("15min", at(5, 12), (4, 22, 15)),  # Saturday
+        ("15min", at(5, 12), (5, 12, 0)),  # Saturday: Bitcoin trades every day
+        ("15min", at(6, 7, 30), (5, 22, 15)),  # Sunday before the first slot
         ("60min", at(7, 14, 22), (7, 14, 0)),
         ("60min", at(7, 22, 59), (7, 22, 0)),
-        ("daily", at(7, 22, 29), (4, 22, 30)),
+        ("daily", at(7, 22, 29), (6, 22, 30)),
         ("daily", at(7, 22, 30), (7, 22, 30)),
-        ("daily", at(6, 9), (4, 22, 30)),  # Sunday
+        ("daily", at(6, 9), (5, 22, 30)),  # Sunday morning: Saturday's
     ],
 )
-def test_prices_are_due_by_the_refresh_setting_on_weekdays(refresh, now, slot):
+def test_prices_are_due_by_the_refresh_setting_on_every_day_of_the_week(refresh, now, slot):
     assert clock(schedule.last_price_slot(now, refresh)) == slot
 
 

@@ -559,6 +559,420 @@ async def test_earlier_quarters_are_read_once_through_the_batch_api(
     assert len(batches.created) == 1 and len(fake.messages.calls) == 1
 
 
+# --- the announcement first, the report later ---
+
+EARLY_RELEASE = edgar.to_text((SAMPLES / "early_nvda-20261117xex99-1.htm").read_text())
+EARLY_QUARTER = dt.date(2026, 10, 25)
+LATER_REPORT = edgar.to_text(
+    "<html><body><p>Quarterly report for the period ended October 25, 2026.</p>"
+    "<p>One direct customer accounted for 23% of total revenue and our three largest direct "
+    "customers together accounted for 51% of total revenue.</p>"
+    "<p>Every name, date and figure in this document is made up.</p></body></html>"
+)
+NO_CUSTOMERS = {
+    "status": "not reported", "largest_pct": 0, "three_largest_pct": 0, "quote": "",
+    "doc": "release",
+}  # fmt: skip
+EARLY: dict[str, Any] = {
+    "verdict": said(
+        "Revenue rose 71% on a year ago to a record $60.0 billion.",
+        "Record quarterly revenue of $60.0 billion, up 11% from the previous quarter and up "
+        "71% from a year ago",
+    ),
+    "figures": {
+        "revenue": number(60.0 * B, "Revenue | $60,000 | $54,000 | $35,000"),
+        "gross_profit": number(45.3 * B, "Gross profit | $45,300 | $40,500 | $25,700"),
+        "operating_income": number(36.3 * B, "Operating income | $36,300 | $32,400 | $19,700"),
+        "net_income": number(30.3 * B, "Net income | $30,300 | $27,000 | $16,600"),
+        "eps_diluted": number(1.25, "GAAP earnings per diluted share were $1.25"),
+        "research": number(5.9 * B, "Research and development | $5,900 | $5,400 | $4,300"),
+        "cash": number(
+            24.5 * B, "Cash and cash equivalents were $24,500 million at the end of the quarter."
+        ),
+    },
+    "segments": [],
+    "customers": NO_CUSTOMERS,
+    "one_offs": [],
+    "guidance": {
+        "revenue": span(
+            63.7 * B, 66.3 * B, "Revenue is expected to be $65.0 billion, plus or minus 2%."
+        ),
+        "gross_margin": span(
+            75.0, 76.0, "GAAP gross margin is expected to be between 75.0% and 76.0%."
+        ),
+    },
+    "outlook": {
+        "full_year": NO_WORDS,
+        "demand": words(
+            "Its newest systems are sold out into next summer.",
+            "Our new systems are sold out into next summer.",
+            "release",
+        ),
+        "costs": NO_WORDS,
+        "spending": words(
+            "About $1.8 billion next quarter, mostly for its own data centres.",
+            "Capital expenditures are expected to be approximately $1.8 billion, mostly for "
+            "our own data centers.",
+            "release",
+        ),
+        "risks": NO_WORDS,
+        "changed": NO_WORDS,
+    },
+    "reading": [
+        said(
+            "Revenue was $60.0 billion, 71% more than a year ago.",
+            "of $60.0 billion, up 11% from the previous quarter and up 71% from a year ago",
+        ),
+        said(
+            "The company says every large customer is building faster than a year ago.",
+            "Every large customer is building faster than a year ago",
+        ),
+        said(
+            "Supply of the newest systems is expected to stay short into next year.",
+            "expects supply of its newest systems to stay short through the first half of "
+            "next fiscal year",
+        ),
+    ],
+    "connections": [],
+}
+WITH_REPORT = {
+    **EARLY,
+    "customers": {
+        "status": "reported",
+        "largest_pct": 23,
+        "three_largest_pct": 51,
+        "quote": "One direct customer accounted for 23% of total revenue and our three "
+        "largest direct customers together accounted for 51% of total revenue",
+        "doc": "report",
+    },
+}
+
+
+def test_the_quarter_of_an_announcement_is_the_one_date_a_quarter_after_the_last():
+    last, out = dt.date(2026, 7, 26), dt.date(2026, 11, 17)
+    # the sample names 17 Nov 2026 (the day it came out) and 25 Oct 2026
+    assert reads.quarter_end(EARLY_RELEASE, last, out) == EARLY_QUARTER
+    for text in (
+        "for the quarter ended Oct. 25, 2026, of",
+        "the three months ended 25 October 2026 and 26 October 2025",
+        "ended\xa0October\xa025,\xa02026",
+        "the 13 weeks ended OCTOBER 25, 2026",
+    ):
+        assert reads.quarter_end(text, last, out) == EARLY_QUARTER, text
+    # calendar quarters: three months after the end of June
+    assert reads.quarter_end(
+        "ended September 30, 2026", dt.date(2026, 6, 30), dt.date(2026, 10, 22)
+    ) == dt.date(2026, 9, 30)
+    for text in (
+        "the quarter ended July 26, 2026",  # the quarter before
+        "ended October 25, 2026, and a dividend payable on October 30, 2026",  # two dates
+        "ended October 25, 2025",  # a year before
+        "ended Octember 25, 2026 and February 30, 2026",  # no dates
+        "results for the third quarter",
+        "",
+    ):
+        assert reads.quarter_end(text, last, out) is None, text
+    # a date on or after the day the announcement came out is not a quarter's end
+    assert reads.quarter_end("November 1, 2026", last, dt.date(2026, 11, 1)) is None
+
+
+def test_an_announcement_after_the_newest_report_is_about_a_quarter_without_one():
+    jul = filing(FilingKind.REPORT, "q-jul", "2026-08-26", "2026-07-26")
+    apr = filing(FilingKind.REPORT, "q-apr", "2026-05-20", "2026-04-26")
+    aug = filing(FilingKind.RESULTS, "r-aug", "2026-08-26")
+    nov = filing(FilingKind.RESULTS, "r-nov", "2026-11-17")
+    found = reads.announced([apr, aug, nov, jul])
+    assert found is not None
+    assert (found[0].accession, found[1]) == ("r-nov", dt.date(2026, 7, 26))
+    # the announcement that came with the newest report is that report's
+    assert reads.announced([apr, aug, jul]) is None
+    # once the report of the new quarter is filed, nothing is ahead of it
+    oct_ = filing(FilingKind.REPORT, "q-oct", "2026-11-24", "2026-10-25")
+    assert reads.announced([apr, aug, nov, jul, oct_]) is None
+    # without any report there is no quarter to count from
+    assert reads.announced([nov]) is None
+    # an announcement whose file is not known yet cannot be read
+    nov.exhibit = None
+    assert reads.announced([apr, aug, nov, jul]) is None
+
+
+@pytest.fixture
+def early(sessions, filed, fake_anthropic, layout_answer):
+    """The reads job on the sample filings, where the newest announcement (17 Nov 2026)
+    has no report yet. `documents` is what EDGAR has; `answers` what Claude says next."""
+
+    class Early:
+        def __init__(self) -> None:
+            self.documents = {"nvda-20260826xex99-1.htm": RELEASE, "nvda-20260726.htm": REPORT}
+            self.answers: list[dict[str, Any]] = []
+            self.fake = fake_anthropic()
+            self.asked: list[str] = []
+
+        async def fetch(self, cik: str, accession: str, name: str) -> str | None:
+            self.asked.append(name)
+            return self.documents.get(name)
+
+        async def run(self, now: dt.datetime = NOW) -> reads.Outcome:
+            self.fake.messages.answer = [
+                layout_answer(a, model="claude-sonnet-5-5") for a in self.answers
+            ]
+            handle = RunHandle(1, jobs.REPORT_READS)
+            return await reads.run_job(sessions, ClaudeClient(self.fake), handle, self.fetch, now)
+
+        @property
+        def requests(self) -> list[str]:
+            return [call["messages"][0]["content"] for call in self.fake.messages.calls]
+
+    return Early()
+
+
+async def file_the_report(sessions) -> None:
+    """The report for the quarter to 25 Oct 2026 arrives a week after the announcement."""
+    async with sessions() as session:
+        session.add(
+            Filing(
+                accession="0001045810-26-011099", isin=NVIDIA, kind=FilingKind.REPORT,
+                form="10-Q", filed=dt.date(2026, 11, 24), period=EARLY_QUARTER,
+                document="nvda-20261025.htm",
+            )
+        )  # fmt: skip
+        await session.commit()
+
+
+async def test_a_read_is_written_from_the_announcement_and_again_with_the_report(sessions, early):
+    # the quarter of the newest report was read when its documents came
+    early.answers = [GOOD]
+    assert (await early.run()).written == ["Nvidia (26 Jul 2026)"]
+
+    # the next announcement is out, its report is not
+    early.documents["nvda-20261117xex99-1.htm"] = EARLY_RELEASE
+    early.answers = [EARLY]
+    first = await early.run(NOW + dt.timedelta(days=1))
+    assert first.written == ["Nvidia (25 Oct 2026, from the announcement)"]
+    assert reads.summary(first) == ("1 read written: Nvidia (25 Oct 2026, from the announcement)")
+    row = (await read_rows(sessions))[NVIDIA, EARLY_QUARTER]
+    assert ReadLayout.model_validate(row.layout) == ReadLayout.model_validate(EARLY)
+    assert (row.results_accession, row.report_accession) == ("0001045810-26-011053", None)
+    assert (row.attempts, row.refresh_attempts, row.error) == (1, 0, None)
+    asked = early.requests[-1]
+    assert "Quarter ended: 2026-10-25" in asked
+    assert f"<release>\n{EARLY_RELEASE}\n</release>" in asked
+    assert "<report>" not in asked
+    assert asked.endswith(
+        "The report for this quarter is not filed yet: there is only the release."
+    )
+
+    # nothing changes until the report is filed: no second request for the same documents
+    again = await early.run(NOW + dt.timedelta(days=2))
+    assert reads.summary(again) == "Nothing new to read" and len(early.requests) == 2
+
+    # the report follows: the read is written again from both
+    await file_the_report(sessions)
+    early.documents["nvda-20261025.htm"] = LATER_REPORT
+    early.answers = [WITH_REPORT]
+    later = NOW + dt.timedelta(days=8)
+    second = await early.run(later)
+    assert (second.written, second.refreshed) == ([], ["Nvidia (25 Oct 2026)"])
+    assert reads.summary(second) == "written again with the report: Nvidia (25 Oct 2026)"
+    row = (await read_rows(sessions))[NVIDIA, EARLY_QUARTER]
+    assert row.layout is not None and row.layout["customers"]["largest_pct"] == 23
+    assert row.report_accession == "0001045810-26-011099"
+    assert (row.attempts, row.written_at, row.error) == (1, later, None)
+    assert f"<report>\n{LATER_REPORT}\n</report>" in early.requests[-1]
+
+    # and that was it for this quarter
+    after = await early.run(NOW + dt.timedelta(days=9))
+    assert reads.summary(after) == "Nothing new to read" and len(early.requests) == 3
+    assert len(await read_rows(sessions)) == 2
+
+
+async def test_the_reports_page_shows_a_read_from_the_announcement_without_a_report(
+    sessions, early
+):
+    early.documents = {"nvda-20261117xex99-1.htm": EARLY_RELEASE}
+    early.answers = [EARLY]
+    await early.run()
+    zone = ZoneInfo("Europe/Berlin")
+    async with sessions() as session:
+        held = await portfolio.load(session, NOW, zone)
+        book = await reports.load(session, held, await briefing.load(session, held.day, zone))
+    out = reports.read(book, NVIDIA)
+    assert out is not None and out.available
+    assert (out.period_end, out.results_out) == (EARLY_QUARTER, dt.date(2026, 11, 17))
+    assert (out.report_filed, out.report_url) == (None, None)
+    assert out.results_url is not None and out.results_url.endswith("nvda-20261117xex99-1.htm")
+    assert out.verdict is not None and out.verdict.text == EARLY["verdict"]["text"]
+    # EDGAR's tagged figures come with the report: the number rows wait for it
+    assert out.numbers == []
+    assert [g.low for g in out.guidance][:1] == [EARLY["guidance"]["revenue"]["low"]]
+    # the newest results are read now
+    assert (reports.page(book).season.companies, reports.page(book).season.read) == (2, 1)
+
+
+async def test_a_second_read_that_fails_a_check_leaves_the_first_one(sessions, early):
+    early.documents = {"nvda-20261117xex99-1.htm": EARLY_RELEASE}
+    early.answers = [EARLY]
+    written = NOW
+    assert (await early.run(written)).written == ["Nvidia (25 Oct 2026, from the announcement)"]
+
+    await file_the_report(sessions)
+    early.documents["nvda-20261025.htm"] = LATER_REPORT
+    invented = copy.deepcopy(WITH_REPORT)
+    invented["customers"]["quote"] = "One direct customer accounted for 29% of total revenue"
+    early.answers = [invented, invented, invented]
+    with pytest.raises(jobs.JobError) as failed:
+        await early.run(NOW + dt.timedelta(days=8))
+    assert str(failed.value) == (
+        "No read stored. Nvidia (25 Oct 2026): A quote is not in the document it names: "
+        "“One direct customer accounted for 29% of total revenue” "
+        "(the read from the announcement stays)"
+    )
+    row = (await read_rows(sessions))[NVIDIA, EARLY_QUARTER]
+    assert ReadLayout.model_validate(row.layout) == ReadLayout.model_validate(EARLY)
+    assert (row.report_accession, row.written_at) == (None, written)
+    assert (row.attempts, row.refresh_attempts) == (1, 1)
+    assert row.error is not None and "A quote is not in the document" in row.error
+
+    # it is tried once more with the report, and then left alone
+    with pytest.raises(jobs.JobError):
+        await early.run(NOW + dt.timedelta(days=9))
+    assert (await read_rows(sessions))[NVIDIA, EARLY_QUARTER].refresh_attempts == 2
+    count = len(early.requests)
+    third = await early.run(NOW + dt.timedelta(days=10))
+    assert len(early.requests) == count and not third.rejected
+    assert (await read_rows(sessions))[NVIDIA, EARLY_QUARTER].layout is not None
+
+
+async def test_a_read_from_the_announcement_cannot_quote_a_report(sessions, early):
+    early.documents = {"nvda-20261117xex99-1.htm": EARLY_RELEASE}
+    early.answers = [WITH_REPORT]  # it names the report that is not there
+    with pytest.raises(jobs.JobError, match="A quote is not in the document it names"):
+        await early.run()
+    row = (await read_rows(sessions))[NVIDIA, EARLY_QUARTER]
+    assert (row.layout, row.attempts, row.report_accession) == (None, 1, None)
+    # the second try is a good one
+    early.answers = [EARLY]
+    assert (await early.run()).written == ["Nvidia (25 Oct 2026, from the announcement)"]
+
+
+async def test_announcement_tries_that_failed_do_not_count_against_the_report(sessions, early):
+    early.documents = {"nvda-20261117xex99-1.htm": EARLY_RELEASE}
+    early.answers = [WITH_REPORT, WITH_REPORT]
+    for _ in range(2):
+        with pytest.raises(jobs.JobError):
+            await early.run()
+    assert (await read_rows(sessions))[NVIDIA, EARLY_QUARTER].attempts == 2
+    count = len(early.requests)
+    await early.run()
+    assert len(early.requests) == count  # left alone while there is only the announcement
+
+    await file_the_report(sessions)
+    early.documents["nvda-20261025.htm"] = LATER_REPORT
+    early.answers = [WITH_REPORT]
+    assert (await early.run()).written == ["Nvidia (25 Oct 2026)"]
+    row = (await read_rows(sessions))[NVIDIA, EARLY_QUARTER]
+    assert (row.attempts, row.report_accession) == (1, "0001045810-26-011099")
+
+
+async def test_an_announcement_that_names_no_single_quarter_end_waits_for_the_report(
+    sessions, early
+):
+    early.documents["nvda-20261117xex99-1.htm"] = EARLY_RELEASE.replace(
+        "October 25, 2026", "the last Sunday of October"
+    )
+    early.answers = [GOOD]
+    # the quarter of the newest report is read; the announcement stays unread
+    assert (await early.run()).written == ["Nvidia (26 Jul 2026)"]
+    assert list(await read_rows(sessions)) == [(NVIDIA, QUARTER)]
+    # its text was fetched once and is kept
+    await early.run()
+    assert early.asked.count("nvda-20261117xex99-1.htm") == 1
+
+
+async def test_a_report_with_another_last_day_than_the_rule_found_replaces_the_early_read(
+    sessions, early
+):
+    early.documents = {"nvda-20261117xex99-1.htm": EARLY_RELEASE}
+    early.answers = [EARLY]
+    await early.run()
+    async with sessions() as session:  # the report says the quarter ended a day later
+        session.add(
+            Filing(
+                accession="0001045810-26-011099", isin=NVIDIA, kind=FilingKind.REPORT,
+                form="10-Q", filed=dt.date(2026, 11, 24), period=dt.date(2026, 10, 26),
+                document="nvda-20261025.htm",
+            )
+        )  # fmt: skip
+        await session.commit()
+    early.documents["nvda-20261025.htm"] = LATER_REPORT
+    early.answers = [WITH_REPORT]
+    assert (await early.run()).written == ["Nvidia (26 Oct 2026)"]
+    assert list(await read_rows(sessions)) == [(NVIDIA, dt.date(2026, 10, 26))]
+
+
+async def test_behind_a_quarter_that_is_only_announced_the_newest_reports_goes_to_the_batch(
+    sessions, early
+):
+    early.documents["nvda-20261117xex99-1.htm"] = EARLY_RELEASE
+    early.answers = [EARLY]
+    first = await early.run()
+    assert first.written == ["Nvidia (25 Oct 2026, from the announcement)"]
+    # the one earlier quarter whose two documents EDGAR has here
+    assert first.submitted == 1
+    ((_, requests),) = early.fake.messages.batches.created.items()
+    assert [r["custom_id"] for r in requests] == ["US67066G1040_20260726"]
+
+
+# --- a company that is watched, not held ---
+
+
+async def test_a_watched_company_is_read_like_one_held(
+    sessions, hold, watch, fake_edgar, fake_anthropic, layout_answer, claude_context, work
+):
+    await watch(NVIDIA, "Nvidia", "NVDA.US")
+    await watch("US0079031078", "AMD", "AMD.US")
+    await hold(ALPHABET, "Alphabet", "GOOGL.US")
+    ctx = await claude_context(fake_anthropic(), http=fake_edgar.client)
+    assert (await work(ctx, jobs.FILINGS_CHECK)).status is RunStatus.OK
+    fake = fake_anthropic(layout_answer(GOOD))
+    ctx = await claude_context(fake, on=("reads_job",), http=fake_edgar.client)
+
+    row = await work(ctx, jobs.REPORT_READS)
+
+    assert row.status is RunStatus.OK, row.error
+    assert "Nvidia (26 Jul 2026)" in (row.result or "")
+    stored = (await read_rows(sessions))[NVIDIA, QUARTER]
+    assert ReadLayout.model_validate(stored.layout) == ReadLayout.model_validate(GOOD)
+    # a read may name the positions held, never something else that is only watched
+    asked = next(
+        c["messages"][0]["content"]
+        for c in fake.messages.calls
+        if "Company: Nvidia (NVDA)" in c["messages"][0]["content"]
+    )
+    assert "Other positions held:\nGOOGL: Alphabet\n\n<release>" in asked
+
+    zone = ZoneInfo("Europe/Berlin")
+    async with sessions() as session:
+        book = await portfolio.load(session, NOW, zone)
+        stored_dates = await briefing.load(session, book.day, zone)
+        reads_book = await reports.load(session, book, stored_dates)
+    # what is held comes first, then what is watched, without a weight
+    page = reports.page(reads_book)
+    assert [(lane.name, lane.watched) for lane in page.lanes] == [
+        ("Alphabet", False),
+        ("Nvidia", True),
+        ("AMD", True),
+    ]
+    assert all(lane.share_pct is None and lane.position_eur is None for lane in page.lanes[1:])
+    out = reports.read(reads_book, NVIDIA)
+    assert out is not None and out.available and out.watched
+    assert out.verdict is not None and out.verdict.text == GOOD["verdict"]["text"]
+    assert [(c.isin, c.name) for c in out.connections] == [(ALPHABET, "Alphabet")]
+    # nothing that needs shares: no euros gained or lost after the results
+    assert out.reaction is None or out.reaction.position_eur is None
+    assert "your_dividends" not in {row.id for row in out.money}
+
+
 # --- what the Reports page gets ---
 
 

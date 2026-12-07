@@ -1,6 +1,6 @@
 """SEC EDGAR: company figures and filings (`checks/edgar_check.txt`).
 
-What a run does, for every company held:
+What a run does, for every company held or watched:
 
 1. **Number.** The company's EDGAR number is looked up once, by the ticker of its main
    listing in EDGAR's list of companies, and kept on the instrument.
@@ -14,8 +14,8 @@ What a run does, for every company held:
 How a figure is found, the same way for every company:
 
 - **One list of accepted tags per figure** (`FIGURES`), in the order they are tried. It
-  holds the tags the holdings really use. A figure a company reports under another tag is
-  not there: "Not available", never a guess.
+  holds the tags the source check found in use. A figure a company reports under another
+  tag is not there: "Not available", never a guess.
 - **The guard.** A tag whose latest period ended before the company's latest report is
   not accepted: the company stopped using it. The next tag of the list is tried.
 - **Single quarters** (`plutos.rules.single_quarters`). A sum since the start of the
@@ -39,13 +39,22 @@ from enum import StrEnum
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from plutos import rules
+from plutos import labels, rules
 from plutos.collectors import stats
-from plutos.db.models import CompanyFigure, Filing, FilingKind, Instrument, Kind, Listing, Position
+from plutos.db.models import (
+    CompanyFigure,
+    Filing,
+    FilingKind,
+    Instrument,
+    Kind,
+    Listing,
+    Position,
+    Watched,
+)
 from plutos.errors import JobError
 from plutos.rules import Reported
 
@@ -151,7 +160,25 @@ FIGURES: dict[str, tuple[Tag, ...]] = {
         "us-gaap:CashAndCashEquivalentsAtCarryingValue",
         "ifrs-full:CashAndCashEquivalents",
     ),
-    "debt": _tags(Shape.BALANCE, "us-gaap:LongTermDebt", "us-gaap:LongTermDebtNoncurrent"),
+    "cash_and_investments": _tags(
+        Shape.BALANCE, "us-gaap:CashCashEquivalentsAndShortTermInvestments"
+    ),
+    "short_term_investments": _tags(
+        Shape.BALANCE,
+        "us-gaap:ShortTermInvestments",
+        "us-gaap:MarketableSecuritiesCurrent",
+        "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    ),
+    "debt": _tags(
+        Shape.BALANCE,
+        "us-gaap:DebtLongtermAndShorttermCombinedAmount",
+        "us-gaap:LongTermDebt",
+        "us-gaap:LongTermDebtNoncurrent",
+    ),
+    "current_assets": _tags(Shape.BALANCE, "us-gaap:AssetsCurrent", "ifrs-full:CurrentAssets"),
+    "current_liabilities": _tags(
+        Shape.BALANCE, "us-gaap:LiabilitiesCurrent", "ifrs-full:CurrentLiabilities"
+    ),
     "buybacks": _tags(Shape.SUM, "us-gaap:PaymentsForRepurchaseOfCommonStock"),
     "dividends_paid": _tags(
         Shape.SUM,
@@ -162,9 +189,14 @@ FIGURES: dict[str, tuple[Tag, ...]] = {
     "orders_signed": _tags(Shape.BALANCE, "us-gaap:RevenueRemainingPerformanceObligation"),
 }
 """The accepted tags of every figure, valid for all companies, in the order they are
-tried. Built from the tags the holdings use (`checks/edgar_check.txt`); a tag the check
-tried and found with nobody is not here. Where a company uses two of a figure's tags,
-the first is the wider one (all revenue before revenue from contracts with customers)."""
+tried. Built from the tags the source check found in use (`checks/edgar_check.txt`, kept
+on the development machine); a tag the check tried and found with nobody is not here.
+Where a company uses two of a figure's tags, the first is the wider one (all revenue
+before revenue from contracts with customers;
+all debt in one line before long-term debt with and then without the part due within a
+year). The balance sheet tags added in step 7 (cash with short-term investments, all
+debt in one line, current assets and liabilities) are not from that check: they are the
+standard names of these lines, and a company that does not use them has no such figure."""
 
 PER_SHARE = ("eps",)
 COUNTS = ("shares",)
@@ -442,6 +474,38 @@ def websites(body: Any) -> str | None:
     return ",".join(hosts) or None
 
 
+def industry(body: Any) -> str | None:
+    """The company's industry code (SIC) from its submissions answer, four digits; None
+    if EDGAR names none."""
+    code = body.get("sic") if isinstance(body, dict) else None
+    code = str(code).strip() if isinstance(code, str | int) else ""
+    return code.zfill(4) if code.isdigit() and 0 < len(code) <= 4 else None
+
+
+def address_code(body: Any) -> str | None:
+    """EDGAR's code for the state or country of the company's business address from its
+    submissions answer ("CA", "F5"); None if EDGAR names none."""
+    addresses = body.get("addresses") if isinstance(body, dict) else None
+    business = addresses.get("business") if isinstance(addresses, dict) else None
+    code = business.get("stateOrCountry") if isinstance(business, dict) else None
+    code = code.strip().upper() if isinstance(code, str) else ""
+    return code if re.fullmatch(r"[A-Z0-9]{2}", code) else None
+
+
+@dataclass(frozen=True)
+class About:
+    """What the submissions answer says about a company."""
+
+    filings: list[Filed]
+    sites: str | None
+    industry_code: str | None
+    address_code: str | None
+
+
+def about(body: Any) -> About:
+    return About(filings(body), websites(body), industry(body), address_code(body))
+
+
 class _Text(html.parser.HTMLParser):
     """A filing's page as readable text: one line per block or table row, cells
     separated by " | ". Scripts, styles and the hidden tagging header are left out."""
@@ -557,11 +621,11 @@ class Client:
             raise EdgarError("SEC EDGAR's list of companies was not readable.")
         return numbers
 
-    async def company(self, cik: str) -> tuple[list[Filed], str | None] | None:
-        """The company's filings and its own sites; None if EDGAR does not know the
-        number."""
+    async def company(self, cik: str) -> About | None:
+        """The company's filings, its own sites, its industry code and the code of its
+        address; None if EDGAR does not know the number."""
         body = await self._get(SUBMISSIONS_URL.format(cik=cik))
-        return None if body is None else (filings(body), websites(body))
+        return None if body is None else about(body)
 
     async def document(self, cik: str, accession: str, name: str) -> str | None:
         """A document of a filing as plain text; None if EDGAR does not have it."""
@@ -594,6 +658,9 @@ class Outcome:
     """Companies that are not in EDGAR's list."""
     failed: list[str] = field(default_factory=list)
     """Companies EDGAR could not be asked about in this run."""
+    no_label: list[str] = field(default_factory=list)
+    """Codes `plutos.labels` does not know, as "industry code 9995": the company's
+    sector or country says "Not available" until the code is in the table."""
 
 
 @dataclass(frozen=True)
@@ -609,13 +676,15 @@ def _ticker(main_symbol: str | None) -> str | None:
     return main_symbol.rsplit(".", 1)[0].upper() if main_symbol else None
 
 
-async def _held_companies(session: AsyncSession) -> list[_Company]:
+async def _companies(session: AsyncSession) -> list[_Company]:
+    """Every company held or watched."""
+    held = select(Listing.isin).join(Position, Position.listing_id == Listing.id)
     rows = await session.execute(
         select(Instrument)
-        .join(Listing, Listing.isin == Instrument.isin)
-        .join(Position, Position.listing_id == Listing.id)
-        .where(Instrument.kind == Kind.COMPANY)
-        .distinct()
+        .where(
+            Instrument.kind == Kind.COMPANY,
+            or_(Instrument.isin.in_(held), Instrument.isin.in_(select(Watched.isin))),
+        )
         .order_by(Instrument.isin)
     )
     return [_Company(i.isin, i.name, _ticker(i.main_symbol), i.cik) for i in rows.scalars().all()]
@@ -675,20 +744,22 @@ async def _store_figures(session: AsyncSession, isin: str, values: list[Value]) 
 
 async def _collect_company(
     sessions: async_sessionmaker[AsyncSession], client: Client, company: _Company, cik: str
-) -> tuple[int, int]:
-    """Filings and figures of one company; says how many filings were new and how many
-    values are stored."""
+) -> tuple[int, int, list[str]]:
+    """Filings, figures and the two codes of one company; says how many filings were
+    new, how many values are stored and which codes have no label."""
     answer = await client.company(cik)
     if answer is None:
         raise EdgarError("SEC EDGAR does not know the company's number.")
-    found, sites = answer
+    found = answer.filings
     values = figures(await client.facts(cik), latest_report(found))
     async with sessions() as session:
         new = await _store_filings(session, company.isin, found)
         await _store_figures(session, company.isin, values)
         paper = await session.get(Instrument, company.isin)
         if paper is not None:
-            paper.website = sites
+            paper.website = answer.sites
+            paper.industry_code = answer.industry_code
+            paper.address_code = answer.address_code
         await session.commit()
         waiting = (
             await session.scalars(
@@ -712,15 +783,25 @@ async def _collect_company(
                 if row:
                     row.exhibit = name
                     await session.commit()
-    return new, len(values)
+    return new, len(values), _no_label(answer)
+
+
+def _no_label(answer: About) -> list[str]:
+    """The codes of a company that the tables of `plutos.labels` do not know."""
+    out: list[str] = []
+    if answer.industry_code and labels.sector(answer.industry_code) is None:
+        out.append(f"industry code {answer.industry_code}")
+    if answer.address_code and labels.country(answer.address_code) is None:
+        out.append(f"address code {answer.address_code}")
+    return out
 
 
 async def collect(sessions: async_sessionmaker[AsyncSession], client: Client) -> Outcome:
-    """Ask EDGAR about every company held. A company that cannot be asked does not stop
-    the others; a refusal stops the run."""
+    """Ask EDGAR about every company held or watched. A company that cannot be asked
+    does not stop the others; a refusal stops the run."""
     outcome = Outcome()
     async with sessions() as session:
-        companies = await _held_companies(session)
+        companies = await _companies(session)
     if any(c.cik is None and c.ticker for c in companies):
         numbers = await client.company_numbers()
         async with sessions() as session:
@@ -737,7 +818,7 @@ async def collect(sessions: async_sessionmaker[AsyncSession], client: Client) ->
             outcome.unknown.append(company.name)
             continue
         try:
-            new, stored = await _collect_company(sessions, client, company, company.cik)
+            new, stored, no_label = await _collect_company(sessions, client, company, company.cik)
         except Refused:
             raise
         except EdgarError:
@@ -746,6 +827,7 @@ async def collect(sessions: async_sessionmaker[AsyncSession], client: Client) ->
         outcome.checked.append(company.name)
         outcome.new_filings += new
         outcome.figures += stored
+        outcome.no_label += [code for code in no_label if code not in outcome.no_label]
     if outcome.failed and not outcome.checked:
         raise EdgarError("SEC EDGAR could not be asked about any company.")
     return outcome
@@ -765,4 +847,6 @@ def summary(outcome: Outcome) -> str:
         parts.append("not at EDGAR: " + ", ".join(outcome.unknown))
     if outcome.failed:
         parts.append("not reached: " + ", ".join(outcome.failed))
+    if outcome.no_label:
+        parts.append("no label for: " + ", ".join(outcome.no_label))
     return " · ".join(parts)

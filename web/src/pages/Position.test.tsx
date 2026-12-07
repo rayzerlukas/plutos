@@ -262,6 +262,25 @@ describe("the key figures of a company", () => {
     expect(await screen.findByText("Company size: $200bn to $1tn")).toHaveClass("pill");
   });
 
+  it("carries sector and country as labels, from the codes SEC EDGAR names", async () => {
+    stubApi(routes());
+    renderAt(PATH, <App />);
+    expect(await screen.findByText("Sector: Technology")).toHaveClass("pill");
+    expect(screen.getByText("Country: Taiwan")).toHaveClass("pill");
+  });
+
+  it('says "Not available" for a sector or country the table does not know', async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/positions/{isin}": { ...position("6M"), sector: null, country: null },
+    });
+    renderAt(PATH, <App />);
+    const sector = (await screen.findByText(/Sector:/)).closest(".pill") as HTMLElement;
+    expect(sector).toHaveTextContent("Sector: Not available");
+    const country = screen.getByText(/Country:/).closest(".pill") as HTMLElement;
+    expect(country).toHaveTextContent("Country: Not available");
+  });
+
   it('says "Not available" for the size of a company without a market value', async () => {
     stubApi({ ...routes(), "GET /api/positions/{isin}": { ...position("6M"), size: null } });
     renderAt(PATH, <App />);

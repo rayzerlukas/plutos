@@ -23,6 +23,7 @@ import {
   pct,
   pointsChange,
   ratePct,
+  rateRange,
   share,
 } from "../format";
 import { RANGES, WORDS } from "../ranges";
@@ -285,8 +286,10 @@ function RegionPlot({ region }: { region: Region }) {
   const months = region.months;
   const count = months.length;
   const rate = months.map((m) => m.rate);
+  // where the central bank sets a range, the lower end; the rate is the upper end
+  const rateLow = months.map((m) => m.rate_low);
   const inflation = months.map((m) => m.inflation);
-  const scale = scaleOf(rate, inflation);
+  const scale = scaleOf(rate, rateLow, inflation);
   const hovered = hover === null ? undefined : months[hover];
   const last = months[count - 1];
 
@@ -295,8 +298,16 @@ function RegionPlot({ region }: { region: Region }) {
     if (box.width > 0) setHover(monthAt((event.clientX - box.left) / box.width, count));
   };
 
+  const shown = hovered
+    ? { rate: hovered.rate, low: hovered.rate_low }
+    : { rate: region.rate?.value ?? null, low: region.rate_low?.value ?? null };
+  const rateText = (value: number, low: number | null) =>
+    low === null ? ratePct(value) : rateRange(low, value);
+
   const said = [
-    region.rate ? `policy rate ${ratePct(region.rate.value)}` : null,
+    region.rate
+      ? `policy rate ${rateText(region.rate.value, region.rate_low?.value ?? null)}`
+      : null,
     region.inflation ? `inflation ${share(region.inflation.value)}` : null,
   ].filter(Boolean);
 
@@ -316,8 +327,8 @@ function RegionPlot({ region }: { region: Region }) {
         <Read
           label="Policy rate"
           look="rate"
-          value={hovered ? hovered.rate : (region.rate?.value ?? null)}
-          format={ratePct}
+          value={shown.rate}
+          format={(value) => rateText(value, shown.low)}
           date={hovered || !region.rate ? null : calendarDay(region.rate.day)}
         />
         <Read
@@ -352,6 +363,9 @@ function RegionPlot({ region }: { region: Region }) {
           <svg viewBox={`0 0 ${WIDTH} 200`} preserveAspectRatio="none" aria-hidden="true">
             <path className="rates-inflation" d={linePath(inflation, scale)} />
             <path className="rates-rate" d={stepPath(rate, scale)} />
+            {rateLow.some((value) => value !== null) ? (
+              <path className="rates-rate" d={stepPath(rateLow, scale)} />
+            ) : null}
           </svg>
           {hover === null ? null : (
             <span className="rates-hover" style={{ left: leftOf(hover, count) }} />

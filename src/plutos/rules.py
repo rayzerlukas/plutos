@@ -14,6 +14,10 @@ Pure functions over plain values, so each rule can be checked against a hand cal
 - **Added by you** is the euros spent on buys minus the euros received from sells.
 - **Paid** is the cost of the shares still held, first bought first sold, each buy at the
   exchange rate of its day and with its fees.
+- **The course of a day** (range "1D") is the close of the day before, then every price
+  a fetch stored during the latest day that has any. Where the daily closes are newer
+  than the stored prices, there is no course and "1D" is the last close against the one
+  before it.
 - **Inflation** (step 3), where an office publishes the price index only, is the index
   against the same month a year before. A month without one of the two has none.
 - **A figure's quarter** (step 4). Companies report some figures as a sum since the
@@ -36,6 +40,9 @@ from decimal import Decimal
 Series = Sequence[tuple[dt.date, float]]
 """Values by day, oldest first."""
 
+Moments = Sequence[tuple[dt.datetime, float]]
+"""Values by the moment, oldest first."""
+
 EPSILON = 1e-6
 
 
@@ -49,6 +56,30 @@ def since(series: Series, day: dt.date) -> list[tuple[dt.date, float]]:
     """The part of a series from the last value on or before `day`."""
     i = bisect_right(series, day, key=lambda p: p[0])
     return list(series[max(i - 1, 0) :])
+
+
+def course_of_day(
+    moments: Moments, closes: Series, tz: dt.tzinfo
+) -> list[tuple[dt.datetime, float]]:
+    """The latest day that has stored prices: the close before that day, set at the start
+    of the day, then the day's prices. Empty if that gives no line (fewer than two
+    points) or if the daily closes are newer than the stored prices."""
+    if not moments:
+        return []
+    day = moments[-1][0].astimezone(tz).date()
+    if closes and closes[-1][0] > day:
+        return []
+    out = [(at, price) for at, price in moments if at.astimezone(tz).date() == day]
+    before = at_or_before(closes, day - dt.timedelta(days=1))
+    if before is not None:
+        out.insert(0, (dt.datetime.combine(day, dt.time(), tzinfo=tz), before))
+    return out if len(out) > 1 else []
+
+
+def at_moment(moments: Moments, at: dt.datetime) -> float:
+    """The price at a moment: the latest one stored at or before it, else the first."""
+    found = bisect_right(moments, at, key=lambda m: m[0])
+    return moments[max(found - 1, 0)][1]
 
 
 def change_on_a_year(series: Series) -> list[tuple[dt.date, float]]:

@@ -9,7 +9,7 @@
 - Step 3: `price_refresh` also takes the Market board and the sectors, and five
   collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
 - Step 4: `filings_check` asks SEC EDGAR once a day for the filings and the tagged
-  figures of every company held. It needs the contact address EDGAR asks for.
+  figures of every company held or watched. It needs the contact address EDGAR asks for.
 - Step 5: `news_collect` fetches news from EODHD, and three jobs call Claude:
   `dates_lookup`, `news_link` and `report_reads` (`plutos.claude`). Each of the three
   has a switch in Settings that is off until the owner turns it on (`JobInfo.switch`).
@@ -136,6 +136,8 @@ class JobContext:
     """Builds the HTTP client of the collectors; tests pass one that answers from files."""
     pause: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
     """Waits between requests to a source; tests do not wait."""
+    clock: Callable[[], dt.datetime] = field(default=lambda: dt.datetime.now(dt.UTC))
+    """The time now, for a job that does something else at the weekend; tests set it."""
 
     def need(self, job: str) -> list[str]:
         """The values of the keys `job` needs, in their order. Raises if one is not set."""
@@ -189,14 +191,24 @@ async def ibkr_flex_report(ctx: JobContext, run: RunHandle) -> None:
 
 async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     (key,) = ctx.need(PRICE_REFRESH)
-    table = overrides.load(ctx.settings.config_dir)
+    table = overrides.load(ctx.settings.data_dir)
     # daily closes are fetched by the first run of a day; the later ones only take quotes
-    now = dt.datetime.now(ZoneInfo(ctx.settings.timezone))
+    now = ctx.clock().astimezone(ZoneInfo(ctx.settings.timezone))
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     async with ctx.sessions() as session:
         with_history = not await runs.succeeded_since(session, PRICE_REFRESH, midnight)
+        # at the weekend the exchanges are closed: after the day's first run, only what
+        # trades every day is fetched, unless something has no price at all yet
+        short = now.isoweekday() > 5 and not with_history and not await eodhd.unpriced(session)
     async with ctx.http() as http:
         client = eodhd.Client(http, key, run, ctx.settings.eodhd_base_url)
+        if short:
+            priced, of = await eodhd.refresh_every_day(
+                ctx.sessions, client, with_history=with_history
+            )
+            run.result = f"weekend: {priced} of {of} symbols that trade every day priced"
+            run.warning = priced < of
+            return
         outcome = await eodhd.refresh(ctx.sessions, client, table, with_history=with_history)
         market = await eodhd.refresh_market(ctx.sessions, client, with_history=with_history)
     run.result = f"{eodhd.summary(outcome)} · {eodhd.market_summary(market)}"

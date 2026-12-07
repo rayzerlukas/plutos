@@ -24,7 +24,7 @@ from plutos import rules
 from plutos.collectors import eodhd, stats
 from plutos.db import models
 from plutos.networth import Range
-from plutos.portfolio import SPANS, SPARK_POINTS, Moments, midnight, sample_indexes
+from plutos.portfolio import SPANS, SPARK_POINTS, Moments, courses, midnight, sample_indexes
 from plutos.rules import Series
 
 MONTHS_SHOWN = 36
@@ -98,8 +98,8 @@ class Market:
     """Daily values by symbol, oldest first."""
     quotes: dict[str, tuple[dt.datetime, float]] = field(default_factory=dict)
     today: dict[str, Moments] = field(default_factory=dict)
-    """Prices during the day of the latest quote, where they are known (the sample data
-    has them; only the latest quote is stored otherwise)."""
+    """The course of the latest day by symbol, where prices were stored during it
+    (`rules.course_of_day`): the close before, then the day's prices."""
     statistics: dict[str, Series] = field(default_factory=dict)
     """The statistics series (`plutos.collectors.stats`), oldest first."""
 
@@ -140,7 +140,10 @@ class Latest(BaseModel):
 class MonthOut(BaseModel):
     month: dt.date
     rate: float | None
-    """The policy rate at the end of the month."""
+    """The policy rate at the end of the month; where the central bank sets a range,
+    its upper end."""
+    rate_low: float | None
+    """The lower end of the range, where the central bank sets one."""
     inflation: float | None
 
 
@@ -151,6 +154,8 @@ class RegionOut(BaseModel):
     months: list[MonthOut]
     """The last 36 months, oldest first."""
     rate: Latest | None
+    rate_low: Latest | None
+    """Set where the policy rate is a range: `rate_low` to `rate`."""
     inflation: Latest | None
 
 
@@ -266,6 +271,8 @@ class _Region:
     """The series of inflation, where the office publishes it."""
     prices: str | None = None
     """The price index inflation is worked out from, where it publishes that."""
+    rate_low: str | None = None
+    """The series of the lower end, where the policy rate is a range."""
 
 
 REGIONS: tuple[_Region, ...] = (
@@ -276,6 +283,7 @@ REGIONS: tuple[_Region, ...] = (
         stats.US_RATE,
         None,
         stats.US_PRICES,
+        stats.US_RATE_LOW,
     ),
     _Region(
         "euro",
@@ -307,6 +315,14 @@ def _region(market: Market, region: _Region, months: list[dt.date]) -> RegionOut
     else:
         inflation = rules.change_on_a_year(market.statistics.get(region.prices or "", ()))
     by_month = dict(inflation)
+    low: Series = market.statistics.get(region.rate_low, ()) if region.rate_low else ()
+
+    def at_the_end(series: Series, month: dt.date) -> float | None:
+        """The value a month ended with; none for a month the series does not reach."""
+        if not series or series[-1][0] < month:
+            return None
+        return rules.at_or_before(series, _month_end(month))
+
     return RegionOut(
         id=region.id,
         name=region.name,
@@ -314,15 +330,14 @@ def _region(market: Market, region: _Region, months: list[dt.date]) -> RegionOut
         months=[
             MonthOut(
                 month=month,
-                # the rate a month ended with; none for a month the series does not reach
-                rate=rules.at_or_before(rate, _month_end(month))
-                if rate and rate[-1][0] >= month
-                else None,
+                rate=at_the_end(rate, month),
+                rate_low=at_the_end(low, month),
                 inflation=by_month.get(month),
             )
             for month in months
         ],
         rate=_latest(rate),
+        rate_low=_latest(low),
         inflation=_latest(inflation),
     )
 
@@ -422,6 +437,7 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo, range_: Ra
     market.closes = dict(closes)
     quotes = await session.scalars(select(models.Quote).where(models.Quote.symbol.in_(SYMBOLS)))
     market.quotes = {quote.symbol: (quote.at, float(quote.price)) for quote in quotes.all()}
+    market.today = await courses(session, SYMBOLS, market.closes, tz)
 
     # three years shown, and the year before them for the change on a year ago
     since = stats.months_back(today, MONTHS_SHOWN + 13)

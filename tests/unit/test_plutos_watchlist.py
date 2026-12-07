@@ -379,8 +379,11 @@ def test_news_about_something_watched_shows_on_its_page_only():
 
 async def test_the_brief_of_a_watched_listing_says_not_available_before_the_news_job_ran(api):
     await api.post("/api/watchlist", json={"isin": SAP, "symbol": "SAP.XETRA"})
-    brief = await api.get(f"/api/watchlist/{SAP}/brief")
-    assert brief.json() == {"news": {"available": False, "items": []}}
+    brief = (await api.get(f"/api/watchlist/{SAP}/brief")).json()
+    assert brief["news"] == {"available": False, "items": []}
+    # the dates job and the reads job have not run either
+    assert brief["next_report"] == {"available": False, "day": None, "source_url": None}
+    assert (brief["read"]["available"], brief["read"]["watched"]) == (False, True)
     assert (await api.get(f"/api/watchlist/{NVIDIA}/brief")).status_code == 404
 
 
@@ -408,7 +411,23 @@ async def test_demo_mode_shows_the_mockups_watchlist_and_changes_nothing(session
         page = (await api.get(f"/api/watchlist/{MICROSOFT}")).json()
         assert (page["name"], page["price"], page["priced_from"]) == ("Microsoft", 440.0, "MSFT.US")
         assert len(page["points"]) > 100
-        assert (await api.get(f"/api/watchlist/{MICROSOFT}/brief")).json()["news"]["items"] == []
+        brief = (await api.get(f"/api/watchlist/{MICROSOFT}/brief")).json()
+        assert brief["news"]["items"] == []
+        assert brief["next_report"]["day"] == "2027-01-26"
+        assert brief["read"]["available"] and brief["read"]["watched"]
+        assert brief["read"]["changed"]["revenue"] and len(brief["read"]["revenue_bars"]) == 8
+        # the full read of a watched company is on the Reports page like any other
+        read = (await api.get(f"/api/reports/{MICROSOFT}")).json()
+        assert (read["name"], read["watched"], read["available"]) == ("Microsoft", True, True)
+        lanes = (await api.get("/api/reports")).json()["lanes"]
+        assert [(lane["name"], lane["share_pct"]) for lane in lanes if lane["watched"]] == [
+            ("Microsoft", None),
+            ("ASML Holding", None),
+            ("Tesla", None),
+        ]
+        figures = (await api.get(f"/api/watchlist/{MICROSOFT}/figures")).json()
+        assert figures["available"] and figures["blocks"][0]["title"] == "Growth"
+        assert (await api.get(f"/api/watchlist/{SAP}/figures")).status_code == 404
         for refused in (
             await api.get("/api/watchlist/lookup", params={"words": "SAP"}),
             await api.post("/api/watchlist", json={"isin": SAP, "symbol": "SAP.XETRA"}),

@@ -8,7 +8,16 @@ What a run does:
    price and the run ends as a warning. There is no automatic fallback and no currency
    conversion. The same lookup finds the main (US) listing and the name.
 2. **History.** Once a day, and for every symbol that has none yet: daily closes.
-3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind).
+3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind). Every quote
+   is also kept as a point of its day (`price_moments`, for a week), so the range "1D"
+   shows how the day went.
+
+At the weekend the exchanges are closed. The first run of a Saturday or Sunday is a whole
+one all the same (a close the source corrected, a line bought on Friday); the later ones
+are short (`refresh_every_day`): they fetch only what trades on every day of the week,
+which is told by the exchange a symbol is listed on (EODHD's exchange of
+cryptocurrencies, so Bitcoin on the board). A symbol that has no stored price yet, such
+as a listing just put on the watchlist, makes the run a whole one again (`unpriced`).
 
 The same run fetches what the Market page shows (`refresh_market`): the board (indices,
 the World fund, EUR / USD, gold, silver, Bitcoin, and Brent from the commodities feed)
@@ -36,7 +45,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -48,6 +57,7 @@ from plutos.db.models import (
     NewsItem,
     Position,
     Price,
+    PriceMoment,
     Quote,
     Watched,
 )
@@ -84,6 +94,14 @@ BOARD: dict[str, str] = {
     "bitcoin": "BTC-USD.CC",
 }
 """The tiles of the Market board that are ordinary symbols, by tile id."""
+EVERY_DAY = "CC"
+"""EODHD's code of the exchange that trades on every day of the week: cryptocurrencies."""
+
+
+def trades_every_day(symbol: str) -> bool:
+    return symbol.rsplit(".", 1)[-1] == EVERY_DAY
+
+
 BRENT_CODE = "BRENT"
 BRENT = "BRENT.COMMODITY"
 """Brent has no symbol: it comes from the commodities feed (`BRENT_CODE`) and is stored
@@ -454,13 +472,30 @@ async def refresh(
     return Outcome(priced, no_price, no_data)
 
 
+MOMENT_DAYS = 7
+"""How long the prices during a day are kept."""
+
+
 async def _store_quotes(session: AsyncSession, ticks: dict[str, Tick]) -> None:
+    """The latest quote of each symbol, and the same quote as a point of its day. The
+    source's own time is the point's time, so a quote that has not changed since the
+    last fetch is not a new point."""
     for symbol, tick in ticks.items():
         stmt = insert(Quote).values(symbol=symbol, price=tick.price, at=tick.at)
         await session.execute(
             stmt.on_conflict_do_update(
                 index_elements=[Quote.symbol], set_={"price": tick.price, "at": tick.at}
             )
+        )
+        await session.execute(
+            insert(PriceMoment)
+            .values(symbol=symbol, at=tick.at, price=tick.price)
+            .on_conflict_do_nothing()
+        )
+    if ticks:
+        newest = max(tick.at for tick in ticks.values())
+        await session.execute(
+            delete(PriceMoment).where(PriceMoment.at < newest - dt.timedelta(days=MOMENT_DAYS))
         )
 
 
@@ -521,6 +556,36 @@ async def refresh_market(
         sectors=sum(1 for s in sectors if s in have),
         nothing=nothing,
     )
+
+
+async def unpriced(session: AsyncSession) -> bool:
+    """True if a symbol of a held line or of the watchlist has no stored close yet."""
+    symbols, _ = await symbols_to_price(session)
+    have = await session.scalars(select(Price.symbol).where(Price.symbol.in_(symbols)).distinct())
+    return bool(set(symbols) - set(have.all()))
+
+
+async def refresh_every_day(
+    sessions: async_sessionmaker[AsyncSession], client: Client, *, with_history: bool
+) -> tuple[int, int]:
+    """The run of a Saturday or Sunday: daily values and the quote of the symbols that
+    trade on every day of the week. Returns how many of them got a quote, and how many
+    there are."""
+    symbols = [symbol for symbol in BOARD.values() if trades_every_day(symbol)]
+    async with sessions() as session:
+        for symbol in symbols:
+            last = await session.scalar(select(func.max(Price.day)).where(Price.symbol == symbol))
+            if last is not None and not with_history:
+                continue
+            closes = await client.history(
+                symbol, last - dt.timedelta(days=REFETCH_DAYS) if last else None
+            )
+            if closes:
+                await _store_closes(session, symbol, closes)
+        ticks = await client.quotes(symbols)
+        await _store_quotes(session, ticks)
+        await session.commit()
+    return sum(1 for symbol in symbols if symbol in ticks), len(symbols)
 
 
 def market_summary(outcome: MarketOutcome) -> str:

@@ -88,7 +88,11 @@ def test_the_positions_are_the_mockups_without_bitcoin():
         ("Companies", 17_900),
         ("Funds", 1200),
     ]
-    assert [(p.label, round(p.share_pct)) for p in out.by_currency] == [("US dollar", 100)]
+    # one line is held on Xetra in euros
+    assert [(p.label, round(p.share_pct), p.members) for p in out.by_currency][1:] == [
+        ("Euro", 11, ["CrowdStrike"])
+    ]
+    assert out.by_currency[0].label == "US dollar"
     assert out.concentration is not None
     assert out.concentration.three_largest == ["Nvidia", "Alphabet", "AMD"]
     assert out.concentration.equal_positions == pytest.approx(7.286, abs=0.001)
@@ -219,10 +223,14 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert next(x.month for x in us.months) == dt.date(2024, 1, 1)
     assert [x.month for x in us.months][-1] == dt.date(2026, 12, 1)
     # the mockup's steps: the month the rate changed in and the new rate
-    us_rate = [x.rate for x in us.months]
+    # for the United States the target range, a quarter point wide
+    us_rate = [(x.rate_low, x.rate) for x in us.months]
     assert (us_rate[0], us_rate[8], us_rate[9], us_rate[12], us_rate[29], us_rate[35]) == (
-        5.4, 5.4, 4.9, 4.4, 3.6, 3.6,
+        (5.25, 5.5), (5.25, 5.5), (4.75, 5.0), (4.25, 4.5), (3.5, 3.75), (3.5, 3.75),
     )  # fmt: skip
+    assert us.rate is not None and us.rate_low is not None
+    assert (us.rate_low.value, us.rate.value) == (3.5, 3.75)
+    assert euro.rate_low is None and all(x.rate_low is None for x in euro.months)
     euro_rate = [x.rate for x in euro.months]
     assert (euro_rate[0], euro_rate[5], euro_rate[17], euro_rate[35]) == (4.0, 3.75, 2.0, 2.0)
     # inflation ends where the mockup says: 2.6 % and 2.1 %; the US one is worked out
@@ -231,7 +239,7 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert euro.inflation is not None and euro.inflation.value == pytest.approx(2.1)
     assert us.months[0].inflation == pytest.approx(3.05, abs=0.01)
     assert all(x.inflation is not None for x in [*us.months, *euro.months])
-    assert us.rate is not None and (us.rate.value, us.rate.day) == (3.6, dt.date(2026, 12, 4))
+    assert us.rate is not None and (us.rate.value, us.rate.day) == (3.75, dt.date(2026, 12, 4))
 
 
 def test_the_economy_rows_are_the_mockups():
@@ -284,6 +292,15 @@ def test_the_key_figures_are_the_mockups():
         pytest.approx(15e9),
         pytest.approx(45e9),
     )
+    # the sample company reports its own total of cash and investments, of which two
+    # fifths are cash: the row shows the total
+    nvidia = demo.company(NVIDIA)
+    assert nvidia is not None
+    assert nvidia.figures["cash"][-1].value == pytest.approx(24e9)
+    assert nvidia.figures["cash_and_investments"][-1].value == pytest.approx(60e9)
+    # current assets for one dollar due within a year: 1.5 + 3 x 60 / (60 + 15 + 39),
+    # and 7% more in the eighth quarter
+    assert r["current_ratio"].value == pytest.approx((1.5 + 3 * 60 / 114) * 1.07)
     assert r["market_value"].value == pytest.approx(3600e9)
     # 12 months are the sum of the mockup's last four quarters
     assert r["revenue_12m"].value == pytest.approx(sum(r["revenue_quarter"].trend[4:]))
@@ -293,6 +310,17 @@ def test_the_key_figures_are_the_mockups():
     assert all(len(row.trend) == 8 for row in r.values() if row.id != "your_dividends")
     assert r["your_dividends"].change is not None
     assert r["your_dividends"].change.note == "before tax"
+
+
+def test_a_watched_company_has_key_figures_like_a_held_one():
+    microsoft = figure_rows("US5949181045")
+    assert microsoft["revenue_quarter"].value == pytest.approx(78e9)
+    assert microsoft["market_value"].value == pytest.approx(3300e9)
+    assert microsoft["current_ratio"].value is not None
+    assert "your_dividends" not in microsoft  # nothing is received on what is only watched
+    assert all(len(row.trend) == 8 for row in microsoft.values())
+    asml = demo.figures("USN070592100")  # reports like TSMC: no quarterly figures
+    assert asml is not None and (asml.available, asml.blocks) == (False, [])
 
 
 def test_the_known_gaps_are_gaps_in_the_sample_data_too():
@@ -308,7 +336,7 @@ def test_the_known_gaps_are_gaps_in_the_sample_data_too():
     assert missing == [
         "operating_income", "net_income", "gross_margin", "operating_margin", "net_margin",
         "fcf_margin", "research_share", "capital_spending", "free_cash_flow", "fcf_per_share",
-        "debt", "net_cash", "pe", "p_fcf", "ev_oi", "fcf_yield",
+        "debt", "net_cash", "current_ratio", "pe", "p_fcf", "ev_oi", "fcf_yield",
     ]  # fmt: skip
     assert broker["revenue_quarter"].value == pytest.approx(1.4e9)
     # SpaceX has reported on four quarters, two and two: no 12 months, no valuation
@@ -348,6 +376,82 @@ def test_company_sizes_follow_the_sample_market_values():
     assert out.by_size[2].members == ["TSMC", "Anthropic"]
 
 
+def test_a_line_held_outside_the_us_has_its_size_from_the_main_listing_in_dollars():
+    book = demo.portfolio()
+    isin = "US22788C1053"
+    (line,) = book.lines_of(isin)
+    assert (line.where, line.currency, line.price_symbol) == ("Xetra", "EUR", "45C.XETRA")
+    paper = book.papers[isin]
+    assert (paper.main_symbol, paper.main_currency) == ("CRWD.US", "USD")
+    dollars = book.prices("CRWD.US")[-1][1]
+    euros = book.prices("45C.XETRA")[-1][1]
+    assert dollars != pytest.approx(euros)
+    # the sample market value of 90 billion dollars: shares out times the dollar price
+    assert book.market_value(isin) == pytest.approx(book.shares_outstanding[isin] * dollars)
+    assert book.market_value(isin) == pytest.approx(90e9)
+    assert book.size(isin) == "Below $200bn"
+    page = demo.position(isin, "6M")
+    assert page is not None
+    assert (page.size, page.priced_from) == ("Below $200bn", "CRWD.US")
+    assert [(held.symbol, held.where, held.currency) for held in page.lines] == [
+        ("45C", "Xetra", "EUR")
+    ]
+    assert page.value == pytest.approx(2100)
+
+
+def test_sectors_and_countries_come_from_the_codes_through_the_one_table():
+    book = demo.portfolio()
+    assert {s.name: (book.sector(s.isin), book.country(s.isin)) for s in demo._SAMPLES} == {
+        "Nvidia": ("Technology", "United States"),
+        "Alphabet": ("Technology", "United States"),
+        "AMD": ("Technology", "United States"),
+        "Palantir": ("Technology", "United States"),
+        "CrowdStrike": ("Technology", "United States"),
+        "TSMC": ("Technology", "Taiwan"),
+        "Gold miners ETF": ("Not a company", "Not a company"),
+        "SpaceX": ("Industrials", "United States"),
+        "Anthropic": ("Technology", "United States"),
+        "Interactive Brokers": ("Financials", "United States"),
+    }
+    out = demo.positions("6M")
+    assert [(p.label, round(p.share_pct, 1)) for p in out.by_sector] == [
+        ("Technology", 88.5),
+        ("Not a company", 6.3),
+        ("Industrials", 4.7),
+        ("Financials", 0.5),
+    ]
+    assert [(p.label, round(p.share_pct, 1)) for p in out.by_country] == [
+        ("United States", 83.8),
+        ("Taiwan", 9.9),
+        ("Not a company", 6.3),
+    ]
+    assert out.largest_sector == out.by_sector[0]
+    assert sum(p.share_pct for p in out.by_sector) == pytest.approx(100)
+    rows = {row.name: row.sector for row in out.positions}
+    assert (rows["Nvidia"], rows["Gold miners ETF"]) == ("Technology", None)
+    page = demo.position("US8740391003", "6M")
+    assert page is not None and (page.sector, page.country) == ("Technology", "Taiwan")
+
+
+def test_one_sample_read_is_from_the_announcement_while_its_report_is_not_filed():
+    early = {
+        c.name: c.reads[0].results_day
+        for c in demo.reports_book().companies
+        if c.reads and c.reads[0].report_day is None
+    }
+    assert early == {"CrowdStrike": dt.date(2026, 12, 2)}  # out four days ago
+    out = reports.read(demo.reports_book(), "US22788C1053")
+    assert out is not None and out.available
+    assert (out.results_out, out.report_filed, out.report_url) == (
+        dt.date(2026, 12, 2),
+        None,
+        None,
+    )
+    assert out.results_url is not None
+    older = reports.read(demo.reports_book(), "US67066G1040")
+    assert older is not None and older.report_filed == dt.date(2026, 11, 19)
+
+
 # --- what the Claude jobs would have stored ---
 
 
@@ -363,7 +467,14 @@ def test_coming_up_shows_the_sample_dates_by_week_with_the_heavy_positions_marke
     ]
     assert [e.name for e in events if e.heavy] == ["Alphabet", "AMD", "Palantir", "Nvidia"]
     assert all(e.weight_pct is None for e in events if e.type == "Big picture")
-    assert [n.name for n in out.not_announced] == ["Anthropic", "SpaceX"]
+    assert [(n.name, n.watched) for n in out.not_announced] == [
+        ("Anthropic", False), ("SpaceX", False), ("Tesla", True),
+    ]  # fmt: skip
+    # what is watched has its dates there too, without a weight
+    assert [(e.name, e.day.isoformat(), e.weight_pct) for e in events if e.watched] == [
+        ("ASML Holding", "2027-01-19", None),
+        ("Microsoft", "2027-01-26", None),
+    ]
 
 
 def test_the_economy_calendar_has_the_six_dates_with_one_not_announced():
@@ -396,8 +507,8 @@ def test_the_sample_news_goes_to_the_overview_the_market_page_and_the_positions(
 
 def test_the_reports_page_counts_the_sample_reads():
     page = reports.page(demo.reports_book())
-    assert (page.season.companies, page.season.read) == (9, 7)
-    assert (page.season.with_guidance, page.season.kept) == (5, 4)
+    assert (page.season.companies, page.season.read) == (12, 9)  # nine held, three watched
+    assert (page.season.with_guidance, page.season.kept) == (6, 5)
     assert page.season.next is not None and page.season.next.name == "TSMC"
     assert page.season.next_day == dt.date(2027, 1, 14)
     lanes = {lane.name: lane for lane in page.lanes}
@@ -406,7 +517,15 @@ def test_the_reports_page_counts_the_sample_reads():
         "Nvidia": "more", "Alphabet": "none", "AMD": "as_said", "Palantir": "more",
         "CrowdStrike": "more", "TSMC": None, "SpaceX": "short", "Anthropic": None,
         "Interactive Brokers": "none",
+        "Microsoft": "as_said", "ASML Holding": None, "Tesla": "none",
     }  # fmt: skip
+    # the watched companies come after everything held, and nothing of them needs shares
+    assert [lane.name for lane in page.lanes if lane.watched] == [
+        "Microsoft", "ASML Holding", "Tesla",
+    ]  # fmt: skip
+    assert [lane.name for lane in page.lanes][9:] == ["Microsoft", "ASML Holding", "Tesla"]
+    assert lanes["Microsoft"].share_pct is None and lanes["Microsoft"].position_eur is None
+    assert lanes["Microsoft"].has_read and not lanes["ASML Holding"].has_read
     assert not lanes["TSMC"].has_read and lanes["TSMC"].last_report is None
     assert lanes["Nvidia"].next_day_pct is not None and lanes["Nvidia"].position_eur is not None
     assert lanes["SpaceX"].next_report.available and lanes["SpaceX"].next_report.day is None
@@ -429,6 +548,20 @@ def test_a_sample_read_fills_every_block_of_the_reports_page():
     assert len(out.history) == 8 and out.history[-1].verdict == "more"
     assert out.history_judged == 7  # the first of eight has no read before it
     assert out.next_report is not None and out.next_report.day == dt.date(2027, 2, 25)
+    # what changed and the revenue bars follow from the same sample figures
+    assert out.changed is not None and out.changed.revenue == pytest.approx(39e9)
+    assert out.changed.revenue_on_year_pct == pytest.approx(58)
+    assert out.changed.operating_margin == pytest.approx(61)
+    assert [move.label for move in out.changed.guidance] == [
+        "Next quarter revenue",
+        "Next quarter gross margin",
+    ]
+    assert all(move.was_low is not None for move in out.changed.guidance)
+    assert len(out.revenue_bars) == 8 and out.revenue_bars[-1].revenue == pytest.approx(39e9)
+    early = reports.read(demo.reports_book(), "US22788C1053")  # the report is not filed yet
+    assert early is not None and early.report_filed is None
+    assert early.changed is not None and early.changed.revenue is not None
+    assert len(early.revenue_bars) == 8
     # a company without figures has no read, a fund has no Reports page at all
     missing = reports.read(demo.reports_book(), "US8740391003")
     assert missing is not None and not missing.available

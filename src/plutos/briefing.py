@@ -88,6 +88,9 @@ class ComingEvent(BaseModel):
     weight_pct: float | None
     """The position's share of net worth; None for a date that touches all holdings."""
     heavy: bool
+    watched: bool = False
+    """True for the report date of a company that is watched, not held: it has no
+    weight."""
     """More than a tenth of net worth."""
     source_url: str
 
@@ -101,6 +104,8 @@ class ComingWeek(BaseModel):
 class Named(BaseModel):
     isin: str
     name: str
+    watched: bool = False
+    """True for something on the watchlist: its page is the watched one."""
 
 
 class ComingUpOut(BaseModel):
@@ -160,8 +165,8 @@ def _weights(book: Portfolio) -> dict[str, float | None]:
 
 
 def coming_up(book: Portfolio, briefing: Briefing) -> ComingUpOut:
-    """The next twelve weeks, by week: the report dates of what is held and the central
-    banks' rate decisions."""
+    """The next twelve weeks, by week: the report dates of what is held or watched and
+    the central banks' rate decisions."""
     today = briefing.today
     # the first week is the one of the next weekday: at a weekend, the week ahead
     first = today + dt.timedelta(days=max(0, 7 - today.weekday()) if today.weekday() > 4 else 0)
@@ -171,15 +176,20 @@ def coming_up(book: Portfolio, briefing: Briefing) -> ComingUpOut:
     open_: list[Named] = []
     events: list[ComingEvent] = []
     for coming in briefing.dates:
+        watched = False
         if coming.kind is DateKind.REPORT:
-            paper = book.papers.get(coming.subject)
-            if paper is None or coming.subject not in weights:
-                continue  # sold since the lookup
+            paper = book.papers.get(coming.subject) if coming.subject in weights else None
+            watch = book.watched.get(coming.subject)
+            if paper is None and watch is None:
+                continue  # sold or taken off the watchlist since the lookup
+            watched = paper is None
+            named = paper or watch
+            assert named is not None
             if not _firm(coming, today):
-                open_.append(Named(isin=paper.isin, name=paper.name))
+                open_.append(Named(isin=named.isin, name=named.name, watched=watched))
                 continue
-            weight = weights[coming.subject]
-            name, type_, isin = paper.name, "Earnings", paper.isin
+            weight = weights.get(coming.subject) if paper else None
+            name, type_, isin = named.name, "Earnings", named.isin
             # a company's time is in a zone nobody stated: only the day is shown
             day, time = coming.day, None
         else:
@@ -198,6 +208,7 @@ def coming_up(book: Portfolio, briefing: Briefing) -> ComingUpOut:
                 isin=isin,
                 weight_pct=weight,
                 heavy=weight is not None and weight > HEAVY_PCT,
+                watched=watched,
                 source_url=coming.source,
             )
         )

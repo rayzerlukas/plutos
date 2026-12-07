@@ -11,7 +11,7 @@ Net worth in step 1 is the value of the open positions; Bitcoin joins in step 2.
 
 import datetime as dt
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plutos import rules
+from plutos import labels, rules
 from plutos.collectors import eodhd
 from plutos.db import models
 from plutos.db.models import Kind
@@ -67,6 +67,10 @@ class Paper:
     kind: Kind
     main_symbol: str | None = None
     main_currency: str | None = None
+    industry_code: str | None = None
+    """A company's industry code at SEC EDGAR; `labels.sector` gives the sector."""
+    address_code: str | None = None
+    """EDGAR's code of the company's business address; `labels.country` the country."""
 
 
 @dataclass(frozen=True)
@@ -102,13 +106,17 @@ class Watch:
     """EODHD's code of the listing's exchange."""
     currency: str
     added: dt.date
+    main_symbol: str | None = None
+    """The company's main listing, where it has one: its figures are valued at that
+    listing's price, as for a position."""
+    main_currency: str | None = None
 
 
 def line_key(isin: str, exchange: str, currency: str) -> str:
     return f"{isin}/{exchange}/{currency}"
 
 
-Moments = Sequence[tuple[dt.datetime, float]]
+Moments = rules.Moments
 
 
 @dataclass
@@ -132,7 +140,8 @@ class Portfolio:
     market: Series = ()
     """The yardstick: a fund on the S&P 500 with dividends reinvested, in euros."""
     today: dict[str, Moments] = field(default_factory=dict)
-    """Prices during today by symbol, where they are known (the sample data has them)."""
+    """The course of the latest day by symbol, where prices were stored during it
+    (`rules.course_of_day`): the close before, then the day's prices."""
     shares_outstanding: dict[str, float] = field(default_factory=dict)
     """The latest number of shares a company has out, by ISIN (from its reports)."""
     watched: dict[str, Watch] = field(default_factory=dict)
@@ -189,6 +198,20 @@ class Portfolio:
         if worth is None:
             return None
         return next(label for floor, label in SIZES if worth >= floor)
+
+    def sector(self, isin: str) -> str | None:
+        """The sector label of a position; None means "Not available"."""
+        paper = self.papers[isin]
+        if paper.kind is not Kind.COMPANY:
+            return NOT_A_COMPANY
+        return labels.sector(paper.industry_code)
+
+    def country(self, isin: str) -> str | None:
+        """The country label of a position; None means "Not available"."""
+        paper = self.papers[isin]
+        if paper.kind is not Kind.COMPANY:
+            return NOT_A_COMPANY
+        return labels.country(paper.address_code)
 
     def lines_of(self, isin: str) -> list[Line]:
         return [line for line in self.lines if line.isin == isin]
@@ -251,26 +274,50 @@ def _start(portfolio: Portfolio, range_: Range, end: dt.date) -> dt.date | None:
 # --- net worth (Overview chart) ---
 
 
+def _day_of(portfolio: Portfolio, moments: Moments) -> dt.date:
+    return moments[-1][0].astimezone(portfolio.tz).date()
+
+
+def _course(portfolio: Portfolio, symbol: str, day: dt.date) -> Moments | None:
+    """A symbol's prices during `day`: its stored course where that is of this day. A
+    symbol whose course is of an earlier day has not traded yet, and stands at its
+    latest price for the whole day. None without any price."""
+    moments = portfolio.today.get(symbol)
+    if moments and _day_of(portfolio, moments) == day:
+        return moments
+    prices = portfolio.prices(symbol)
+    return [(midnight(day, portfolio.tz), prices[-1][1])] if prices else None
+
+
 def _intraday_worth(portfolio: Portfolio) -> list[tuple[dt.datetime, float]] | None:
-    """Net worth during today, if every open line has prices for today."""
-    series: list[tuple[Line, Moments]] = []
-    for line in portfolio.lines:
-        moments = portfolio.today.get(line.price_symbol or "")
-        if not moments:
-            return None
-        series.append((line, moments))
-    if not series or len({len(m) for _, m in series}) != 1:
+    """Net worth during the latest day on which a held line has a course: at every
+    moment a price was stored for one of the lines, the value of all of them at the
+    prices known by then. None if no line has a course or one has no price at all."""
+    courses = [m for line in portfolio.lines if (m := portfolio.today.get(line.price_symbol or ""))]
+    if not courses:
         return None
-    out: list[tuple[dt.datetime, float]] = []
-    for i, (at, _) in enumerate(series[0][1]):
-        total = 0.0
-        for line, moments in series:
-            rate = portfolio.rate(line.currency, at.astimezone(portfolio.tz).date())
-            if rate is None:
-                return None
-            total += line.shares * moments[i][1] * rate
-        out.append((at, total))
-    return out
+    day = max(_day_of(portfolio, moments) for moments in courses)
+    held: list[tuple[float, Moments]] = []
+    for line in portfolio.lines:
+        course = _course(portfolio, line.price_symbol, day) if line.price_symbol else None
+        rate = portfolio.rate(line.currency, day)
+        if course is None or rate is None:
+            return None
+        held.append((line.shares * rate, course))
+    times = sorted({at for _, course in held for at, _ in course})
+    if len(times) < 2:
+        return None
+    return [(at, sum(n * rules.at_moment(course, at) for n, course in held)) for at in times]
+
+
+def _market_course(portfolio: Portfolio, day: dt.date) -> Moments | None:
+    """The yardstick during `day`; flat while its exchange has not traded on it."""
+    moments = portfolio.today.get(eodhd.YARDSTICK)
+    if not moments:
+        return None
+    if _day_of(portfolio, moments) == day:
+        return moments
+    return [(midnight(day, portfolio.tz), moments[-1][1])]
 
 
 def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
@@ -284,17 +331,18 @@ def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
         moments = _intraday_worth(portfolio)
         if moments is not None:
             first = moments[0][1]
-            market_now = portfolio.today.get(eodhd.YARDSTICK)
+            yardstick = _market_course(portfolio, _day_of(portfolio, moments))
+            shown = [moments[i] for i in sample_indexes(len(moments), MAX_POINTS)]
             points = [
                 NetWorthPoint(
                     t=at,
                     value=value,
                     performance_pct=(value / first - 1) * 100 if first > 0 else 0.0,
-                    market_pct=(market_now[i][1] / market_now[0][1] - 1) * 100
-                    if market_now and len(market_now) == len(moments)
+                    market_pct=(rules.at_moment(yardstick, at) / yardstick[0][1] - 1) * 100
+                    if yardstick
                     else None,
                 )
-                for i, (at, value) in enumerate(moments)
+                for at, value in shown
             ]
             last = points[-1]
             summary = NetWorthSummary(
@@ -347,6 +395,8 @@ class PositionRow(BaseModel):
     name: str
     ticker: str
     kind: Kind
+    sector: str | None
+    """The sector of a company; None for a fund and where it is "Not available"."""
     value: float | None
     """Euros now; None means "no price"."""
     share_pct: float | None
@@ -396,6 +446,13 @@ class PositionsOut(BaseModel):
     available: bool
     net_worth: float
     positions: list[PositionRow]
+    by_sector: list[SplitPart]
+    """By the sector of the company's industry code; a company whose code the table
+    does not know is "Not available", a fund "Not a company"."""
+    by_country: list[SplitPart]
+    """By the country of the company's business address, with the same two rests."""
+    largest_sector: SplitPart | None
+    """The largest part of `by_sector` that is a sector."""
     by_kind: list[SplitPart]
     by_currency: list[SplitPart]
     by_size: list[SplitPart]
@@ -579,6 +636,8 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
     by_kind: dict[str, tuple[float, list[str]]] = {}
     by_currency: dict[str, tuple[float, list[str]]] = {}
     by_size: dict[str, tuple[float, list[str]]] = {}
+    by_sector: dict[str, tuple[float, list[str]]] = {}
+    by_country: dict[str, tuple[float, list[str]]] = {}
     no_price: list[str] = []
 
     for position in held:
@@ -593,6 +652,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 name=position.paper.name,
                 ticker=position.ticker,
                 kind=position.paper.kind,
+                sector=labels.sector(position.paper.industry_code),
                 value=position.value,
                 share_pct=position.value / total * 100 if position.value and total > 0 else None,
                 change_pct=change,
@@ -612,6 +672,8 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 (by_kind, KIND_NAMES[position.paper.kind]),
                 (by_currency, CURRENCY_NAMES.get(line.currency, line.currency)),
                 (by_size, portfolio.size(position.paper.isin) or NOT_AVAILABLE),
+                (by_sector, portfolio.sector(position.paper.isin) or NOT_AVAILABLE),
+                (by_country, portfolio.country(position.paper.isin) or NOT_AVAILABLE),
             ):
                 have = parts.get(label, (0.0, []))
                 parts[label] = (have[0] + value, [*have[1], position.paper.name])
@@ -627,6 +689,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
             three_largest_pct=sum(h.value or 0.0 for h in priced[:3]) / total * 100,
             equal_positions=equal,
         )
+    sectors = _split(by_sector, total)
     whole = bool(rows) and all(r.gain is not None for r in rows)
     paid = sum(r.paid or 0.0 for r in rows) if whole else None
     moved = [r.moved for r in rows if r.moved is not None]
@@ -635,6 +698,11 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
         available=bool(rows),
         net_worth=total,
         positions=rows,
+        by_sector=sectors,
+        by_country=_split(by_country, total),
+        largest_sector=next(
+            (part for part in sectors if part.label not in (NOT_AVAILABLE, NOT_A_COMPANY)), None
+        ),
         by_kind=_split(by_kind, total),
         by_currency=_split(by_currency, total),
         by_size=_split(by_size, total),
@@ -684,6 +752,10 @@ class PositionOut(BaseModel):
     kind: Kind
     size: str | None
     """The company's size by market value; None means "Not available"."""
+    sector: str | None
+    """The sector of the company's industry code; None means "Not available"."""
+    country: str | None
+    """The country of the company's business address; None means "Not available"."""
     lines: list[HeldLine]
     value: float | None
     share_pct: float | None
@@ -744,6 +816,8 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
         ticker=found.ticker,
         kind=found.paper.kind,
         size=portfolio.size(isin),
+        sector=portfolio.sector(isin),
+        country=portfolio.country(isin),
         lines=[
             HeldLine(
                 symbol=line.symbol,
@@ -777,6 +851,30 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
 # --- loading from the database ---
 
 
+async def courses(
+    session: AsyncSession,
+    symbols: Iterable[str],
+    closes: Mapping[str, Series],
+    tz: ZoneInfo,
+) -> dict[str, Moments]:
+    """The course of the latest day of each symbol that has one, from the prices the
+    fetches stored (`rules.course_of_day`)."""
+    stored: dict[str, list[tuple[dt.datetime, float]]] = defaultdict(list)
+    rows = await session.execute(
+        select(models.PriceMoment.symbol, models.PriceMoment.at, models.PriceMoment.price)
+        .where(models.PriceMoment.symbol.in_(list(symbols)))
+        .order_by(models.PriceMoment.symbol, models.PriceMoment.at)
+    )
+    for symbol, at, price in rows:
+        stored[symbol].append((at, float(price)))
+    out: dict[str, Moments] = {}
+    for symbol, moments in stored.items():
+        course = rules.course_of_day(moments, closes.get(symbol, ()), tz)
+        if course:
+            out[symbol] = course
+    return out
+
+
 async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfolio:
     """Everything the pages need, as the collectors stored it."""
     portfolio = Portfolio(now=now, tz=tz)
@@ -786,8 +884,9 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
     for paper in (await session.scalars(select(models.Instrument))).all():
         if paper.isin in open_isins:
             portfolio.papers[paper.isin] = Paper(
-                paper.isin, paper.name, paper.kind, paper.main_symbol, paper.main_currency
-            )
+                paper.isin, paper.name, paper.kind, paper.main_symbol, paper.main_currency,
+                paper.industry_code, paper.address_code,
+            )  # fmt: skip
     for row in sorted(held, key=lambda p: p.listing_id):
         li = listings[row.listing_id]
         portfolio.lines.append(
@@ -821,14 +920,17 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
             portfolio.watched[watch.isin] = Watch(
                 watch.isin, paper.name, paper.kind, watch.symbol, watch.exchange,
                 watch.currency, watch.added_at.astimezone(tz).date(),
+                paper.main_symbol, paper.main_currency,
             )  # fmt: skip
 
     symbols = {line.price_symbol for line in portfolio.lines if line.price_symbol}
     symbols |= {p.main_symbol for p in portfolio.papers.values() if p.main_symbol}
     symbols |= {w.symbol for w in portfolio.watched.values()}
+    symbols |= {w.main_symbol for w in portfolio.watched.values() if w.main_symbol}
     closes: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
     adjusted: list[tuple[dt.date, float]] = []
     wanted = [*symbols, eodhd.YARDSTICK]
+    yardstick: list[tuple[dt.date, float]] = []
     rows = await session.execute(
         select(models.Price.symbol, models.Price.day, models.Price.close,
                models.Price.adjusted_close)
@@ -840,7 +942,11 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
             closes[symbol].append((day, float(close)))
         if symbol == eodhd.YARDSTICK:
             adjusted.append((day, float(adjusted_close)))
+            yardstick.append((day, float(close)))
     portfolio.closes = dict(closes)
+    portfolio.today = await courses(
+        session, wanted, {**portfolio.closes, eodhd.YARDSTICK: yardstick}, tz
+    )
 
     rates: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
     rows = await session.execute(

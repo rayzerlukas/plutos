@@ -50,6 +50,30 @@ def test_a_tile_shows_the_latest_quote_with_its_time():
     assert tile(market.build(m, "1W"), "sp500").change_pct == pytest.approx(4.9142857)
 
 
+def test_on_1d_a_tiles_line_is_the_course_of_its_day():
+    quote_at = NOW - dt.timedelta(minutes=10)
+    start = dt.datetime(2026, 12, 7, tzinfo=TZ)
+    m = Market(
+        now=NOW,
+        tz=TZ,
+        closes={SP500: [(day(3), 7100.0), (day(4), 7200.0)]},
+        quotes={SP500: (quote_at, 7344.0)},
+        today={
+            SP500: [
+                (start, 7200.0),  # Friday's close
+                (quote_at - dt.timedelta(minutes=30), 7290.0),
+                (quote_at - dt.timedelta(minutes=15), 7380.0),
+                (quote_at, 7344.0),
+            ]
+        },
+    )
+    sp = tile(market.build(m, "1D"), "sp500")
+    assert sp.spark == [7200.0, 7290.0, 7380.0, 7344.0]
+    assert sp.change_pct == pytest.approx(2.0)  # still against the close before
+    # a longer range is drawn from the daily values
+    assert tile(market.build(m, "1W"), "sp500").spark == [7100.0, 7200.0, 7344.0]
+
+
 def test_after_the_close_the_quote_stands_for_its_day():
     """EODHD's quote after the close is the day's close with the closing time."""
     closed = dt.datetime(2026, 12, 4, 22, 0, tzinfo=TZ)
@@ -189,7 +213,8 @@ def test_us_inflation_is_the_price_index_against_the_same_month_a_year_before():
         now=NOW,
         tz=TZ,
         statistics={
-            stats.US_RATE: [(dt.date(2026, 12, 3), 3.89)],
+            stats.US_RATE: [(dt.date(2026, 12, 3), 4.0)],
+            stats.US_RATE_LOW: [(dt.date(2026, 12, 3), 3.75)],
             stats.US_PRICES: [
                 (month(2025, 9), 320.0),
                 # October 2025 was never published
@@ -207,8 +232,13 @@ def test_us_inflation_is_the_price_index_against_the_same_month_a_year_before():
     assert by_month[month(2026, 11)] == pytest.approx(3.0)  # 331.66 / 322
     assert by_month[month(2025, 11)] is None  # no index of 2024 in this example
     assert us.inflation is not None and us.inflation.day == month(2026, 11)
-    assert us.rate == market.Latest(value=3.89, day=dt.date(2026, 12, 3))
-    assert {x.month: x.rate for x in us.months}[month(2026, 12)] == 3.89
+    # the target range: 3.75 % to 4 %
+    assert us.rate == market.Latest(value=4.0, day=dt.date(2026, 12, 3))
+    assert us.rate_low == market.Latest(value=3.75, day=dt.date(2026, 12, 3))
+    december = next(x for x in us.months if x.month == month(2026, 12))
+    assert (december.rate_low, december.rate) == (3.75, 4.0)
+    euro = next(r for r in market.build(m, "1M").rates if r.id == "euro")
+    assert euro.rate_low is None  # the ECB sets one rate, not a range
 
 
 def test_a_rate_series_that_ended_is_not_carried_on():
@@ -290,8 +320,17 @@ async def test_the_page_is_built_from_what_the_collectors_stored(
     assert all(s.change_pct is not None for s in out.sectors)
     assert out.sectors_as_of == dt.datetime(2026, 12, 4, 21, 0, tzinfo=dt.UTC)
 
+    # 1D: the close before a tile's latest day, then the prices the fetch stored
+    async with sessions() as session:
+        today = market.build(await market.load(session, now, TZ, "1D"), "1D")
+    sp = tile(today, "sp500")
+    assert len(sp.spark) == 2 and sp.spark[-1] == pytest.approx(7297.0698)
+    assert sp.change_pct == pytest.approx((sp.spark[-1] / sp.spark[0] - 1) * 100)
+    assert len(tile(today, "gold").spark) == 2  # daily values only: the last two
+
     us, euro = out.rates
-    assert us.rate == market.Latest(value=3.89, day=dt.date(2026, 12, 3))
+    assert us.rate == market.Latest(value=4.0, day=dt.date(2026, 12, 3))
+    assert us.rate_low == market.Latest(value=3.75, day=dt.date(2026, 12, 3))
     assert euro.rate == market.Latest(value=2.5, day=dt.date(2026, 12, 7))
     assert euro.inflation == market.Latest(value=3.7, day=month(2026, 11))
     # US inflation from the recorded index: September 2026 is 336.940 / 324.800
@@ -302,7 +341,7 @@ async def test_the_page_is_built_from_what_the_collectors_stored(
     assert us_months[month(2025, 10)] is None and us_months[month(2026, 10)] is None
     assert us.inflation is not None and us.inflation.day == month(2026, 9)
     assert all(x.rate is not None for x in [*us.months, *euro.months])
-    assert {x.month: x.rate for x in us.months}[month(2024, 1)] == 5.33
+    assert {x.month: x.rate for x in us.months}[month(2024, 1)] == 5.5
     assert {x.month: x.rate for x in euro.months}[month(2024, 1)] == 4.0
 
     jobless, mood = out.economy[0].rows

@@ -15,7 +15,7 @@ import pytest
 from plutos import figures, jobs, portfolio
 from plutos.collectors import edgar, eodhd, flex
 from plutos.config import Settings
-from plutos.db.models import Kind
+from plutos.db.models import Instrument, Kind, Watched
 from plutos.figures import Company, Point
 from plutos.runs import RunHandle
 from plutos.secrets import SecretStore
@@ -25,6 +25,7 @@ SAMPLES = Path(__file__).parent / "samples"
 M = 1_000_000
 TODAY = dt.date(2026, 12, 7)
 FULL, BROKER, YOUNG, NO_REVENUE = "0001045810", "0001381197", "0001181412", "0001535527"
+TOTAL, PARTS = "0001652044", "0000002488"  # cash and investments as one line, as two
 LATEST, YEAR_AGO = dt.date(2026, 7, 26), dt.date(2025, 7, 27)
 PRICES = [
     (dt.date(2024, 1, 2), 60.0),
@@ -87,7 +88,7 @@ def test_the_blocks_and_rows_are_the_mockups():
          "Research, share of revenue"],
         ["Operating cash flow", "Capital spending", "Free cash flow", "Stock-based pay",
          "Free cash flow per share"],
-        ["Cash", "Long-term debt", "Net cash"],
+        ["Cash and investments", "Debt", "Net cash", "Current ratio"],
         ["Price to earnings", "Price to sales", "Price to free cash flow",
          "Company value to operating income", "Free cash flow yield"],
         ["Market value", "Shares outstanding", "Buybacks, 12 months", "Dividend yield",
@@ -161,6 +162,30 @@ def test_the_balance_sheet_is_the_quarters_last_day():
     assert change(r["cash"]) == ("percent", 57.14, "up")  # against 14,000
     assert change(r["debt"]) == ("percent", 17.65, "flat")  # against 8,500
     assert change(r["net_cash"]) == ("percent", 118.18, "up")  # against 14,000 - 8,500
+    # current assets of 66,000 for 22,000 due within a year; 49,000 for 14,000 a year before
+    assert r["current_ratio"].value == 3.0
+    assert (r["current_ratio"].unit, r["current_ratio"].label) == ("times", "Current ratio")
+    assert change(r["current_ratio"]) == ("percent", -14.29, "flat")
+    assert r["current_ratio"].trend[-2:] == [3.1, 3.0]
+
+
+def test_cash_and_investments_are_as_wide_as_the_company_reports_them():
+    # its own total of cash and short-term investments: 98,000, of which 56,000 are cash
+    total = rows(figures.build(company(TOTAL)))
+    assert (total["cash"].label, total["cash"].value) == ("Cash and investments", 98000 * M)
+    assert total["net_cash"].value == (98000 - 125000) * M
+    # cash and short-term investments as two lines: 6,800 + 2,200
+    parts = figures.build(company(PARTS))
+    assert rows(parts)["cash"].value == 9000 * M
+    # a quarter with only one of the two lines has no sum: no trend point, and nothing
+    # is made of the cash alone
+    assert [v / M for v in rows(parts)["cash"].trend] == [7000, 5500, 6000, 7200, 7900, 9000]
+    # neither a total nor investments: the cash is all there is
+    alone = rows(figures.build(company()))
+    assert alone["cash"].value == 22000 * M
+    # no figure for one side of the ratio: no ratio
+    assert empty(rows(figures.build(company(BROKER)))["current_ratio"])
+    assert empty(total["current_ratio"])
 
 
 def test_valuation_sets_todays_market_value_against_the_last_twelve_months():
@@ -206,6 +231,14 @@ def test_shares_and_payouts():
     assert none.change.note == "none received"
 
 
+def test_a_watched_company_has_the_same_card_without_the_owners_dividends():
+    held, watched = figures.build(company()), figures.build(company(held=False))
+    assert "your_dividends" not in rows(watched)
+    assert [b.id for b in watched.blocks] == [b.id for b in held.blocks]
+    for mine, theirs in zip(held.blocks, watched.blocks, strict=True):
+        assert theirs.rows == [row for row in mine.rows if row.id != "your_dividends"]
+
+
 # --- what is not there ---
 
 
@@ -218,7 +251,7 @@ def test_a_figure_the_company_does_not_report_has_no_value():
     for name in (
         "operating_income", "net_income", "gross_margin", "operating_margin", "net_margin",
         "fcf_margin", "research_share", "capital_spending", "free_cash_flow", "fcf_per_share",
-        "debt", "net_cash", "pe", "p_fcf", "ev_oi", "fcf_yield", "buybacks_12m",
+        "debt", "net_cash", "current_ratio", "pe", "p_fcf", "ev_oi", "fcf_yield", "buybacks_12m",
     ):  # fmt: skip
         assert empty(r[name]), name
     assert r["revenue_quarter"].value == 690 * M
@@ -427,6 +460,32 @@ async def test_the_position_page_gets_the_figures_the_collector_stored(api):
     assert r["operating_income"]["value"] == -1 * M
 
 
+async def test_a_watched_company_gets_its_key_figures_too(api, sessions, fake_edgar):
+    amd = "US0079031078"
+    async with sessions() as session:
+        session.add(
+            Instrument(
+                isin=amd, name="AMD", kind=Kind.COMPANY, main_symbol="AMD.US", main_currency="USD"
+            )
+        )
+        session.add(Watched(isin=amd, symbol="AMD.US", exchange="US", currency="USD"))
+        await session.commit()
+    async with fake_edgar.client() as http:
+        await edgar.collect(sessions, edgar.Client(http, fake_edgar.contact, lambda: None, no_wait))
+
+    body = (await api.get(f"/api/watchlist/{amd}/figures")).json()
+    assert body["available"] and body["currency"] == "USD"
+    r = {row["id"]: row for block in body["blocks"] for row in block["rows"]}
+    assert r["revenue_quarter"]["value"] is not None
+    assert "your_dividends" not in r
+    # what is held has its figures on its position page, not here
+    held = await api.get(f"/api/watchlist/{NVIDIA}/figures")
+    assert (held.status_code, held.json()) == (
+        404,
+        {"detail": "This is not on the watchlist."},
+    )
+
+
 async def test_a_fund_and_a_company_edgar_does_not_know_have_no_figures(api):
     for isin in (FUND, MUSTERWERK):
         body = (await api.get(f"/api/positions/{isin}/figures")).json()
@@ -464,6 +523,31 @@ async def test_company_size_is_the_market_value_in_dollars(api, sessions):
     assert sum(p["share_pct"] for p in held["by_size"]) == pytest.approx(100)
     page = (await api.get(f"/api/positions/{CROWDSTRIKE}")).json()
     assert page["size"] == "$200bn to $1tn"
+    # the sample company has an industry code at EDGAR, but no address
+    assert (page["sector"], page["country"]) == ("Technology", None)
+
+
+async def test_sector_and_country_come_from_what_the_filings_run_stored(api):
+    held = (await api.get("/api/positions")).json()
+    assert [(p["label"], p["members"]) for p in held["by_sector"]] == [
+        (
+            "Technology",
+            ["NVIDIA Corporation", "Alphabet Inc Class A", "CrowdStrike Holdings Inc"],
+        ),
+        ("Not a company", ["VanEck Gold Miners UCITS ETF"]),
+    ]
+    assert [(p["label"], p["members"]) for p in held["by_country"]] == [
+        ("United States", ["NVIDIA Corporation", "Alphabet Inc Class A"]),
+        ("Not a company", ["VanEck Gold Miners UCITS ETF"]),
+        ("Not available", ["CrowdStrike Holdings Inc"]),
+    ]
+    assert held["largest_sector"]["label"] == "Technology"
+    sectors = {p["name"]: p["sector"] for p in held["positions"]}
+    assert sectors["NVIDIA Corporation"] == "Technology"
+    assert sectors["VanEck Gold Miners UCITS ETF"] is None
+    # a company EDGAR does not know has neither
+    page = (await api.get(f"/api/positions/{MUSTERWERK}")).json()
+    assert (page["sector"], page["country"]) == (None, None)
     assert (await api.get(f"/api/positions/{MUSTERWERK}")).json()["size"] is None
 
 
@@ -485,3 +569,24 @@ def test_sizes_by_market_value():
     book.closes["E.XETRA"] = [(dt.date(2026, 12, 4), 100.0)]
     book.shares_outstanding["E"] = 1.0e10
     assert book.size("E") is None  # the thresholds are in dollars
+
+
+def test_the_size_comes_from_the_main_listing_wherever_the_line_is_held():
+    book = portfolio.Portfolio(
+        now=dt.datetime(2026, 12, 7, tzinfo=dt.UTC), tz=portfolio.ZoneInfo("UTC")
+    )
+    # held on Xetra in euros at 90 a share; the main listing stands at 100 dollars
+    book.papers["A"] = portfolio.Paper("A", "A", Kind.COMPANY, "A.US", "USD")
+    book.lines.append(portfolio.Line("A", "IBIS", "A1", "EUR", 10.0, "A1.XETRA"))
+    book.closes["A1.XETRA"] = [(dt.date(2026, 12, 4), 90.0)]
+    book.closes["A.US"] = [(dt.date(2026, 12, 4), 100.0)]
+    book.shares_outstanding["A"] = 2.0e9
+    assert book.value(book.lines[0]) == 900.0
+    assert book.market_value("A") == 2.0e11  # 100 dollars, not 90 euros, times the shares
+    assert book.size("A") == "$200bn to $1tn"
+    # no main listing in dollars: no size, whatever the line itself costs
+    book.papers["B"] = portfolio.Paper("B", "B", Kind.COMPANY, None, None)
+    book.lines.append(portfolio.Line("B", "IBIS", "B1", "EUR", 10.0, "B1.XETRA"))
+    book.closes["B1.XETRA"] = [(dt.date(2026, 12, 4), 90.0)]
+    book.shares_outstanding["B"] = 2.0e9
+    assert book.size("B") is None

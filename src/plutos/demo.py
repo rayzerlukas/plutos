@@ -108,6 +108,11 @@ class _Sample:
     """What the price shares its daily moves with: weight and seed (see `_walk`)."""
     buys: tuple[tuple[int, int], ...]
     """Days back and shares of each buy."""
+    codes: tuple[str, str] | None = None
+    """The industry code and the address code EDGAR would name for the company."""
+    abroad: tuple[str, str, str] | None = None
+    """Where the shares are held, if not on the US exchange: IBKR's exchange, the
+    ticker there and the listing at EODHD. Such a line is held and paid in euros."""
 
 
 _C, _F = Kind.COMPANY, Kind.FUND
@@ -121,25 +126,26 @@ _OTHER = (_MARKET,)
 _GOLD = ((0.025, 401),)
 _SAMPLES: tuple[_Sample, ...] = (
     _Sample("US67066G1040", "Nvidia", "NVDA", "NASDAQ", _C, 4200, (29, 0.03, 0.036, 0),
-            _CHIPS, ((900, 8), (420, 8), (150, 8), (40, 4))),
+            _CHIPS, ((900, 8), (420, 8), (150, 8), (40, 4)), ("3674", "CA")),
     _Sample("US02079K3059", "Alphabet", "GOOGL", "NASDAQ", _C, 3100, (43, 0.02, 0.026, 0),
-            _INTERNET, ((1100, 6), (600, 6), (210, 6))),
+            _INTERNET, ((1100, 6), (600, 6), (210, 6)), ("7370", "CA")),
     _Sample("US0079031078", "AMD", "AMD", "NASDAQ", _C, 2600, (57, 0.02, 0.04, 0),
-            _CHIPS, ((700, 8), (330, 7), (95, 5))),
+            _CHIPS, ((700, 8), (330, 7), (95, 5)), ("3674", "CA")),
     _Sample("US69608A1088", "Palantir", "PLTR", "NASDAQ", _C, 2300, (61, 0.03, 0.05, -0.053),
-            _SOFTWARE, ((520, 10), (260, 10), (70, 5))),
+            _SOFTWARE, ((520, 10), (260, 10), (70, 5)), ("7372", "CO")),
     _Sample("US22788C1053", "CrowdStrike", "CRWD", "NASDAQ", _C, 2100, (67, 0.02, 0.04, 0),
-            _SOFTWARE, ((640, 2), (300, 2), (120, 2))),
+            _SOFTWARE, ((640, 2), (300, 2), (120, 2)), ("7372", "TX"),
+            ("IBIS", "45C", "45C.XETRA")),
     _Sample("US8740391003", "TSMC", "TSM", "NYSE", _C, 1900, (73, 0.02, 0.03, 0),
-            _CHIPS, ((800, 4), (380, 3), (130, 3))),
+            _CHIPS, ((800, 4), (380, 3), (130, 3)), ("3674", "F5")),
     _Sample("US92189F1066", "Gold miners ETF", "GDX", "ARCA", _F, 1200, (79, 0.008, 0.03, 0),
             _GOLD, ((450, 15), (200, 15))),
     _Sample("US84615Q1031", "SpaceX", "SPCX", "NASDAQ", _C, 900, (83, 0.02, 0.04, 0),
-            _OTHER, ((160, 6), (60, 6))),
+            _OTHER, ((160, 6), (60, 6)), ("3760", "TX")),
     _Sample("US03703U1079", "Anthropic", "ANT", "NASDAQ", _C, 700, (89, 0.025, 0.045, 0),
-            _SOFTWARE, ((110, 3), (30, 2))),
+            _SOFTWARE, ((110, 3), (30, 2)), ("7372", "CA")),
     _Sample("US45841N1072", "Interactive Brokers", "IBKR", "NASDAQ", _C, 100,
-            (97, 0.015, 0.025, 0), _OTHER, ((75, 2),)),
+            (97, 0.015, 0.025, 0), _OTHER, ((75, 2),), ("6211", "CT")),
 )  # fmt: skip
 """The mockup's positions without Bitcoin, which joins in step 2."""
 
@@ -150,6 +156,12 @@ _WATCHED: tuple[tuple[str, str, str, Kind, float, int], ...] = (
 )
 """The mockup's watchlist: ISIN, name, ticker, kind, euros a share now and the days
 since it was added. All three are watched on their US listing."""
+
+
+def _watched_seed(ticker: str) -> int:
+    """The mockup's seed of a watched line: its id, letter by letter."""
+    return 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
+
 
 _DOLLARS_PER_EURO = 1.083
 _INTRADAY_POINTS = 85
@@ -162,8 +174,10 @@ def _day(index: int) -> dt.date:
 @cache
 def portfolio() -> Portfolio:
     """The sample portfolio, in the shape the collectors would have stored it: every
-    position is one line in dollars on its US exchange, bought as the mockup says, with
-    daily closes up to yesterday and a quote from a quarter of an hour ago."""
+    position is one line, bought as the mockup says, with daily closes up to yesterday
+    and a quote from a quarter of an hour ago. All lines but one are held in dollars on
+    their US exchange; that one is held in euros on Xetra, and like every company it
+    has its main (US) listing for the chart and the company's size."""
     last = _DAYS - 1
     # euros for one dollar, from the mockup's EUR / USD walk
     rate = [1 / (x * _DOLLARS_PER_EURO) for x in _walk(137, 0.012, 0.006, 1)]
@@ -184,7 +198,14 @@ def portfolio() -> Portfolio:
         dollars = [e / r for e, r in zip(euros, rate, strict=True)]
         symbol = f"{sample.ticker}.US"
         line = Line(sample.isin, sample.exchange, sample.ticker, "USD", shares, symbol)
-        out.papers[sample.isin] = Paper(sample.isin, sample.name, sample.kind, symbol, "USD")
+        if sample.abroad:
+            exchange, ticker, listing = sample.abroad
+            line = Line(sample.isin, exchange, ticker, "EUR", shares, listing)
+            out.closes[listing] = [(_day(i), euros[i]) for i in range(last)]
+            out.quotes[listing] = (NOW - dt.timedelta(minutes=15), euros[last])
+        out.papers[sample.isin] = Paper(
+            sample.isin, sample.name, sample.kind, symbol, "USD", *(sample.codes or (None, None))
+        )
         out.lines.append(line)
         out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
         out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])
@@ -192,13 +213,14 @@ def portfolio() -> Portfolio:
             seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002
         )
         out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
+        if sample.abroad:
+            out.today[line.price_symbol or ""] = list(zip(times, path, strict=True))
         held = 0
         for back, n in sorted(sample.buys, reverse=True):
             index = last - back
             first_buy = min(first_buy, index)
-            out.trades.append(
-                rules.Trade(line.key, _day(index), n, -n * dollars[index], rate[index])
-            )
+            paid = (-n * euros[index], 1.0) if sample.abroad else (-n * dollars[index], rate[index])
+            out.trades.append(rules.Trade(line.key, _day(index), n, *paid))
         books = _BOOKS.get(sample.isin)
         if books:  # as many shares as give the mockup's market value at today's price
             out.shares_outstanding[sample.isin] = books.market_value * 1e9 / dollars[last]
@@ -207,13 +229,15 @@ def portfolio() -> Portfolio:
             worth[i] += held * euros[i]
     for isin, name, ticker, kind, price, days in _WATCHED:
         symbol = f"{ticker}.US"
-        # the mockup's seed of a watched line: its id, letter by letter
-        seed = 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
+        seed = _watched_seed(ticker)
         euros = _walk(seed, 0.012, 0.03, price, 0.0, _INTERNET)
         dollars = [e / r for e, r in zip(euros, rate, strict=True)]
         out.watched[isin] = Watch(
-            isin, name, kind, symbol, "US", "USD", TODAY - dt.timedelta(days=days)
+            isin, name, kind, symbol, "US", "USD", TODAY - dt.timedelta(days=days), symbol, "USD"
         )
+        books = _BOOKS.get(isin)
+        if books:
+            out.shares_outstanding[isin] = books.market_value * 1e9 / dollars[last]
         out.closes[symbol] = [(_day(i), dollars[i]) for i in range(last)]
         out.quotes[symbol] = (NOW - dt.timedelta(minutes=15), dollars[last])
         path = _bridge(
@@ -267,7 +291,7 @@ class _Books:
 
 
 _NO_MARGINS = ("gross_profit", "operating_income", "net_income", "capital_spending", "research",
-               "debt")  # fmt: skip
+               "debt", "current_assets", "current_liabilities")  # fmt: skip
 _BOOKS: dict[str, _Books] = {
     "US67066G1040": _Books(39, 58, 72, 61, 52, 53, 3, 4, 9, 60, 15, 3600, 31, 0.03, -0.9, 40,
                            1.3, 17),
@@ -283,10 +307,15 @@ _BOOKS: dict[str, _Books] = {
                            1.15, 24, missing=("gross_profit",), only=(2, 3, 6, 7)),
     "US45841N1072": _Books(1.4, 18, 90, 72, 58, 60, 1, 2, 0, 4, 0, 85, 40, 0.5, 0.3, 0,
                            0.9, 47, missing=_NO_MARGINS),
+    "US5949181045": _Books(78, 15, 69, 45, 36, 30, 22, 4, 12, 80, 45, 3300, 14, 0.7, -0.4, 20,
+                           1.05, 40),
+    "US88160R1014": _Books(26, 4, 18, 6, 5, 5, 10, 2, 5, 37, 6, 1050, 20, 0, 1.0, 0,
+                           0.8, 45),
 }  # fmt: skip
 """The mockup's companies with figures. TSMC (quarterly figures are not available),
 Anthropic (no quarterly report yet) and the fund have none, as the build plan says;
-SpaceX has reported on four quarters."""
+SpaceX has reported on four quarters. The last two are watched, not held; the third
+watched company has no quarterly figures, like TSMC."""
 
 _ORDERS: dict[str, float] = {
     "US02079K3059": 1.6,
@@ -314,17 +343,20 @@ def company(isin: str) -> figure_rules.Company | None:
     mockup's eight quarters (the same seeded numbers, ported from its JavaScript) as
     single figures per quarter, and a plain history before them."""
     book = portfolio()
-    paper = book.papers.get(isin)
+    paper = book.papers.get(isin) or book.watched.get(isin)
     if paper is None:
         return None
-    sample = next(s for s in _SAMPLES if s.isin == isin)
+    sample = next((s for s in _SAMPLES if s.isin == isin), None)
     prices = book.prices(paper.main_symbol) if paper.main_symbol else []
-    out = figure_rules.Company(isin, paper.kind, TODAY, prices=prices, price_currency="USD")
+    out = figure_rules.Company(
+        isin, paper.kind, TODAY, prices=prices, price_currency="USD", held=sample is not None
+    )
     spec = _BOOKS.get(isin)
     if spec is None:
         return out
 
-    state = sample.walk[0] * 7919
+    seed = sample.walk[0] if sample else _watched_seed((paper.main_symbol or "").split(".")[0])
+    state = seed * 7919
 
     def rand() -> float:
         nonlocal state
@@ -391,6 +423,8 @@ def company(isin: str) -> figure_rules.Company | None:
         return worth_at(i) / sales_ratio / 4  # further back: valued as the mockup says
 
     rows: dict[str, list[figure_rules.Point]] = {}
+    # current assets for one unit due within a year: the more cash, the more
+    liquidity = 1.5 + 3 * spec.cash / (spec.cash + spec.debt + spec.revenue)
 
     def put(name: str, i: int, value: float, *, moment: bool = False) -> None:
         if name in spec.missing or (i >= 0 and i not in spec.only):
@@ -417,7 +451,13 @@ def company(isin: str) -> figure_rules.Company | None:
         put("research", i, sales * before(research, i) / 100)
         put("stock_pay", i, sales * before(stock_pay, i) / 100)
         put("shares", i, shares_at(i), moment=True)
-        put("cash", i, before(cash, i, 0.12), moment=True)
+        # the mockup's "cash and investments": the company's own total; two fifths of
+        # it are cash, and what is due within a year is three fifths of a quarter's sales
+        holdings = before(cash, i, 0.12)
+        put("cash_and_investments", i, holdings, moment=True)
+        put("cash", i, holdings * 0.4, moment=True)
+        put("current_liabilities", i, sales * 0.6, moment=True)
+        put("current_assets", i, sales * 0.6 * liquidity * (1 + i / 100), moment=True)
         put("debt", i, before(debt, i, 0.03), moment=True)
         put("buybacks", i, before(buybacks, i, 0.1) / 4)
         put("dividends_paid", i, before(dividend_yield, i) / 100 * spec.market_value / 4)
@@ -437,9 +477,10 @@ def company(isin: str) -> figure_rules.Company | None:
     # what the owner received: a payment a quarter on the shares held that day
     euros = book.euros(paper.main_symbol or "", "USD")
     received: list[tuple[dt.date, float]] = []
-    for days_back in _PAYOUT_DAYS if spec.dividend_yield else ():
+    buys = sample.buys if sample else ()  # nothing is received on what is only watched
+    for days_back in _PAYOUT_DAYS if spec.dividend_yield and buys else ():
         day = TODAY - dt.timedelta(days=days_back)
-        held = sum(n for bought, n in sample.buys if bought >= days_back)
+        held = sum(n for bought, n in buys if bought >= days_back)
         price = rules.at_or_before(euros, day)
         if held and price:
             received.append((day, held * price * spec.dividend_yield / 100 / 4))
@@ -504,8 +545,10 @@ _SECTORS: dict[str, tuple[int, float, float]] = {
     "materials": (239, 0.011, 0.013),
     "real_estate": (233, 0.011, 0.012),
 }
-# the policy rate: the month it changed (0 is January 2024) and the new rate
-_US_RATE = ((0, 5.4), (9, 4.9), (11, 4.6), (12, 4.4), (21, 4.1), (23, 3.9), (29, 3.6))
+# the policy rate: the month it changed (0 is January 2024) and the new rate. For the
+# United States the upper end of the target range, which is a quarter point wide.
+_US_RATE = ((0, 5.5), (9, 5.0), (11, 4.75), (12, 4.5), (21, 4.25), (23, 4.0), (29, 3.75))
+_US_RANGE = 0.25
 _EURO_RATE = ((0, 4.0), (5, 3.75), (8, 3.5), (9, 3.25), (11, 3.0), (12, 2.75), (14, 2.5),
               (15, 2.25), (17, 2.0))  # fmt: skip
 _MONTHS = 36
@@ -576,6 +619,10 @@ def _market() -> market_rules.Market:
     out.statistics = {
         # the rate of the first of each month, and of the last day the bank published
         stats.US_RATE: [*zip(months, us_rate, strict=True), (_FRIDAY, us_rate[-1])],
+        stats.US_RATE_LOW: [
+            *zip(months, (rate - _US_RANGE for rate in us_rate), strict=True),
+            (_FRIDAY, us_rate[-1] - _US_RANGE),
+        ],
         stats.EURO_RATE: [*zip(months, euro_rate, strict=True), (TODAY, euro_rate[-1])],
         stats.US_PRICES: _price_index(_inflation(311, 3.2, 2.6)),
         stats.EURO_INFLATION: list(zip(months, _inflation(313, 2.8, 2.1), strict=True)),
@@ -618,8 +665,12 @@ _NEXT_REPORT: dict[str, int | None] = {
     "US84615Q1031": None,
     "US03703U1079": None,
     "US45841N1072": 45,
+    "US5949181045": 51,
+    "USN070592100": 44,
+    "US88160R1014": None,
 }
-"""Days until the next report (Reports.dc.html); None: not announced."""
+"""Days until the next report (Reports.dc.html); None: not announced. The last three
+are the watched companies."""
 
 _ECONOMY: dict[str, tuple[int, str, str]] = {
     "us_rate_decision": (3, "14:00", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"),
@@ -664,8 +715,9 @@ _NEWS: tuple[tuple[int, str, str | None, tuple[str, ...], str, str], ...] = (
 @cache
 def briefing() -> briefing_rules.Briefing:
     out = briefing_rules.Briefing(today=TODAY, tz=TZ)
+    tickers = {s.isin: s.ticker for s in _SAMPLES} | {w[0]: w[2] for w in _WATCHED}
     for isin, days in _NEXT_REPORT.items():
-        ticker = next(s.ticker for s in _SAMPLES if s.isin == isin).lower()
+        ticker = tickers[isin].lower()
         out.dates.append(
             briefing_rules.Coming(
                 DateKind.REPORT,
@@ -711,6 +763,7 @@ _GUIDES: dict[str, tuple[float, float]] = {
     "US69608A1088": (4.1, 1.2),
     "US22788C1053": (2.6, 0.2),
     "US84615Q1031": (-3.2, -1.1),
+    "US5949181045": (1.4, 0.2),
 }
 """Companies that guide: the latest quarter's revenue against the guided midpoint in
 percent, and its gross margin against it in points (Reports.dc.html)."""
@@ -845,24 +898,37 @@ def _sample_read(
 
 @cache
 def reports_book() -> report_rules.Book:
-    """Every sample company with the reads the reads job would have stored. TSMC and
-    Anthropic have none (no quarterly reports at SEC EDGAR), as with real data."""
+    """Every sample company, held or watched, with the reads the reads job would have
+    stored. TSMC, Anthropic and the watched ASML have none (no quarterly reports at SEC
+    EDGAR), as with real data."""
     book = portfolio()
     rows = portfolio_rules.positions(book, "1M").positions
+    samples = {s.isin: s for s in _SAMPLES}
     out = report_rules.Book(
         today=TODAY,
         briefing=briefing(),
         tickers={
-            row.ticker.upper(): briefing_rules.Named(isin=row.isin, name=row.name) for row in rows
+            samples[row.isin].ticker: briefing_rules.Named(isin=row.isin, name=row.name)
+            for row in rows
         },
         share_pct={row.isin: row.share_pct for row in rows},
     )
-    for row in rows:
-        sample = next(s for s in _SAMPLES if s.isin == row.isin)
-        found = company(row.isin)
-        if sample.kind is not Kind.COMPANY or found is None:
+    # what is held, largest first, then what is watched: isin, name, ticker, seed, buys
+    wanted: list[tuple[str, str, str, int, tuple[tuple[int, int], ...]]] = [
+        (s.isin, s.name, s.ticker, s.walk[0], s.buys)
+        for s in (samples[row.isin] for row in rows)
+        if s.kind is Kind.COMPANY
+    ]
+    wanted += [
+        (isin, name, ticker, _watched_seed(ticker), ())
+        for isin, name, ticker, kind, _, _ in _WATCHED
+        if kind is Kind.COMPANY
+    ]
+    for isin, name, ticker, seed, buys in wanted:
+        found = company(isin)
+        if found is None:
             continue
-        spec = _BOOKS.get(row.isin)
+        spec = _BOOKS.get(isin)
         reads: list[report_rules.QuarterRead] = []
         if spec is not None:
             ends = {_quarter(i)[1]: i for i in spec.only}
@@ -881,23 +947,27 @@ def reports_book() -> report_rules.Book:
                         period_end=_quarter(i)[1],
                         results_day=day,
                         results_at=dt.datetime.combine(day, dt.time(22, 20), tzinfo=TZ),
-                        report_day=day,
+                        # the report follows within a week of the announcement
+                        report_day=day if (TODAY - day).days >= 7 else None,
                         written_at=dt.datetime.combine(
                             day + dt.timedelta(days=1), dt.time(6, 0), tzinfo=TZ
                         ),
-                        layout=_sample_read(row.isin, i, revenue, margin, sample.walk[0]),
-                        results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-release.htm",
-                        report_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-report.htm",
+                        layout=_sample_read(isin, i, revenue, margin, seed),
+                        results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{ticker.lower()}-release.htm",
+                        report_url=(
+                            f"https://www.sec.gov/Archives/edgar/data/sample/{ticker.lower()}-report.htm"
+                            if (TODAY - day).days >= 7
+                            else None
+                        ),
                     )
                 )
-        buys = sample.buys
-        filed = range(1, 2 + sample.walk[0] % 4) if reads else ()
+        filed = range(1, 2 + seed % 4) if reads else ()
         insiders = [reads[0].results_day + dt.timedelta(days=3 * n) for n in filed]
         out.companies.append(
             report_rules.Company(
                 figures=found,
-                name=sample.name,
-                ticker=sample.ticker,
+                name=name,
+                ticker=ticker,
                 reads=reads,
                 shares_on=lambda day, buys=buys: float(
                     sum(n for back, n in buys if TODAY - dt.timedelta(days=back) <= day)
