@@ -213,7 +213,8 @@ def test_us_inflation_is_the_price_index_against_the_same_month_a_year_before():
         now=NOW,
         tz=TZ,
         statistics={
-            stats.US_RATE: [(dt.date(2026, 12, 3), 3.89)],
+            stats.US_RATE: [(dt.date(2026, 12, 3), 4.0)],
+            stats.US_RATE_LOW: [(dt.date(2026, 12, 3), 3.75)],
             stats.US_PRICES: [
                 (month(2025, 9), 320.0),
                 # October 2025 was never published
@@ -231,8 +232,13 @@ def test_us_inflation_is_the_price_index_against_the_same_month_a_year_before():
     assert by_month[month(2026, 11)] == pytest.approx(3.0)  # 331.66 / 322
     assert by_month[month(2025, 11)] is None  # no index of 2024 in this example
     assert us.inflation is not None and us.inflation.day == month(2026, 11)
-    assert us.rate == market.Latest(value=3.89, day=dt.date(2026, 12, 3))
-    assert {x.month: x.rate for x in us.months}[month(2026, 12)] == 3.89
+    # the target range: 3.75 % to 4 %
+    assert us.rate == market.Latest(value=4.0, day=dt.date(2026, 12, 3))
+    assert us.rate_low == market.Latest(value=3.75, day=dt.date(2026, 12, 3))
+    december = next(x for x in us.months if x.month == month(2026, 12))
+    assert (december.rate_low, december.rate) == (3.75, 4.0)
+    euro = next(r for r in market.build(m, "1M").rates if r.id == "euro")
+    assert euro.rate_low is None  # the ECB sets one rate, not a range
 
 
 def test_a_rate_series_that_ended_is_not_carried_on():
@@ -323,7 +329,8 @@ async def test_the_page_is_built_from_what_the_collectors_stored(
     assert len(tile(today, "gold").spark) == 2  # daily values only: the last two
 
     us, euro = out.rates
-    assert us.rate == market.Latest(value=3.89, day=dt.date(2026, 12, 3))
+    assert us.rate == market.Latest(value=4.0, day=dt.date(2026, 12, 3))
+    assert us.rate_low == market.Latest(value=3.75, day=dt.date(2026, 12, 3))
     assert euro.rate == market.Latest(value=2.5, day=dt.date(2026, 12, 7))
     assert euro.inflation == market.Latest(value=3.7, day=month(2026, 11))
     # US inflation from the recorded index: September 2026 is 336.940 / 324.800
@@ -334,7 +341,7 @@ async def test_the_page_is_built_from_what_the_collectors_stored(
     assert us_months[month(2025, 10)] is None and us_months[month(2026, 10)] is None
     assert us.inflation is not None and us.inflation.day == month(2026, 9)
     assert all(x.rate is not None for x in [*us.months, *euro.months])
-    assert {x.month: x.rate for x in us.months}[month(2024, 1)] == 5.33
+    assert {x.month: x.rate for x in us.months}[month(2024, 1)] == 5.5
     assert {x.month: x.rate for x in euro.months}[month(2024, 1)] == 4.0
 
     jobless, mood = out.economy[0].rows

@@ -14,7 +14,7 @@ def secrets(web: httpx.Client) -> dict[str, dict]:
 
 
 STATISTICS = {
-    "statistics_ny_fed": "US rate 3.89% on 3 Dec 2026",
+    "statistics_ny_fed": "US rate 3.75% to 4.00% on 3 Dec 2026",
     "statistics_bls": "Price index 337.511 for Oct 2026 · unemployment 4.0% for Nov 2026",
     "statistics_umich": "Consumer mood 51.5 for Nov 2026",
     "statistics_ecb": "Euro rate 2.5% on 7 Dec 2026",
@@ -109,7 +109,9 @@ def test_the_statistics_offices_are_asked_without_a_key_and_fill_the_market_page
 
     market = web.get("/api/market").json()
     us, euro = market["rates"]
-    assert us["rate"] == {"value": 3.89, "day": "2026-12-03"}
+    assert us["rate_low"] == {"value": 3.75, "day": "2026-12-03"}
+    assert us["rate"] == {"value": 4.0, "day": "2026-12-03"}
+    assert euro["rate_low"] is None
     assert euro["rate"] == {"value": 2.5, "day": "2026-12-07"}
     assert euro["inflation"] == {"value": 3.7, "day": "2026-11-01"}
     # October 2025 was never published, so the newest yearly change is September's

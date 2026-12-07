@@ -219,10 +219,14 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert next(x.month for x in us.months) == dt.date(2024, 1, 1)
     assert [x.month for x in us.months][-1] == dt.date(2026, 12, 1)
     # the mockup's steps: the month the rate changed in and the new rate
-    us_rate = [x.rate for x in us.months]
+    # for the United States the target range, a quarter point wide
+    us_rate = [(x.rate_low, x.rate) for x in us.months]
     assert (us_rate[0], us_rate[8], us_rate[9], us_rate[12], us_rate[29], us_rate[35]) == (
-        5.4, 5.4, 4.9, 4.4, 3.6, 3.6,
+        (5.25, 5.5), (5.25, 5.5), (4.75, 5.0), (4.25, 4.5), (3.5, 3.75), (3.5, 3.75),
     )  # fmt: skip
+    assert us.rate is not None and us.rate_low is not None
+    assert (us.rate_low.value, us.rate.value) == (3.5, 3.75)
+    assert euro.rate_low is None and all(x.rate_low is None for x in euro.months)
     euro_rate = [x.rate for x in euro.months]
     assert (euro_rate[0], euro_rate[5], euro_rate[17], euro_rate[35]) == (4.0, 3.75, 2.0, 2.0)
     # inflation ends where the mockup says: 2.6 % and 2.1 %; the US one is worked out
@@ -231,7 +235,7 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert euro.inflation is not None and euro.inflation.value == pytest.approx(2.1)
     assert us.months[0].inflation == pytest.approx(3.05, abs=0.01)
     assert all(x.inflation is not None for x in [*us.months, *euro.months])
-    assert us.rate is not None and (us.rate.value, us.rate.day) == (3.6, dt.date(2026, 12, 4))
+    assert us.rate is not None and (us.rate.value, us.rate.day) == (3.75, dt.date(2026, 12, 4))
 
 
 def test_the_economy_rows_are_the_mockups():

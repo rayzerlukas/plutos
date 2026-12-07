@@ -821,6 +821,8 @@ export interface components {
             month: string;
             /** Rate */
             rate: number | null;
+            /** Rate Low */
+            rate_low: number | null;
         };
         /** Named */
         Named: {
@@ -1207,6 +1209,7 @@ export interface components {
             /** Name */
             name: string;
             rate: components["schemas"]["Latest"] | null;
+            rate_low: components["schemas"]["Latest"] | null;
         };
         /** ReportsOut */
         ReportsOut: {

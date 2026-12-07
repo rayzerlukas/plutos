@@ -99,7 +99,7 @@ no key, so their collectors run from the first start.
 | Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
 | Filings check (SEC EDGAR: for every company held, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
 | News collection (EODHD: the newest items filed under every ticker held or watched) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
-| US rate (New York Fed: the effective federal funds rate) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
+| US rate (New York Fed: the Federal Reserve's target range for the federal funds rate, as stated with each day of its rate table) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
 | US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
 | Consumer mood (University of Michigan: the final monthly index) | `consumer-mood` | nothing | the same |
 | Euro rate (ECB: the deposit facility rate) | `euro-rate` | nothing | the same |
@@ -137,6 +137,9 @@ The range "1D" is drawn from these points: the close of the day before, then eve
 price fetched during the latest day that has any, for net worth, a position, a watched
 listing and the tiles of the Market board. With the refresh set to once a day, or for
 a value that has no quote, "1D" is the last close against the one before it.
+
+The US policy rate is the Federal Reserve's target range (for example 3.75–4.00%),
+not the rate banks actually paid each other; the plot draws both ends of the range.
 
 On the Market page, gold and silver have one value a day and no quote, and Brent comes
 from a feed that runs about three trading days behind; every tile shows the day or the

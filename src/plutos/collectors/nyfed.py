@@ -1,4 +1,11 @@
-"""The New York Fed: the effective federal funds rate, one value per business day."""
+"""The New York Fed: the Federal Reserve's target range for the federal funds rate, one
+row per business day.
+
+The answer is the New York Fed's table of the effective federal funds rate. Each row
+also states the target range that applied that day (`targetRateFrom`, `targetRateTo`),
+and that range is what plutos shows: the rate the Federal Reserve decided, not the rate
+banks actually paid each other. The paid rate (`percentRate`) is not stored.
+"""
 
 import datetime as dt
 from typing import Any
@@ -13,23 +20,27 @@ WHO = "The New York Fed"
 URL = "https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json"
 
 
-def parse(data: Any) -> list[Observation]:
-    """`refRates`: one row per day with `effectiveDate` and `percentRate`."""
+def parse(data: Any) -> Delivered:
+    """`refRates`: one row per day with `effectiveDate`, `targetRateFrom` and
+    `targetRateTo`. A row without both ends of the range is left out."""
     rows = data.get("refRates") if isinstance(data, dict) else None
     if not isinstance(rows, list):
         raise stats.unreadable(WHO)
-    out: list[Observation] = []
+    low: list[Observation] = []
+    high: list[Observation] = []
     for row in rows:
         if not isinstance(row, dict) or row.get("type") != "EFFR":
             continue
-        value = stats.number(row.get("percentRate"))
+        start = stats.number(row.get("targetRateFrom"))
+        end = stats.number(row.get("targetRateTo"))
         try:
             day = dt.date.fromisoformat(str(row.get("effectiveDate")))
         except ValueError:
             continue
-        if value is not None:
-            out.append(Observation(day, value))
-    return out
+        if start is not None and end is not None:
+            low.append(Observation(day, start))
+            high.append(Observation(day, end))
+    return {stats.US_RATE: high, stats.US_RATE_LOW: low}
 
 
 async def fetch(
@@ -41,8 +52,12 @@ async def fetch(
         "type": "rate",
     }
     response = await stats.ask(http, run, WHO, "GET", stats.address(base, URL), params=params)
-    return stats.delivered(WHO, **{stats.US_RATE: parse(stats.as_json(response, WHO))})
+    return stats.delivered(WHO, **parse(stats.as_json(response, WHO)))
 
 
 def summary(delivered: Delivered) -> str:
-    return stats.latest("US rate", delivered[stats.US_RATE], unit="%", monthly=False)
+    """ "US rate 3.75% to 4.00% on 3 Dec 2026"."""
+    low = max(delivered[stats.US_RATE_LOW], key=lambda o: o.day)
+    high = max(delivered[stats.US_RATE], key=lambda o: o.day)
+    day = high.day
+    return f"US rate {low.value:.2f}% to {high.value:.2f}% on {day.day} {day:%b %Y}"

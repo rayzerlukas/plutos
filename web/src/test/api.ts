@@ -436,21 +436,30 @@ export function market(range: Market["range"] = "1M"): Market {
         id: "us",
         name: "United States",
         bank: "Federal Reserve · 8 meetings a year",
-        // the rate fell in October 2024; inflation of the last three months is not there
+        // the target range fell in October 2024; inflation of the last three months is
+        // not there
         months: months((i, month) => ({
           month,
-          rate: i < 9 ? 5.33 : 3.89,
+          rate: i < 9 ? 5.5 : 4,
+          rate_low: i < 9 ? 5.25 : 3.75,
           inflation: i < 33 ? 3 + i / 100 : null,
         })),
-        rate: { value: 3.89, day: "2026-12-03" },
+        rate: { value: 4, day: "2026-12-03" },
+        rate_low: { value: 3.75, day: "2026-12-03" },
         inflation: { value: 3.32, day: "2026-09-01" },
       },
       {
         id: "euro",
         name: "Euro area",
         bank: "European Central Bank · 8 meetings a year",
-        months: months((i, month) => ({ month, rate: null, inflation: i === 34 ? 3.7 : null })),
+        months: months((i, month) => ({
+          month,
+          rate: null,
+          rate_low: null,
+          inflation: i === 34 ? 3.7 : null,
+        })),
         rate: null,
+        rate_low: null,
         inflation: { value: 3.7, day: "2026-11-01" },
       },
     ],

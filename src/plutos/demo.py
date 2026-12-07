@@ -504,8 +504,10 @@ _SECTORS: dict[str, tuple[int, float, float]] = {
     "materials": (239, 0.011, 0.013),
     "real_estate": (233, 0.011, 0.012),
 }
-# the policy rate: the month it changed (0 is January 2024) and the new rate
-_US_RATE = ((0, 5.4), (9, 4.9), (11, 4.6), (12, 4.4), (21, 4.1), (23, 3.9), (29, 3.6))
+# the policy rate: the month it changed (0 is January 2024) and the new rate. For the
+# United States the upper end of the target range, which is a quarter point wide.
+_US_RATE = ((0, 5.5), (9, 5.0), (11, 4.75), (12, 4.5), (21, 4.25), (23, 4.0), (29, 3.75))
+_US_RANGE = 0.25
 _EURO_RATE = ((0, 4.0), (5, 3.75), (8, 3.5), (9, 3.25), (11, 3.0), (12, 2.75), (14, 2.5),
               (15, 2.25), (17, 2.0))  # fmt: skip
 _MONTHS = 36
@@ -576,6 +578,10 @@ def _market() -> market_rules.Market:
     out.statistics = {
         # the rate of the first of each month, and of the last day the bank published
         stats.US_RATE: [*zip(months, us_rate, strict=True), (_FRIDAY, us_rate[-1])],
+        stats.US_RATE_LOW: [
+            *zip(months, (rate - _US_RANGE for rate in us_rate), strict=True),
+            (_FRIDAY, us_rate[-1] - _US_RANGE),
+        ],
         stats.EURO_RATE: [*zip(months, euro_rate, strict=True), (TODAY, euro_rate[-1])],
         stats.US_PRICES: _price_index(_inflation(311, 3.2, 2.6)),
         stats.EURO_INFLATION: list(zip(months, _inflation(313, 2.8, 2.1), strict=True)),

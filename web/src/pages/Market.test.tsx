@@ -137,12 +137,12 @@ describe("Market", () => {
     const us = region("United States");
     expect(us).toHaveTextContent("Federal Reserve · 8 meetings a year");
     expect(read(us, "Now")).toHaveTextContent("NowDecember 2026");
-    expect(read(us, "Policy rate")).toHaveTextContent("Policy rate3.89%3 Dec 2026");
+    expect(read(us, "Policy rate")).toHaveTextContent("Policy rate3.75–4.00%3 Dec 2026");
     // the newest inflation there is, with the month it is for
     expect(read(us, "Inflation")).toHaveTextContent("Inflation3.3%Sep 2026");
 
     const plot = within(us).getByRole("img", {
-      name: "United States: policy rate 3.89% and inflation 3.3%, with 36 months of history.",
+      name: "United States: policy rate 3.75–4.00% and inflation 3.3%, with 36 months of history.",
     });
     expect(within(us).getByText("2% target")).toBeInTheDocument();
     expect(
@@ -155,13 +155,13 @@ describe("Market", () => {
 
     fireEvent.pointerMove(plot, { clientX: 0 });
     expect(read(us, "In")).toHaveTextContent("InJan 2024");
-    expect(read(us, "Policy rate")).toHaveTextContent(/^Policy rate5\.33%$/);
+    expect(read(us, "Policy rate")).toHaveTextContent(/^Policy rate5\.25–5\.50%$/);
     expect(read(us, "Inflation")).toHaveTextContent(/^Inflation3\.0%$/);
     expect(us.querySelector(".rates-hover")).toHaveStyle({ left: "0.00%" });
 
     fireEvent.pointerMove(plot, { clientX: 500 });
     expect(read(us, "In")).toHaveTextContent("InJul 2025");
-    expect(read(us, "Policy rate")).toHaveTextContent(/^Policy rate3\.89%$/);
+    expect(read(us, "Policy rate")).toHaveTextContent(/^Policy rate3\.75–4\.00%$/);
     expect(read(us, "Inflation")).toHaveTextContent(/^Inflation3\.2%$/);
 
     // a month the office has not published yet
