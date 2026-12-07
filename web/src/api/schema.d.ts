@@ -1088,6 +1088,19 @@ export interface components {
             /** Written At */
             written_at?: string | null;
         };
+        /** RecordRow */
+        RecordRow: {
+            /** Cells */
+            cells: (("more" | "as_said" | "short" | "none") | null)[];
+            /** Isin */
+            isin: string;
+            /** Judged */
+            judged: number;
+            /** Kept */
+            kept: number;
+            /** Name */
+            name: string;
+        };
         /** RegionOut */
         RegionOut: {
             /** Bank */
@@ -1105,6 +1118,10 @@ export interface components {
         ReportsOut: {
             /** Lanes */
             lanes: components["schemas"]["LaneOut"][];
+            /** Quarters */
+            quarters: string[];
+            /** Record */
+            record: components["schemas"]["RecordRow"][];
             season: components["schemas"]["SeasonOut"];
             /**
              * Today

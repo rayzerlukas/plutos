@@ -2,33 +2,29 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   ApiError,
+  type Brief,
   type FigureBlock,
-  type FigureRow,
   type Position as PositionData,
   type Range,
+  type Read,
 } from "../api/client";
-import { useFigures, useMeta, usePosition } from "../api/hooks";
+import { useBrief, useFigures, useMeta, usePosition } from "../api/hooks";
 import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
+import { FigureLine, figure } from "../components/FigureLine";
 import { LineChart } from "../components/LineChart";
-import { Sparkline } from "../components/Sparkline";
+import { NewsList } from "../components/NewsList";
 import {
-  amount,
   calendarDay,
   cents,
   count,
   eur,
   isoDay,
   pct,
-  percent,
-  perShare,
-  points,
   price,
   priceShort,
   share,
-  sharesOut,
   signedEur,
   signedPrice,
-  times,
 } from "../format";
 import { RANGES, WORDS, whenOf } from "../ranges";
 
@@ -40,6 +36,7 @@ export function Position() {
   const [range, setRange] = useState<Range>("6M");
   const meta = useMeta();
   const held = usePosition(isin, range);
+  const brief = useBrief(isin);
   const timeZone = meta.data?.timezone ?? "Europe/Berlin";
   const data = held.data;
 
@@ -91,10 +88,29 @@ export function Position() {
           </div>
         ) : null}
       </div>
-      <Tiles data={data} />
+      <Tiles data={data} brief={brief.data} />
       <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
       <KeyFigures isin={data.isin} />
-      <Buys data={data} />
+      {brief.data?.read ? (
+        <div className="columns">
+          <div className="wide">
+            <LatestRead read={brief.data.read} />
+            <Buys data={data} />
+          </div>
+          <div className="narrow">
+            <Outlook read={brief.data.read} />
+            <Connected read={brief.data.read} />
+          </div>
+        </div>
+      ) : (
+        <Buys data={data} />
+      )}
+      {brief.data ? (
+        <section className="card news-card">
+          <h2>News and drivers for {data.name}</h2>
+          <NewsList news={brief.data.news} timeZone={timeZone} />
+        </section>
+      ) : null}
     </>
   );
 }
@@ -121,8 +137,9 @@ function Tile({
   );
 }
 
-function Tiles({ data }: { data: PositionData }) {
+function Tiles({ data, brief }: { data: PositionData; brief: Brief | undefined }) {
   const buys = data.buys_count;
+  const next = brief?.next_report;
   return (
     <div className="tiles">
       {data.value === null ? (
@@ -151,6 +168,13 @@ function Tiles({ data }: { data: PositionData }) {
         sub={data.gain_pct === null ? undefined : pct(data.gain_pct)}
         className={data.gain === null ? undefined : tone(data.gain)}
       />
+      {data.kind === "company" && next ? (
+        next.available && !next.day ? (
+          <Tile label="Next earnings" value="Not announced" className="none" />
+        ) : (
+          <Tile label="Next earnings" value={next.day ? calendarDay(next.day) : null} />
+        )
+      ) : null}
     </div>
   );
 }
@@ -232,37 +256,6 @@ function PriceChart({
 
 // --- key figures ---
 
-function figure(unit: FigureRow["unit"], value: number, currency: string | null): string {
-  switch (unit) {
-    case "money":
-      return amount(value, currency);
-    case "per_share":
-      return perShare(value, currency);
-    case "percent":
-      return percent(value);
-    case "percent2":
-      return percent(value, 2);
-    case "times":
-      return times(value);
-    case "shares":
-      return sharesOut(value);
-    case "euros":
-      return perShare(value, "EUR");
-  }
-}
-
-function changeText(row: FigureRow, currency: string | null): string | null {
-  const change = row.change;
-  if (!change) return null;
-  if (change.kind === "none") return "none";
-  if (change.kind === "note") return change.note ?? null;
-  if (change.value === null || change.value === undefined) return null;
-  if (change.kind === "percent") return pct(change.value);
-  if (change.kind === "points") return points(change.value);
-  if (change.kind === "was") return `was ${figure(row.unit, change.value, currency)}`;
-  return figure(row.unit, change.value, currency);
-}
-
 function Block({
   block,
   currency,
@@ -280,27 +273,9 @@ function Block({
         <span>{block.column}</span>
         <span>{quarters === 1 ? "1 quarter" : `${quarters} quarters`}</span>
       </div>
-      {block.rows.map((row) => {
-        const change = changeText(row, currency);
-        return (
-          <div key={row.id} className="figure-row">
-            <span>{row.label}</span>
-            {row.value === null ? (
-              <span className="figure-none">Not available</span>
-            ) : (
-              <span className="figure-value">{figure(row.unit, row.value, currency)}</span>
-            )}
-            {row.value === null ? (
-              <span />
-            ) : change === null ? (
-              <span className="figure-none">Not available</span>
-            ) : (
-              <span className={`figure-change ${row.change?.tone ?? "flat"}`}>{change}</span>
-            )}
-            <Sparkline values={row.trend} />
-          </div>
-        );
-      })}
+      {block.rows.map((row) => (
+        <FigureLine key={row.id} row={row} currency={currency} />
+      ))}
     </section>
   );
 }
@@ -327,6 +302,105 @@ function KeyFigures({ isin }: { isin: string }) {
         </div>
       ) : figures.isPending ? null : (
         <div className="empty-row">Not available</div>
+      )}
+    </section>
+  );
+}
+
+// --- what the reads job stored ---
+
+function LatestRead({ read }: { read: Read }) {
+  return (
+    <section className="card">
+      <div className="card-head baseline">
+        <h2>Latest earnings read</h2>
+        <span className="small muted">
+          {read.available && read.period_end ? (
+            <>
+              Quarter to {calendarDay(read.period_end)}
+              {read.results_out ? ` · reported ${calendarDay(read.results_out)}` : ""} ·{" "}
+            </>
+          ) : null}
+          <Link to={`/reports/${read.isin}`}>The full read</Link>
+        </span>
+      </div>
+      {read.available && read.verdict ? (
+        <>
+          <p className="read-verdict" title={read.verdict.quote}>
+            {read.verdict.text}
+          </p>
+          <h3 className="caps">The reading</h3>
+          <p className="reading">
+            {read.reading.map((sentence) => (
+              <span key={sentence.text} title={sentence.quote}>
+                {sentence.text}{" "}
+              </span>
+            ))}
+          </p>
+        </>
+      ) : (
+        <div className="empty-row">Not available</div>
+      )}
+    </section>
+  );
+}
+
+function Outlook({ read }: { read: Read }) {
+  return (
+    <section className="card">
+      <h2>Outlook</h2>
+      {read.available ? (
+        <div className="said-list">
+          {read.guidance.map((range) => (
+            <div key={range.label} title={range.quote ?? undefined}>
+              <span className="muted">{range.label}</span>
+              {range.low === null || range.high === null ? (
+                <span className="muted">Not reported</span>
+              ) : (
+                <span className="strong">
+                  {figure(range.unit, range.low, read.currency ?? null)} to{" "}
+                  {figure(range.unit, range.high, read.currency ?? null)}
+                </span>
+              )}
+            </div>
+          ))}
+          {read.outlook.map((item) => (
+            <div key={item.label} className="stacked" title={item.quote ?? undefined}>
+              <span className="muted">{item.label}</span>
+              {item.text === null ? (
+                <span className="muted">Not reported</span>
+              ) : (
+                <span>{item.text}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-row">Not available</div>
+      )}
+    </section>
+  );
+}
+
+function Connected({ read }: { read: Read }) {
+  return (
+    <section className="card">
+      <h2>Connected positions</h2>
+      {!read.available ? (
+        <div className="empty-row">Not available</div>
+      ) : read.connections.length === 0 ? (
+        <div className="empty-row">No ties to your other holdings in this report</div>
+      ) : (
+        <ul className="ties">
+          {read.connections.map((tie) => (
+            <li key={tie.isin} title={tie.quote}>
+              <Link className="strong" to={`/positions/${tie.isin}`}>
+                {tie.name}
+              </Link>{" "}
+              <span className="muted">{tie.tie}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

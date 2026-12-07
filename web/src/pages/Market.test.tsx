@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { META, market, renderAt, stubApi } from "../test/api";
+import { CALENDAR, META, market, NO_NEWS, renderAt, stubApi } from "../test/api";
 
 const routes = () => ({
   "GET /api/meta": META,
@@ -214,16 +214,23 @@ describe("Market", () => {
     );
   });
 
-  it("has only the four blocks the owner kept", async () => {
-    stubApi(routes());
+  it("has the board and the five blocks of the plan, in the mockup's order", async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/market/calendar": CALENDAR,
+      "GET /api/market/news": NO_NEWS,
+    });
     renderAt("/market", <App />);
-    await screen.findByRole("heading", { level: 2, name: "Sectors" });
+    await screen.findByRole("heading", { level: 2, name: "News that affects everything" });
+    await screen.findByRole("heading", { level: 2, name: "Economy calendar" });
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Economy calendar",
+      "News that affects everything",
       "Sectors",
       "Rates and inflation",
       "The economy",
     ]);
-    expect(screen.queryByText(/calendar|news|rate path|borrowing|growth/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/rate path|borrowing|growth/i)).not.toBeInTheDocument();
   });
 
   it("says what went wrong when the answer does not come", async () => {

@@ -27,6 +27,21 @@ export type Market = Schemas["MarketOut"];
 export type MarketTile = Schemas["TileOut"];
 export type Region = Schemas["RegionOut"];
 export type EconomyRow = Schemas["EconomyRow"];
+export type SettingsChange = Schemas["SettingsChange"];
+export type ComingUp = Schemas["ComingUpOut"];
+export type ComingEvent = Schemas["ComingEvent"];
+export type Calendar = Schemas["CalendarOut"];
+export type News = Schemas["NewsOut"];
+export type NewsRow = Schemas["NewsRow"];
+export type NextReport = Schemas["NextReportOut"];
+export type Brief = Schemas["PositionBriefOut"];
+export type Reports = Schemas["ReportsOut"];
+export type Lane = Schemas["LaneOut"];
+export type Read = Schemas["ReadOut"];
+export type Kept = Schemas["KeptOut"];
+export type Reaction = Schemas["ReactionOut"];
+export type Verdict = NonNullable<Read["word"]>;
+export type CostDay = Schemas["CostDay"];
 
 export const api = createClient<paths>({
   baseUrl: window.location.origin,

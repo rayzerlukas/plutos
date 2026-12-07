@@ -6,13 +6,19 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import type {
   AppSettings,
+  Brief,
+  Calendar,
+  ComingUp,
   FigureRow,
   Figures,
   Market,
   Meta,
   NetWorth,
+  News,
   Position,
   Positions,
+  Read,
+  Reports,
   Secret,
   System,
 } from "../api/client";
@@ -508,7 +514,13 @@ export const SECRETS: Secret[] = [
   },
 ];
 
-export const SETTINGS: AppSettings = { price_refresh: "15min" };
+export const SETTINGS: AppSettings = {
+  price_refresh: "15min",
+  dates_job: false,
+  news_job: false,
+  reads_job: false,
+  claude_cap_usd: 150,
+};
 
 // 23 Nov to 6 Dec 2026
 const DAYS = [
@@ -523,6 +535,21 @@ function days(status: (index: number) => System["sources"][number]["days"][numbe
 export const SYSTEM: System = {
   as_of: "2026-12-06T22:06:00+01:00",
   claude_cost_month_usd: 1.87,
+  claude_budget_usd: 200,
+  claude_cap_usd: 150,
+  claude_cost_days: DAYS.map((day, i) => ({
+    day,
+    usd: i === 10 ? 1.0 : i === 13 ? 0.17 : 0,
+    parts:
+      i === 10
+        ? [
+            { job: "report_reads", label: "Report reads", usd: 0.84 },
+            { job: "news_link", label: "News linking", usd: 0.16 },
+          ]
+        : i === 13
+          ? [{ job: "news_link", label: "News linking", usd: 0.17 }]
+          : [],
+  })),
   claude_test_available: true,
   claude_test_running: false,
   sources: [
@@ -599,6 +626,302 @@ export const SYSTEM: System = {
       model: "claude-sonnet-5-5",
       cost_usd: 0.84,
       repeats: 0,
+    },
+  ],
+};
+
+// --- what the dates, news and reads jobs stored ---
+
+const WEEK_STARTS = Array.from({ length: 12 }, (_, week) =>
+  new Date(Date.UTC(2026, 11, 7 + week * 7)).toISOString().slice(0, 10),
+);
+
+export const COMING_UP: ComingUp = {
+  available: true,
+  weeks: WEEK_STARTS.map((start, week) => ({
+    start,
+    events:
+      week === 0
+        ? [
+            {
+              day: "2026-12-09",
+              time: "20:00",
+              name: "United States: rate decision",
+              type: "Big picture" as const,
+              isin: null,
+              weight_pct: null,
+              heavy: false,
+              source_url: "https://www.federalreserve.example/calendar",
+            },
+          ]
+        : week === 7
+          ? [
+              {
+                day: "2027-01-28",
+                time: null,
+                name: "Alpha Chips",
+                type: "Earnings" as const,
+                isin: "US0000000001",
+                weight_pct: 60,
+                heavy: true,
+                source_url: "https://investor.alpha.example/events",
+              },
+            ]
+          : [],
+  })),
+  not_announced: [{ isin: "US0000000002", name: "Beta Search" }],
+};
+
+export const NEWS: News = {
+  available: true,
+  items: [
+    {
+      id: 2,
+      published_at: "2026-12-04T15:30:00+00:00",
+      tag: "Company",
+      big_picture: false,
+      what: "Alpha Chips signed a supply deal with Beta Search.",
+      why: "It ties two of your positions together.",
+      positions: [
+        { isin: "US0000000001", name: "Alpha Chips" },
+        { isin: "US0000000002", name: "Beta Search" },
+      ],
+      title: "Alpha Chips, Beta Search in multi-year chip deal",
+      link: "https://news.example.com/alpha-beta",
+      source: "news.example.com",
+    },
+    {
+      id: 1,
+      published_at: "2026-12-03T09:00:00+00:00",
+      tag: "Rates",
+      big_picture: true,
+      what: "US inflation came in lower than expected.",
+      why: "Lower rates lift what future profits are worth today.",
+      positions: [],
+      title: "US CPI cools in November",
+      link: "https://news.example.com/cpi",
+      source: "news.example.com",
+    },
+  ],
+};
+
+export const NO_NEWS: News = { available: false, items: [] };
+
+export const CALENDAR: Calendar = {
+  available: true,
+  rows: [
+    {
+      id: "us_rate",
+      name: "Rate decision",
+      region: "United States",
+      organisation: "Federal Reserve",
+      decision: true,
+      day: "2026-12-09",
+      time: "20:00",
+      source_url: "https://www.federalreserve.example/calendar",
+    },
+    {
+      id: "us_inflation",
+      name: "Inflation",
+      region: "United States",
+      organisation: "Bureau of Labor Statistics",
+      decision: false,
+      day: "2026-12-10",
+      time: "14:30",
+      source_url: "https://www.bls.example/schedule",
+    },
+    {
+      id: "us_unemployment",
+      name: "Unemployment",
+      region: "United States",
+      organisation: "Bureau of Labor Statistics",
+      decision: false,
+      day: null,
+      time: null,
+      source_url: null,
+    },
+  ],
+};
+
+const WORDS = "the exact words of the document";
+
+const figureRow = (id: string, label: string, value: number, change: number): FigureRow => ({
+  id,
+  label,
+  unit: "money",
+  value,
+  change: { kind: "percent", value: change, note: null, tone: change >= 0 ? "up" : "down" },
+  trend: [1, 2, 3, 4, 5, 6, 7, 8],
+});
+
+export const READ: Read = {
+  isin: "US0000000001",
+  name: "Alpha Chips",
+  available: true,
+  currency: "USD",
+  period_end: "2026-09-30",
+  results_out: "2026-11-19",
+  report_filed: "2026-11-20",
+  written_at: "2026-11-21T06:00:00+01:00",
+  results_url: "https://www.sec.gov/Archives/edgar/data/1/0001/release.htm",
+  report_url: "https://www.sec.gov/Archives/edgar/data/1/0002/report.htm",
+  verdict: { text: "A record quarter on data-centre demand.", quote: WORDS },
+  word: "more",
+  kept: [
+    {
+      label: "Revenue",
+      unit: "money",
+      low: 37e9,
+      high: 38.5e9,
+      did: 39e9,
+      verdict: "above",
+      quote: WORDS,
+    },
+    {
+      label: "Gross margin",
+      unit: "percent",
+      low: 71.5,
+      high: 72.5,
+      did: 72,
+      verdict: "as_said",
+      quote: WORDS,
+    },
+  ],
+  reaction: {
+    day: "2026-11-20",
+    next_day_pct: -2.5,
+    position_eur: -105,
+    since_pct: 3.1,
+    prices: [
+      { day: "2026-11-17", close: 98 },
+      { day: "2026-11-18", close: 99 },
+      { day: "2026-11-19", close: 100 },
+      { day: "2026-11-20", close: 97.5 },
+      { day: "2026-11-23", close: 103.1 },
+    ],
+    before: "2026-11-19",
+  },
+  numbers: [figureRow("revenue_quarter", "Revenue, quarter", 39e9, 58)],
+  segments: [
+    { name: "Data Center", revenue: 30e9, change_pct: 66, share_pct: 75, quote: WORDS },
+    { name: "Gaming", revenue: 10e9, change_pct: null, share_pct: 25, quote: WORDS },
+  ],
+  customers: { largest_pct: 13, three_largest_pct: 36, quote: WORDS },
+  money: [figureRow("cash", "Cash and investments", 60e9, 12)],
+  one_offs: [{ label: "Closing a site", amount: -0.3e9, quote: WORDS }],
+  orders: { row: figureRow("orders_signed", "Orders already signed", 62.4e9, 22), quarters: 1.6 },
+  insider_filings: 3,
+  guidance: [
+    { label: "Next quarter revenue", unit: "money", low: 41e9, high: 43e9, quote: WORDS },
+    { label: "Next quarter gross margin", unit: "percent", low: null, high: null, quote: null },
+  ],
+  outlook: [
+    { label: "Full year", text: null, quote: null },
+    { label: "Demand", text: "Demand stays ahead of supply.", quote: WORDS },
+  ],
+  reading: [
+    { text: "Revenue rose on data-centre sales.", quote: WORDS },
+    { text: "Supply was the limit, not demand.", quote: WORDS },
+    { text: "The next quarter is guided higher.", quote: WORDS },
+  ],
+  connections: [{ isin: "US0000000002", name: "Beta Search", tie: "buys its chips", quote: WORDS }],
+  history: [],
+  history_kept: 0,
+  history_judged: 0,
+  next_report: {
+    available: true,
+    day: "2027-02-25",
+    source_url: "https://investor.alpha.example/events",
+  },
+};
+
+export const NO_READ: Read = {
+  ...READ,
+  isin: "US0000000002",
+  name: "Beta Search",
+  available: false,
+  currency: null,
+  period_end: null,
+  results_out: null,
+  report_filed: null,
+  written_at: null,
+  results_url: null,
+  report_url: null,
+  verdict: null,
+  word: null,
+  kept: [],
+  reaction: null,
+  numbers: [],
+  segments: [],
+  customers: null,
+  money: [],
+  one_offs: [],
+  orders: null,
+  insider_filings: null,
+  guidance: [],
+  outlook: [],
+  reading: [],
+  connections: [],
+  next_report: { available: true, day: null, source_url: null },
+};
+
+export const BRIEF: Brief = {
+  next_report: READ.next_report ?? { available: false, day: null, source_url: null },
+  news: { available: true, items: NEWS.items.slice(0, 1) },
+  read: READ,
+};
+
+export const REPORTS: Reports = {
+  today: "2026-12-06",
+  season: {
+    companies: 2,
+    read: 1,
+    with_guidance: 1,
+    kept: 1,
+    next: { isin: "US0000000001", name: "Alpha Chips" },
+    next_day: "2027-02-25",
+  },
+  lanes: [
+    {
+      isin: "US0000000001",
+      name: "Alpha Chips",
+      ticker: "ALPH",
+      share_pct: 60,
+      has_read: true,
+      last_report: "2026-11-19",
+      word: "more",
+      next_day_pct: -2.5,
+      position_eur: -105,
+      next_report: READ.next_report ?? { available: false, day: null, source_url: null },
+    },
+    {
+      isin: "US0000000002",
+      name: "Beta Search",
+      ticker: "BETA",
+      share_pct: 40,
+      has_read: false,
+      last_report: null,
+      word: null,
+      next_day_pct: null,
+      position_eur: null,
+      next_report: { available: true, day: null, source_url: null },
+    },
+  ],
+  quarters: ["Q4 24", "Q1 25", "Q2 25", "Q3 25", "Q4 25", "Q1 26", "Q2 26", "Q3 26"],
+  record: [
+    {
+      isin: "US0000000001",
+      name: "Alpha Chips",
+      cells: [null, "none", "as_said", "short", "more", "more", "as_said", "more"],
+      kept: 5,
+      judged: 6,
+    },
+    {
+      isin: "US0000000002",
+      name: "Beta Search",
+      cells: [null, null, null, null, null, null, null, null],
+      kept: 0,
+      judged: 0,
     },
   ],
 };
