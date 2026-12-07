@@ -9,6 +9,8 @@ import {
   NOT_AVAILABLE,
   netWorth,
   positions,
+  READ,
+  REPORTS,
   renderAt,
   SECRETS,
   SETTINGS,
@@ -43,7 +45,7 @@ describe("the shell", () => {
     expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
   });
 
-  it("opens every page; the ones of later steps are empty", async () => {
+  it("opens every page", async () => {
     stubApi({
       "GET /api/meta": META,
       "GET /api/net-worth": NOT_AVAILABLE,
@@ -52,6 +54,8 @@ describe("the shell", () => {
       "GET /api/system": SYSTEM,
       "GET /api/secrets": SECRETS,
       "GET /api/settings": SETTINGS,
+      "GET /api/reports": REPORTS,
+      "GET /api/reports/{isin}": READ,
     });
     renderAt("/", <App />);
     const nav = screen.getByRole("navigation", { name: "Pages" });
@@ -63,7 +67,7 @@ describe("the shell", () => {
     ).toBeInTheDocument();
     await userEvent.click(within(nav).getByRole("link", { name: "Reports" }));
     expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeInTheDocument();
-    expect(screen.getByRole("main").textContent).toBe("Reports");
+    expect(await screen.findByRole("heading", { name: "This season" })).toBeInTheDocument();
     const reports = within(nav).getByRole("link", { name: "Reports" });
     expect(reports).toHaveAttribute("aria-current", "page");
     await userEvent.click(within(nav).getByRole("link", { name: "Market" }));
@@ -383,15 +387,76 @@ describe("Settings", () => {
     expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ price_refresh: "daily" });
   });
 
+  it("has a switch for each Claude job, off until it is switched on", async () => {
+    let saved = SETTINGS;
+    const sent = stubApi({
+      ...routes(),
+      "PUT /api/settings": (body) => {
+        saved = { ...saved, ...(body as object) };
+        return { body: saved };
+      },
+    });
+    renderAt("/settings", <App />);
+    expect(await screen.findByRole("heading", { name: "Pipeline and budget" })).toBeInTheDocument();
+    const switches = screen.getAllByRole("switch");
+    expect(switches.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Look up dates",
+      "Collect and link news",
+      "Write a read after each report",
+    ]);
+    await waitFor(() => expect(switches[0]).toBeEnabled());
+    for (const one of switches) expect(one).toHaveAttribute("aria-checked", "false");
+
+    await userEvent.click(screen.getByRole("switch", { name: "Write a read after each report" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("switch", { name: "Write a read after each report" }),
+      ).toHaveAttribute("aria-checked", "true"),
+    );
+    expect(screen.getByRole("switch", { name: "Look up dates" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ reads_job: true });
+  });
+
+  it("saves the cap of the Claude jobs, never above the monthly budget", async () => {
+    const sent = stubApi({
+      ...routes(),
+      "PUT /api/settings": (body) => ({ body: { ...SETTINGS, ...(body as object) } }),
+    });
+    renderAt("/settings", <App />);
+    const cap = await screen.findByLabelText("Stop the Claude jobs at, US dollars a month");
+    await waitFor(() => expect(cap).toHaveValue(150));
+    const card = cap.closest("section") as HTMLElement;
+    const save = within(card).getByRole("button", { name: "Save the cap" });
+    expect(save).toBeDisabled(); // nothing changed yet
+    expect(within(card).getByText("of $200 a month")).toBeInTheDocument();
+
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "250");
+    expect(save).toBeDisabled();
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "80");
+    await userEvent.click(save);
+    await waitFor(() => expect(cap).toHaveValue(80));
+    expect(sent.filter((s) => s.method === "PUT").map((s) => s.body)).toEqual([
+      { claude_cap_usd: 80 },
+    ]);
+  });
+
   it("is read only with sample data", async () => {
     const sent = stubApi({ ...routes(), "GET /api/meta": DEMO_META });
     renderAt("/settings", <App />);
     await screen.findByText("Sample data");
     await screen.findByText("•••• 3f9a");
+    for (const one of screen.getAllByRole("switch")) expect(one).toBeDisabled();
+    expect(screen.getByLabelText("Stop the Claude jobs at, US dollars a month")).toBeDisabled();
 
     expect(screen.getByLabelText("Paste the key")).toBeDisabled();
     expect(screen.getByLabelText("Key for")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save the cap" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove EODHD · API key" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Once a day" })).toBeDisabled();
     expect(sent.every((s) => s.method === "GET")).toBe(true);
@@ -419,6 +484,40 @@ describe("System", () => {
     });
     expect(strip.querySelectorAll("i")).toHaveLength(14);
     expect(strip.querySelectorAll("i.day-failed")).toHaveLength(1);
+  });
+
+  it("shows what Claude cost per day and job, against the budget and the cap", async () => {
+    stubApi(routes());
+    renderAt("/system", <App />);
+    const heading = await screen.findByRole("heading", { name: "What it costs" });
+    const card = heading.closest("section") as HTMLElement;
+
+    expect(within(card).getByText("$1.17")).toBeInTheDocument();
+    expect(within(card).getByText("in the last 14 days")).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        "$1.87 so far in Dec 2026 · budget $200.00 a month · jobs stop at $150.00",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("img", {
+        name: "$1.87 of $200.00 spent this month; the jobs stop at $150.00",
+      }),
+    ).toBeInTheDocument();
+    // the jobs, dearest first, with what each cost over the 14 days
+    const legend = [...card.querySelectorAll(".cost-legend > span")].map((e) => e.textContent);
+    expect(legend).toEqual(["Report reads $0.84", "News linking $0.33"]);
+    const bars = within(card).getByRole("img", {
+      name: "Claude cost per day for the last 14 days, stacked by job",
+    });
+    expect(bars.children).toHaveLength(14);
+    expect(bars.children[10]).toHaveAttribute(
+      "title",
+      "3 Dec 2026: $1.00, Report reads $0.84, News linking $0.16",
+    );
+    expect(bars.children[10]?.querySelectorAll("i")).toHaveLength(2);
+    expect(bars.children[0]?.querySelectorAll("i")).toHaveLength(0);
+    expect(screen.getByText("of $200.00 budget, in US dollars")).toBeInTheDocument();
   });
 
   it("lists the runs with time, duration, outcome and cost", async () => {

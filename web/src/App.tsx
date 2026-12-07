@@ -5,6 +5,7 @@ import { Overview } from "./pages/Overview";
 import { Placeholder } from "./pages/Placeholder";
 import { Position } from "./pages/Position";
 import { Positions } from "./pages/Positions";
+import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
 import { System } from "./pages/System";
 
@@ -18,8 +19,8 @@ export function App() {
             <Route path="/" element={<Overview />} />
             <Route path="/positions" element={<Positions />} />
             <Route path="/positions/:isin" element={<Position />} />
-            {/* built in later steps of docs/build-plan.md */}
-            <Route path="/reports/*" element={<Placeholder title="Reports" />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/reports/:isin" element={<Reports />} />
             <Route path="/market" element={<Market />} />
             <Route path="/system" element={<System />} />
             <Route path="/settings" element={<Settings />} />

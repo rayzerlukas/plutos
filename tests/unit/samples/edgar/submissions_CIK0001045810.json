@@ -2,6 +2,8 @@
  "cik": "0001045810",
  "entityType": "operating",
  "sic": "3674",
+ "website": "https://www.sample-chips.example",
+ "investorWebsite": "https://investor.sample-chips.example/events",
  "sicDescription": "Semiconductors & Related Devices",
  "name": "NVIDIA CORP",
  "tickers": [

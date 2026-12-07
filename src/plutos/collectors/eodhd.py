@@ -16,6 +16,11 @@ and the eleven sector funds, whose quotes come in one call. They are more symbol
 `prices` and `quotes`. Gold and silver have daily values only; Brent runs some trading
 days behind.
 
+News (`collect_news`) is a run of its own, a few times a day: the newest items for the
+main listing of everything held, stored as delivered. The vendor's own ticker tags are
+kept but never shown; which positions an item is about is decided by the news job
+(`plutos.claude.news`).
+
 The key travels in the request's address because EODHD takes it nowhere else. It is never
 logged and never put into an error text.
 """
@@ -32,7 +37,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos.collectors.overrides import Overrides
-from plutos.db.models import ExchangeRate, Instrument, Listing, Position, Price, Quote
+from plutos.db.models import (
+    ExchangeRate,
+    Instrument,
+    Listing,
+    NewsItem,
+    Position,
+    Price,
+    Quote,
+)
 from plutos.errors import JobError
 from plutos.runs import RunHandle
 
@@ -152,6 +165,10 @@ class Client:
             return response.json()
         except ValueError:
             raise EodhdError("EODHD's answer was not readable.") from None
+
+    async def news(self, symbol: str, limit: int) -> list["Article"]:
+        """The newest news items EODHD files under a symbol."""
+        return articles(await self._get("news", s=symbol, limit=str(limit), offset="0"))
 
     async def search(self, isin: str) -> list[dict[str, Any]]:
         """The listings EODHD knows for an ISIN."""
@@ -494,3 +511,107 @@ def summary(outcome: Outcome) -> str:
     if outcome.no_data:
         parts.append("nothing delivered for " + ", ".join(outcome.no_data))
     return " · ".join(parts)
+
+
+# --- news ---
+
+NEWS_PER_SYMBOL = 20
+"""Items asked for per symbol and run; a run is due a few times a day."""
+
+
+@dataclass(frozen=True)
+class Article:
+    link: str
+    published_at: dt.datetime
+    title: str
+    content: str
+    symbols: tuple[str, ...]
+
+
+def articles(body: Any) -> list[Article]:
+    """The items of a news answer. One without an address, a title or a readable time
+    is left out."""
+    out: list[Article] = []
+    for row in body if isinstance(body, list) else []:
+        if not isinstance(row, dict):
+            continue
+        link, title = row.get("link"), row.get("title")
+        try:
+            published = dt.datetime.fromisoformat(str(row.get("date")))
+        except ValueError:
+            continue
+        if not isinstance(link, str) or not link or not isinstance(title, str) or not title:
+            continue
+        if published.tzinfo is None:
+            published = published.replace(tzinfo=dt.UTC)
+        symbols = row.get("symbols")
+        out.append(
+            Article(
+                link=link,
+                published_at=published,
+                title=title.strip(),
+                content=str(row.get("content") or "").strip(),
+                symbols=tuple(str(s) for s in symbols) if isinstance(symbols, list) else (),
+            )
+        )
+    return out
+
+
+@dataclass
+class NewsOutcome:
+    asked: int = 0
+    new: int = 0
+    nothing: list[str] = field(default_factory=list)
+    """Symbols EODHD has no news for."""
+
+
+async def collect_news(sessions: async_sessionmaker[AsyncSession], client: Client) -> NewsOutcome:
+    """Fetch the newest items for the main listing of everything held and store the
+    ones that are new."""
+    outcome = NewsOutcome()
+    async with sessions() as session:
+        rows = await session.scalars(
+            select(Instrument.main_symbol)
+            .join(Listing, Listing.isin == Instrument.isin)
+            .join(Position, Position.listing_id == Listing.id)
+        )
+        symbols = sorted({symbol for symbol in rows.all() if symbol})
+    for symbol in symbols:
+        found = await client.news(symbol, NEWS_PER_SYMBOL)
+        outcome.asked += 1
+        if not found:
+            outcome.nothing.append(symbol)
+            continue
+        async with sessions() as session:
+            stmt = (
+                insert(NewsItem)
+                .values(
+                    [
+                        {
+                            "link": a.link,
+                            "published_at": a.published_at,
+                            "title": a.title,
+                            "content": a.content,
+                            "symbols": list(a.symbols),
+                            "fetched_for": symbol,
+                        }
+                        for a in {a.link: a for a in found}.values()
+                    ]
+                )
+                .on_conflict_do_nothing(index_elements=[NewsItem.link])
+                .returning(NewsItem.id)
+            )
+            outcome.new += len((await session.execute(stmt)).all())
+            await session.commit()
+    return outcome
+
+
+def news_summary(outcome: NewsOutcome) -> str:
+    """The run's line for the System page: "9 symbols asked, 14 new items"."""
+    text = (
+        f"{outcome.asked} symbol{'' if outcome.asked == 1 else 's'} asked, "
+        f"{outcome.new} new item{'' if outcome.new == 1 else 's'}"
+    )
+    if outcome.nothing:
+        text += " · no news for: " + ", ".join(outcome.nothing)
+    return text

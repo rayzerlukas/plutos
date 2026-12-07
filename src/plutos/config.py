@@ -49,6 +49,13 @@ class Settings(BaseAppSettings):
     """Local time from which SEC EDGAR is asked for filings and figures, once a day:
     after the broker's report, so a company bought the day before is already known."""
 
+    reads_time: dt.time = dt.time(6, 0)
+    """Local time from which the reads job looks for reports to read, once a day: after
+    the filings check. Only if the job is switched on in Settings."""
+
+    dates_time: dt.time = dt.time(6, 20)
+    """Local time from which the dates job runs, on Mondays. Only if switched on."""
+
     statistics_time: dt.time = dt.time(16, 30)
     """Local time from which the statistics offices are asked, once a day: after the
     day's releases in Europe and the morning ones in the US."""

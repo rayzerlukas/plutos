@@ -1,8 +1,9 @@
-// The Settings page: how often prices are fetched, and the keys of the sources.
+// The Settings page: how often prices are fetched, the switches and the cap of the
+// Claude jobs, and the keys of the sources.
 // A key goes to the API once and never comes back: the page only ever learns that a
 // key is set and, for long keys, its last characters.
 import { type FormEvent, useId, useRef, useState } from "react";
-import type { PriceRefresh, Secret } from "../api/client";
+import type { PriceRefresh, Secret, SettingsChange } from "../api/client";
 import {
   useMeta,
   useRemoveSecret,
@@ -46,6 +47,88 @@ function PriceRefreshCard({ readOnly }: { readOnly: boolean }) {
         </fieldset>
         {save.isError ? <div className="error">{save.error.message}</div> : null}
       </div>
+    </section>
+  );
+}
+
+type JobSwitch = "dates_job" | "news_job" | "reads_job";
+
+const JOBS: readonly { name: JobSwitch; label: string; note: string }[] = [
+  { name: "dates_job", label: "Look up dates", note: "Report dates and the economy calendar" },
+  { name: "news_job", label: "Collect and link news", note: "News for what you hold" },
+  { name: "reads_job", label: "Write a read after each report", note: "The Reports page" },
+];
+
+/** The monthly budget of the plan, in US dollars: the cap cannot be above it. */
+const BUDGET_USD = 200;
+
+function Pipeline({ readOnly }: { readOnly: boolean }) {
+  const settings = useSettings();
+  const save = useSaveSettings();
+  const capId = useId();
+  const [cap, setCap] = useState<string | null>(null);
+  const data = settings.data;
+  const shown = cap ?? (data ? String(data.claude_cap_usd) : "");
+  const wanted = Number(shown);
+  const valid = shown.trim() !== "" && wanted >= 0 && wanted <= BUDGET_USD;
+  const send = (change: SettingsChange) => save.mutate(change, { onSuccess: () => setCap(null) });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (valid) send({ claude_cap_usd: wanted });
+  };
+
+  return (
+    <section className="card">
+      <h2>Pipeline and budget</h2>
+      <div className="switches">
+        {JOBS.map((job) => {
+          const on = data?.[job.name] ?? false;
+          return (
+            <div key={job.name} className="switch-row">
+              <div>
+                <div className="strong">{job.label}</div>
+                <div className="small muted">{job.note}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                className="switch"
+                aria-checked={on}
+                aria-label={job.label}
+                disabled={readOnly || !data || save.isPending}
+                onClick={() => send({ [job.name]: !on })}
+              >
+                <i />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <form className="cap-form" onSubmit={submit}>
+        <div className="field">
+          <label htmlFor={capId}>Stop the Claude jobs at, US dollars a month</label>
+          <input
+            id={capId}
+            type="number"
+            min={0}
+            max={BUDGET_USD}
+            step={1}
+            value={shown}
+            disabled={readOnly || !data}
+            onChange={(event) => setCap(event.target.value)}
+          />
+        </div>
+        <span className="small muted cap-of">of ${BUDGET_USD} a month</span>
+        <button
+          type="submit"
+          className="btn"
+          disabled={readOnly || !data || !valid || wanted === data.claude_cap_usd || save.isPending}
+        >
+          Save the cap
+        </button>
+      </form>
+      {save.isError ? <div className="error">{save.error.message}</div> : null}
     </section>
   );
 }
@@ -204,6 +287,7 @@ export function Settings() {
       </div>
       <PriceRefreshCard readOnly={readOnly} />
       <Keys readOnly={readOnly} />
+      <Pipeline readOnly={readOnly} />
     </>
   );
 }

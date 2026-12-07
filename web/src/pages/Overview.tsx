@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import type { NetWorth, Positions, Range, SplitPart } from "../api/client";
-import { useMeta, useNetWorth, usePositions } from "../api/hooks";
+import type { ComingEvent, ComingUp, NetWorth, Positions, Range, SplitPart } from "../api/client";
+import { useComingUp, useMeta, useNetWorth, useNews, usePositions } from "../api/hooks";
 import { PCT_STEPS } from "../components/chart";
 import { type ChartPoint, LineChart } from "../components/LineChart";
+import { NewsList } from "../components/NewsList";
 import { Sparkline } from "../components/Sparkline";
-import { eur, eurShort, pct, pctShort, share, signedEur } from "../format";
+import { calendarDay, eur, eurShort, pct, pctShort, share, signedEur } from "../format";
 import { HEADS, RANGES, WORDS, whenOf } from "../ranges";
 
 const tone = (value: number) => (value >= 0 ? "up" : "down");
@@ -33,6 +34,8 @@ export function Overview() {
   const meta = useMeta();
   const worth = useNetWorth(range);
   const held = usePositions(range);
+  const coming = useComingUp();
+  const news = useNews();
   const timeZone = meta.data?.timezone ?? "Europe/Berlin";
   const data = worth.data;
 
@@ -150,7 +153,99 @@ export function Overview() {
         />
       </section>
       {held.data?.available ? <Held data={held.data} /> : null}
+      {coming.data ? <Coming data={coming.data} /> : null}
+      {news.data ? (
+        <section className="card news-card">
+          <h2>News and drivers</h2>
+          <NewsList news={news.data} timeZone={timeZone} />
+        </section>
+      ) : null}
     </>
+  );
+}
+
+// --- coming up ---
+
+const shortDay = (day: string) => calendarDay(day).replace(/ \d{4}$/, "");
+
+function ComingCard({ event }: { event: ComingEvent }) {
+  const body = (
+    <>
+      <span className="coming-date">
+        <i className={event.type === "Earnings" ? "earnings" : ""} />
+        {shortDay(event.day)}
+        {event.time ? `, ${event.time}` : ""}
+      </span>
+      <span className="coming-name">{event.name}</span>
+      <span className="coming-type">{event.type}</span>
+      <span className="coming-weight">
+        {event.weight_pct === null
+          ? event.isin
+            ? ""
+            : "all holdings"
+          : `${share(event.weight_pct)} of net worth`}
+      </span>
+    </>
+  );
+  const className = event.heavy ? "coming-event heavy" : "coming-event";
+  return event.isin ? (
+    <Link className={className} to={`/positions/${event.isin}`}>
+      {body}
+    </Link>
+  ) : (
+    <a className={className} href={event.source_url} target="_blank" rel="noreferrer">
+      {body}
+    </a>
+  );
+}
+
+function Coming({ data }: { data: ComingUp }) {
+  return (
+    <section className="card">
+      <h2>Coming up</h2>
+      {data.available ? (
+        <>
+          <div className="scroll-x">
+            <div
+              className="coming"
+              style={{
+                gridTemplateColumns: data.weeks
+                  .map((week) => (week.events.length ? "minmax(0, 1.6fr)" : "minmax(0, 0.5fr)"))
+                  .join(" "),
+              }}
+            >
+              {data.weeks.map((week, index) => (
+                <div key={week.start} className="coming-week">
+                  <div
+                    className={`coming-label ${index === 0 ? "first" : ""} ${week.events.length ? "busy" : ""}`}
+                  >
+                    {week.events.length || index === 0
+                      ? shortDay(week.start)
+                      : String(Number(week.start.slice(8)))}
+                  </div>
+                  {week.events.map((event) => (
+                    <ComingCard key={`${event.day} ${event.name}`} event={event} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          {data.not_announced.length ? (
+            <div className="small muted coming-open">
+              Not announced:{" "}
+              {data.not_announced.map((paper, index) => (
+                <span key={paper.isin}>
+                  {index ? ", " : ""}
+                  <Link to={`/positions/${paper.isin}`}>{paper.name}</Link>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="empty-row">Not available</div>
+      )}
+    </section>
   );
 }
 

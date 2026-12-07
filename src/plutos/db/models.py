@@ -8,6 +8,12 @@
   `net_worth_days` (IBKR's own daily stock value in euros).
 - Step 3: `statistics` (the rate, price, unemployment and mood series of the statistics
   offices). The Market board and the sectors are more symbols in `prices` and `quotes`.
+- Step 5: what the Claude jobs work on and deliver. `dates` (the next report date of a
+  company and the next date of an economy event, with where it was found), `news` (the
+  items as EODHD delivered them, with what the news job decided) and `news_links` (the
+  positions an item is really about), `reads` (one fixed-layout read per company and
+  quarter), `filing_texts` (the documents a read was written from) and `claude_batches`
+  (requests waiting at the Batch API). `instruments` holds the company's own site.
 - Step 4: what SEC EDGAR delivers. `company_figures` (one value per company, figure and
   quarter, with the tag and the filing it came from) and `filings` (results
   announcements, reports and insider filings). `instruments` holds the EDGAR number.
@@ -34,6 +40,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
 )
@@ -162,6 +169,9 @@ class Instrument(Base):
     cik: Mapped[str | None] = mapped_column(String(10))
     """The company's number at SEC EDGAR, ten digits; null for a fund and until the
     main listing's ticker is found in EDGAR's list."""
+    website: Mapped[str | None] = mapped_column(String(128))
+    """The company's own site as SEC EDGAR names it, host only (`example.com`); the
+    dates job searches there and nowhere else. Null where EDGAR names none."""
 
 
 class Listing(Base):
@@ -343,3 +353,131 @@ class Filing(Base):
     """The file name of the filing's main document."""
     exhibit: Mapped[str | None] = mapped_column(String(128))
     """For a results announcement: the file name of the announcement itself (exhibit 99)."""
+
+
+# --- step 5: the Claude jobs ---
+
+
+class DateKind(StrEnum):
+    REPORT = "report"  # a company's next results; `subject` is its ISIN
+    ECONOMY = "economy"  # a rate decision or a release; `subject` is the event's id
+
+
+class ComingDate(Base):
+    """The latest lookup of one coming date: a firm date with where it was found, or
+    none ("not announced")."""
+
+    __tablename__ = "dates"
+
+    kind: Mapped[DateKind] = mapped_column(_str_enum(DateKind), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(32), primary_key=True)
+    day: Mapped[dt.date | None] = mapped_column(Date)
+    """Null: not announced, or the answer did not pass the checks."""
+    time: Mapped[dt.time | None] = mapped_column(Time)
+    """The time of day at the organisation's place, where its page states one."""
+    source_url: Mapped[str | None] = mapped_column(Text)
+    """The page on the organisation's own site the date stands on."""
+    note: Mapped[str | None] = mapped_column(String(200))
+    """Why there is no date, in a few words."""
+    checked_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class NewsScope(StrEnum):
+    POSITIONS = "positions"  # really about one or more positions (`news_links`)
+    EVERYTHING = "everything"  # touches the whole market
+    NONE = "none"  # about neither: not shown
+
+
+class NewsItem(Base):
+    """A news item as EODHD delivered it, and what the news job decided about it."""
+
+    __tablename__ = "news"
+    __table_args__ = (
+        UniqueConstraint("link"),
+        Index("ix_news_published_at", "published_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    link: Mapped[str] = mapped_column(Text)
+    published_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    title: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    symbols: Mapped[list[str]] = mapped_column(JsonValue, default=list)
+    """The tickers the vendor tagged. Kept as delivered; the pages never use them."""
+    fetched_for: Mapped[str] = mapped_column(String(32))
+    judged_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    """Null until the news job has decided about the item."""
+    scope: Mapped[NewsScope | None] = mapped_column(_str_enum(NewsScope))
+    topic: Mapped[str | None] = mapped_column(String(32))
+    """For an item that touches everything: what it is about (`Rates`, `Energy`, ...)."""
+    what: Mapped[str | None] = mapped_column(Text)
+    """What happened, in one sentence."""
+    why: Mapped[str | None] = mapped_column(Text)
+    """Why it matters, in one sentence."""
+
+
+class NewsLink(Base):
+    """A position a news item is really about, as the news job decided."""
+
+    __tablename__ = "news_links"
+
+    news_id: Mapped[int] = mapped_column(
+        ForeignKey("news.id", ondelete="CASCADE"), primary_key=True
+    )
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"), primary_key=True)
+
+
+class FilingText(Base):
+    """A document of a filing as plain text: what a read was written from."""
+
+    __tablename__ = "filing_texts"
+
+    accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"), primary_key=True)
+    document: Mapped[str] = mapped_column(String(128), primary_key=True)
+    """The file name inside the filing."""
+    text: Mapped[str] = mapped_column(Text)
+    fetched_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Read(Base):
+    """The read of one company's quarter in the fixed layout (`plutos.claude.reads`).
+
+    `layout` holds a read only if it passed every check: the layout matched, every quote
+    stands in one of the two documents and its headline numbers equal EDGAR's. A row
+    without a layout records that the quarter was tried and why nothing was stored, so
+    it is not tried, and paid for, without end.
+    """
+
+    __tablename__ = "reads"
+
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"), primary_key=True)
+    period_end: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    """The last day of the quarter the read is about."""
+    results_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
+    report_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
+    """The two filings it was written from; their text is in `filing_texts`."""
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JsonValue)
+    model: Mapped[str] = mapped_column(String(64))
+    written_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    """When the read was written, or last tried."""
+    attempts: Mapped[int] = mapped_column(default=1)
+    error: Mapped[str | None] = mapped_column(Text)
+    """Why the last try stored no read."""
+
+
+class ClaudeBatch(Base):
+    """Requests handed to the Batch API whose answers have not been collected yet."""
+
+    __tablename__ = "claude_batches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    """The API's id of the batch."""
+    job: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(64))
+    submitted_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    collected_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    """Null while the answers are still outstanding."""
+    requests: Mapped[dict[str, Any]] = mapped_column(JsonValue)
+    """What each request was for, by its `custom_id`."""

@@ -692,3 +692,67 @@ async def test_one_company_that_cannot_be_asked_does_not_stop_the_others(
     assert await failure(held, tmp_path, fake_edgar) == (
         "SEC EDGAR could not be asked about any company."
     )
+
+
+# --- step 5: a company's own sites and a filing's text ---
+
+
+def test_a_companys_own_sites_come_from_its_list_of_filings():
+    nvidia = edgar.websites(sample(f"submissions_CIK{FULL}.json"))
+    assert nvidia == "sample-chips.example,investor.sample-chips.example"
+    assert edgar.websites(sample(f"submissions_CIK{REVENUE_TAG_CHANGED}.json")) == (
+        "sample-processors.example"
+    )
+    assert edgar.websites(sample("submissions_CIK0001652044.json")) is None  # EDGAR names none
+    assert edgar.websites({"website": "see our annual report", "investorWebsite": 7}) is None
+    assert edgar.websites({"website": "HTTPS://WWW.Example.COM/ir/", "investorWebsite": ""}) == (
+        "example.com"
+    )
+    assert edgar.websites([]) is None
+
+
+async def test_the_sites_are_stored_with_the_company(held, tmp_path, fake_edgar):
+    await check(held, tmp_path, fake_edgar)
+    async with held() as session:
+        nvidia = await session.get_one(Instrument, "US67066G1040")
+        alphabet = await session.get_one(Instrument, "US02079K3059")
+    assert nvidia.website == "sample-chips.example,investor.sample-chips.example"
+    assert alphabet.website is None
+
+
+def test_a_filings_page_becomes_the_text_a_reader_sees():
+    page = """<html><head><title>10-Q</title><style>p { margin: 0 }</style></head><body>
+    <ix:header><ix:hidden>0001045810 false Q2</ix:hidden></ix:header>
+    <p>Revenue&nbsp;was <b>$54.0</b> billion &mdash; a record.</p>
+    <script>track()</script>
+    <table><tr><td>Revenue</td><td>$</td><td>54,000</td><td></td><td>34,000</td></tr>
+    <tr><td>Gross profit</td><td></td><td>40,500</td></tr></table>
+    <div>Second<br>line</div></body></html>"""
+    assert edgar.to_text(page).split("\n") == [
+        "Revenue was $54.0 billion — a record.",
+        "Revenue | $ | 54,000 | 34,000",
+        "Gross profit | 40,500",
+        "Second",
+        "line",
+    ]
+
+
+async def test_a_document_is_fetched_as_text_with_the_contact_in_the_head(fake_edgar):
+    async with fake_edgar.client() as http:
+        client = edgar.Client(http, EDGAR_CONTACT, lambda: None, no_wait)
+        text = await client.document(
+            "0001045810", "0001045810-26-008046", "nvda-20260826xex99-1.htm"
+        )
+        assert text is not None and text.startswith("Sample Chips Announces Financial Results")
+        assert "Revenue | $54,000 | $48,000 | $34,000" in text
+        (request,) = fake_edgar.requests
+        assert str(request.url) == (
+            "https://www.sec.gov/Archives/edgar/data/1045810/000104581026008046/"
+            "nvda-20260826xex99-1.htm"
+        )
+        assert EDGAR_CONTACT in request.headers["user-agent"]
+        # EDGAR does not have it: nothing; a name that is no file name: not even asked
+        assert await client.document("0001045810", "0001045810-26-008046", "missing.htm") is None
+        assert await client.document("0001045810", "0001045810-26-008046", "../x.htm") is None
+        assert await client.document("0001045810", "0001045810-26-008046", "a/b.htm") is None
+        assert len(fake_edgar.requests) == 2

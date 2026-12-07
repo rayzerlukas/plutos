@@ -9,25 +9,34 @@ database is wiped at the start of the run.
 """
 
 import datetime as dt
+import functools
 import json
 import logging
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
+from decimal import Decimal
 from pathlib import Path
-from typing import Any, ClassVar
+from types import SimpleNamespace
+from typing import Any, ClassVar, cast
 
 import httpx
 import pytest
 import structlog
+from anthropic import AsyncAnthropic
 from anthropic.types import Message
+from anthropic.types.messages import MessageBatchIndividualResponse
 from dotenv import dotenv_values
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from plutos import jobs, runs, settings_store, worker
+from plutos.claude.client import ClaudeClient
 from plutos.common.logging import QUIET_LOGGERS, configure_logging
+from plutos.config import Settings
 from plutos.db import migrate
-from plutos.db.models import Base
+from plutos.db.models import Base, Instrument, Kind, Listing, Position, Run
 from plutos.db.session import create_sessionmaker
+from plutos.secrets import SecretStore
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -91,6 +100,9 @@ def make_message(
     text: str = "ok",
     input_tokens: int = 14,
     output_tokens: int = 5,
+    *,
+    stop_reason: str = "end_turn",
+    content: list[dict[str, Any]] | None = None,
     **usage: Any,
 ) -> Message:
     """An answer of the Messages API as the SDK returns it (made-up ids and counts)."""
@@ -100,30 +112,128 @@ def make_message(
             "type": "message",
             "role": "assistant",
             "model": model,
-            "content": [{"type": "text", "text": text}],
-            "stop_reason": "end_turn",
+            "content": content if content is not None else [{"type": "text", "text": text}],
+            "stop_reason": stop_reason,
             "stop_sequence": None,
             "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens, **usage},
         }
     )
 
 
+def make_layout(answer: Any, **kwargs: Any) -> Message:
+    """An answer in a fixed layout: the JSON as the text of the message."""
+    return make_message(text=json.dumps(answer), **kwargs)
+
+
+def make_search(
+    text: str, addresses: list[str], *, stop_reason: str = "end_turn", searches: int = 1
+) -> Message:
+    """An answer that used the web search tool: the pages it returned, then the text."""
+    return make_message(
+        stop_reason=stop_reason,
+        content=[
+            {
+                "type": "server_tool_use",
+                "id": "srvtoolu_test_1",
+                "name": "web_search",
+                "input": {"query": "made-up query"},
+            },
+            {
+                "type": "web_search_tool_result",
+                "tool_use_id": "srvtoolu_test_1",
+                "content": [
+                    {
+                        "type": "web_search_result",
+                        "url": address,
+                        "title": "A page",
+                        "encrypted_content": "made-up",
+                        "page_age": None,
+                    }
+                    for address in addresses
+                ],
+            },
+            {"type": "text", "text": text},
+        ],
+        input_tokens=9000,
+        output_tokens=120,
+        server_tool_use={"web_search_requests": searches, "web_fetch_requests": 0},
+    )
+
+
+Answer = Message | Exception
+Answers = Answer | list[Answer] | Callable[[dict[str, Any]], Answer]
+
+
+class FakeBatches:
+    """Stands in for `client.messages.batches`: keeps what was handed in and answers
+    every request the way `answer` says once the batch has `ended`."""
+
+    def __init__(self) -> None:
+        self.created: dict[str, list[dict[str, Any]]] = {}
+        self.ended = True
+        self.answer: Callable[[dict[str, Any]], Message | None] = lambda request: None
+        """The answer to one request of a batch; None for a request that expired."""
+        self.collected: list[str] = []
+
+    async def create(self, *, requests: list[dict[str, Any]]) -> Any:
+        batch_id = f"msgbatch_test_{len(self.created) + 1:04d}"
+        self.created[batch_id] = list(requests)
+        return SimpleNamespace(id=batch_id, processing_status="in_progress")
+
+    async def retrieve(self, batch_id: str) -> Any:
+        status = "ended" if self.ended else "in_progress"
+        return SimpleNamespace(id=batch_id, processing_status=status)
+
+    async def results(self, batch_id: str) -> AsyncIterator[MessageBatchIndividualResponse]:
+        self.collected.append(batch_id)
+        rows = []
+        for request in self.created[batch_id]:
+            message = self.answer(request)
+            result: dict[str, Any] = (
+                {"type": "expired"}
+                if message is None
+                else {"type": "succeeded", "message": message.model_dump()}
+            )
+            rows.append(
+                MessageBatchIndividualResponse.model_validate(
+                    {"custom_id": request["custom_id"], "result": result}
+                )
+            )
+
+        async def stream() -> AsyncIterator[MessageBatchIndividualResponse]:
+            for row in rows:
+                yield row
+
+        return stream()
+
+
 class FakeMessages:
-    def __init__(self, answer: Message | Exception) -> None:
+    def __init__(self, answer: Answers) -> None:
         self.answer = answer
+        """One answer for every call, a list served in order, or a function of the
+        request. An exception is raised instead of returned."""
         self.calls: list[dict[str, Any]] = []
+        self.batches = FakeBatches()
 
     async def create(self, **kwargs: Any) -> Message:
         self.calls.append(kwargs)
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
+        answer = self.answer
+        if isinstance(answer, list):
+            if not answer:
+                pytest.fail("Claude was called more often than the test has answers for")
+            answer = answer.pop(0)
+        elif callable(answer):
+            answer = answer(kwargs)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 class FakeAnthropic:
-    """Stands in for `anthropic.AsyncAnthropic`: records calls, returns a fixed answer."""
+    """Stands in for `anthropic.AsyncAnthropic`: records calls, returns the answers the
+    test gives it."""
 
-    def __init__(self, answer: Message | Exception | None = None) -> None:
+    def __init__(self, answer: Answers | None = None) -> None:
         self.messages = FakeMessages(answer if answer is not None else make_message())
         self.closed = False
 
@@ -131,10 +241,62 @@ class FakeAnthropic:
         self.closed = True
 
 
+async def put_holding(
+    sessions: async_sessionmaker[AsyncSession],
+    isin: str,
+    name: str,
+    main: str | None,
+    kind: Kind = Kind.COMPANY,
+    *,
+    cik: str | None = None,
+    website: str | None = None,
+) -> None:
+    """Put a held paper into the database, as the broker's report, the price source and
+    the filings check leave it."""
+    async with sessions() as session:
+        session.add(
+            Instrument(
+                isin=isin, name=name, kind=kind, main_symbol=main, main_currency="USD",
+                cik=cik, website=website,
+            )
+        )  # fmt: skip
+        listing = Listing(isin=isin, exchange="NASDAQ", symbol=name[:4].upper(), currency="USD")
+        session.add(listing)
+        await session.flush()
+        session.add(
+            Position(
+                listing_id=listing.id,
+                report_date=dt.date(2026, 12, 4),
+                quantity=Decimal(10),
+                mark_price=Decimal(100),
+                fx_to_eur=Decimal("0.92"),
+            )
+        )
+        await session.commit()
+
+
 @pytest.fixture
 def message() -> Callable[..., Message]:
     """Factory: `message(input_tokens=..., output_tokens=...)` -> an SDK `Message`."""
     return make_message
+
+
+@pytest.fixture
+def layout_answer() -> Callable[..., Message]:
+    """Factory: `layout_answer({...})` -> an answer whose text is that JSON."""
+    return make_layout
+
+
+@pytest.fixture
+def search_answer() -> Callable[..., Message]:
+    """Factory: `search_answer(text, [addresses])` -> an answer of the web search tool."""
+    return make_search
+
+
+@pytest.fixture
+def hold(sessions: async_sessionmaker[AsyncSession]) -> Callable[..., Any]:
+    """Factory: `await hold(isin, name, main_symbol, ...)` puts a held paper in."""
+    return functools.partial(put_holding, sessions)
 
 
 @pytest.fixture
@@ -147,6 +309,8 @@ def fake_anthropic() -> Callable[..., FakeAnthropic]:
 
 SAMPLES = Path(__file__).parent / "samples"
 EODHD_KEY = "made-up-eodhd-key-0123456789abcdef"
+ANTHROPIC_KEY = "sk-test-made-up-key-0000"
+"""Made up; the fake client never sends it anywhere."""
 
 
 class FakeEodhd:
@@ -181,6 +345,9 @@ class FakeEodhd:
             return httpx.Response(self.status, text="error")
         if request.url.params.get("api_token") != self.key:
             return httpx.Response(401, text="Unauthenticated")
+        if request.url.path == "/api/news":
+            symbol = request.url.params.get("s", "")
+            return httpx.Response(200, json=self._sample(f"news_{symbol}.json") or [])
         _, _, kind, name = request.url.path.split("/", 3)
         if kind == "search":
             return httpx.Response(200, json=self._sample(f"search_{name}.json") or [])
@@ -293,6 +460,8 @@ class FakeEdgar:
             parts = path.split("/")
             if len(parts) == 7 and parts[6] == "index.json":
                 return folder / f"index_{parts[5]}.json"
+            if len(parts) == 7 and parts[6].endswith(".htm"):
+                return folder / f"document_{parts[6]}"
         return None
 
     def asked(self, part: str) -> list[str]:
@@ -315,9 +484,8 @@ class FakeEdgar:
         file = self._file(request)
         if file is None or not file.is_file():
             return httpx.Response(404, text="Not Found")
-        return httpx.Response(
-            200, content=file.read_bytes(), headers={"content-type": "application/json"}
-        )
+        kind = "text/html" if file.suffix == ".htm" else "application/json"
+        return httpx.Response(200, content=file.read_bytes(), headers={"content-type": kind})
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self))
@@ -341,3 +509,65 @@ def app_logging() -> Iterator[None]:
         structlog.configure(**before)
         for name, level in levels.items():
             logging.getLogger(name).setLevel(level)
+
+
+# --- the Claude jobs, with every key set and a fake client ---
+
+
+async def _no_wait(seconds: float) -> None:
+    return None
+
+
+def _no_source() -> httpx.AsyncClient:
+    pytest.fail("this test asks no source")
+
+
+@pytest.fixture
+def claude_context(
+    sessions: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> Callable[..., Any]:
+    """Factory: `await claude_context(fake, on=("dates_job",))` -> what a Claude job gets
+    to work with: every key set, the named switches on, Claude answered by `fake`."""
+
+    async def build(
+        fake: FakeAnthropic,
+        *,
+        on: tuple[str, ...] = (),
+        http: Callable[[], httpx.AsyncClient] = _no_source,
+        **settings: Any,
+    ) -> jobs.JobContext:
+        secrets = SecretStore(tmp_path)
+        secrets.set("anthropic_api_key", ANTHROPIC_KEY)
+        secrets.set("eodhd_api_key", EODHD_KEY)
+        secrets.set("sec_contact", EDGAR_CONTACT)
+        if on:
+            async with sessions() as session:
+                change = settings_store.SettingsChange(**dict.fromkeys(on, True))
+                await settings_store.save(session, change)
+        return jobs.JobContext(
+            settings=Settings(data_dir=tmp_path, **settings),
+            sessions=sessions,
+            secrets=secrets,
+            claude=lambda key: ClaudeClient(cast(AsyncAnthropic, fake)),
+            http=http,
+            pause=_no_wait,
+        )
+
+    return build
+
+
+@pytest.fixture
+def work(sessions: async_sessionmaker[AsyncSession]) -> Callable[..., Any]:
+    """Factory: `await work(ctx, job)` queues the job, lets the worker run it and returns
+    its finished run."""
+
+    async def go(ctx: jobs.JobContext, job: str) -> Run:
+        async with sessions() as session:
+            await runs.enqueue(session, job, jobs.JOB_INFO[job].source)
+        claimed = await runs.claim_next(sessions)
+        assert claimed is not None
+        await worker.execute(ctx, claimed)
+        async with sessions() as session:
+            return await session.get_one(Run, claimed.id)
+
+    return go

@@ -1,7 +1,15 @@
 import { type PointerEvent, useState } from "react";
-import type { EconomyRow, Market as MarketData, MarketTile, Range, Region } from "../api/client";
-import { useMarket, useMeta } from "../api/hooks";
+import type {
+  Calendar,
+  EconomyRow,
+  Market as MarketData,
+  MarketTile,
+  Range,
+  Region,
+} from "../api/client";
+import { useCalendar, useMarket, useMarketNews, useMeta } from "../api/hooks";
 import { sparkPath } from "../components/chart";
+import { NewsList } from "../components/NewsList";
 import { RangeButtons } from "../components/RangeButtons";
 import { leftOf, linePath, monthAt, scaleOf, stepPath, topOf, WIDTH } from "../components/rates";
 import { FILLS, fillOf } from "../components/shades";
@@ -38,6 +46,8 @@ export function Market() {
   const [range, setRange] = useState<Range>("1M");
   const meta = useMeta();
   const market = useMarket(range);
+  const calendar = useCalendar();
+  const news = useMarketNews();
   const timeZone = meta.data?.timezone ?? "Europe/Berlin";
   const data = market.data;
 
@@ -56,12 +66,66 @@ export function Market() {
       {data ? (
         <>
           <Board data={data} timeZone={timeZone} />
+          {calendar.data ? <EconomyCalendar data={calendar.data} /> : null}
+          {news.data ? (
+            <section className="card news-card">
+              <h2>News that affects everything</h2>
+              <NewsList news={news.data} timeZone={timeZone} />
+            </section>
+          ) : null}
           <Sectors data={data} timeZone={timeZone} />
           <Rates regions={data.rates} />
           <Economy data={data} />
         </>
       ) : null}
     </>
+  );
+}
+
+// --- the economy calendar ---
+
+/** A calendar day as the API gives it, written Wed 9 Dec. */
+function weekday(day: string): string {
+  const at = new Date(`${day}T12:00:00Z`);
+  const name = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(at);
+  return `${name} ${calendarDay(day).replace(/ \d{4}$/, "")}`;
+}
+
+function EconomyCalendar({ data }: { data: Calendar }) {
+  return (
+    <section className="card">
+      <h2>Economy calendar</h2>
+      {data.available ? (
+        <div className="calendar">
+          {data.rows.map((row) => (
+            <div key={row.id} className="calendar-row">
+              {row.day ? (
+                <span>
+                  <span className="block">{weekday(row.day)}</span>
+                  <span className="block tag">{row.time}</span>
+                </span>
+              ) : (
+                <span className="muted">Not announced</span>
+              )}
+              <i className={row.decision ? "decision" : ""} />
+              <span>
+                <span className={row.decision ? "block strong" : "block"}>{row.name}</span>
+                <span className="block tag">{row.region}</span>
+              </span>
+              {row.source_url ? (
+                <a className="small" href={row.source_url} target="_blank" rel="noreferrer">
+                  {row.organisation}
+                </a>
+              ) : (
+                <span className="small muted">{row.organisation}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="empty-row">Not available</div>
+      )}
+    </section>
   );
 }
 

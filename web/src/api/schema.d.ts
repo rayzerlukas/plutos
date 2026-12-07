@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/coming-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Coming Up */
+        get: operations["coming_up_api_coming_up_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -55,6 +72,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/market/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Market Calendar */
+        get: operations["market_calendar_api_market_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/market/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Market News */
+        get: operations["market_news_api_market_news_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/meta": {
         parameters: {
             query?: never;
@@ -81,6 +132,23 @@ export interface paths {
         };
         /** Net Worth */
         get: operations["net_worth_api_net_worth_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** News */
+        get: operations["news_api_news_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -123,6 +191,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/positions/{isin}/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Position Brief */
+        get: operations["position_brief_api_positions__isin__brief_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/positions/{isin}/figures": {
         parameters: {
             query?: never;
@@ -132,6 +217,40 @@ export interface paths {
         };
         /** Position Figures */
         get: operations["position_figures_api_positions__isin__figures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reports Page */
+        get: operations["reports_page_api_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report */
+        get: operations["report_api_reports__isin__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -217,11 +336,31 @@ export interface components {
         /** AppSettings */
         AppSettings: {
             /**
+             * Claude Cap Usd
+             * @default 150
+             */
+            claude_cap_usd: number;
+            /**
+             * Dates Job
+             * @default false
+             */
+            dates_job: boolean;
+            /**
+             * News Job
+             * @default false
+             */
+            news_job: boolean;
+            /**
              * Price Refresh
              * @default 15min
              * @enum {string}
              */
             price_refresh: "daily" | "60min" | "15min";
+            /**
+             * Reads Job
+             * @default false
+             */
+            reads_job: boolean;
         };
         /** Buy */
         Buy: {
@@ -241,6 +380,32 @@ export interface components {
             /** Worth */
             worth: number | null;
         };
+        /** CalendarOut */
+        CalendarOut: {
+            /** Available */
+            available: boolean;
+            /** Rows */
+            rows: components["schemas"]["CalendarRow"][];
+        };
+        /** CalendarRow */
+        CalendarRow: {
+            /** Day */
+            day: string | null;
+            /** Decision */
+            decision: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Organisation */
+            organisation: string;
+            /** Region */
+            region: string;
+            /** Source Url */
+            source_url: string | null;
+            /** Time */
+            time: string | null;
+        };
         /** Change */
         Change: {
             /**
@@ -259,6 +424,50 @@ export interface components {
             /** Value */
             value?: number | null;
         };
+        /** ComingEvent */
+        ComingEvent: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Heavy */
+            heavy: boolean;
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /** Source Url */
+            source_url: string;
+            /** Time */
+            time: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "Earnings" | "Big picture";
+            /** Weight Pct */
+            weight_pct: number | null;
+        };
+        /** ComingUpOut */
+        ComingUpOut: {
+            /** Available */
+            available: boolean;
+            /** Not Announced */
+            not_announced: components["schemas"]["Named"][];
+            /** Weeks */
+            weeks: components["schemas"]["ComingWeek"][];
+        };
+        /** ComingWeek */
+        ComingWeek: {
+            /** Events */
+            events: components["schemas"]["ComingEvent"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
         /** Concentration */
         Concentration: {
             /** Equal Positions */
@@ -269,6 +478,47 @@ export interface components {
             largest_pct: number;
             /** Three Largest */
             three_largest: string[];
+            /** Three Largest Pct */
+            three_largest_pct: number;
+        };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+            /** Quote */
+            quote: string;
+            /** Tie */
+            tie: string;
+        };
+        /** CostDay */
+        CostDay: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Parts */
+            parts: components["schemas"]["CostPart"][];
+            /** Usd */
+            usd: number;
+        };
+        /** CostPart */
+        CostPart: {
+            /** Job */
+            job: string;
+            /** Label */
+            label: string;
+            /** Usd */
+            usd: number;
+        };
+        /** CustomersOut */
+        CustomersOut: {
+            /** Largest Pct */
+            largest_pct: number;
+            /** Quote */
+            quote: string;
             /** Three Largest Pct */
             three_largest_pct: number;
         };
@@ -366,12 +616,57 @@ export interface components {
             /** Run Id */
             run_id: number;
         };
+        /** KeptOut */
+        KeptOut: {
+            /** Did */
+            did: number;
+            /** High */
+            high: number;
+            /** Label */
+            label: string;
+            /** Low */
+            low: number;
+            /** Quote */
+            quote: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "money" | "percent";
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "above" | "as_said" | "short";
+        };
         /**
          * Kind
          * @description What a position is. Code may branch on this, never on a ticker.
          * @enum {string}
          */
         Kind: "company" | "fund";
+        /** LaneOut */
+        LaneOut: {
+            /** Has Read */
+            has_read: boolean;
+            /** Isin */
+            isin: string;
+            /** Last Report */
+            last_report: string | null;
+            /** Name */
+            name: string;
+            /** Next Day Pct */
+            next_day_pct: number | null;
+            next_report: components["schemas"]["NextReportOut"];
+            /** Position Eur */
+            position_eur: number | null;
+            /** Share Pct */
+            share_pct: number | null;
+            /** Ticker */
+            ticker: string | null;
+            /** Word */
+            word: ("more" | "as_said" | "short" | "none") | null;
+        };
         /** Latest */
         Latest: {
             /**
@@ -433,6 +728,13 @@ export interface components {
             /** Rate */
             rate: number | null;
         };
+        /** Named */
+        Named: {
+            /** Isin */
+            isin: string;
+            /** Name */
+            name: string;
+        };
         /** NetWorthOut */
         NetWorthOut: {
             /** Available */
@@ -475,6 +777,81 @@ export interface components {
             /** Performance Pct */
             performance_pct: number;
         };
+        /** NewsOut */
+        NewsOut: {
+            /** Available */
+            available: boolean;
+            /** Items */
+            items: components["schemas"]["NewsRow"][];
+        };
+        /** NewsRow */
+        NewsRow: {
+            /** Big Picture */
+            big_picture: boolean;
+            /** Id */
+            id: number;
+            /** Link */
+            link: string;
+            /** Positions */
+            positions: components["schemas"]["Named"][];
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Source */
+            source: string;
+            /** Tag */
+            tag: string;
+            /** Title */
+            title: string;
+            /** What */
+            what: string;
+            /** Why */
+            why: string;
+        };
+        /** NextReportOut */
+        NextReportOut: {
+            /** Available */
+            available: boolean;
+            /** Day */
+            day: string | null;
+            /** Source Url */
+            source_url: string | null;
+        };
+        /** OneOffOut */
+        OneOffOut: {
+            /** Amount */
+            amount: number;
+            /** Label */
+            label: string;
+            /** Quote */
+            quote: string;
+        };
+        /** OrdersOut */
+        OrdersOut: {
+            /** Quarters */
+            quarters: number | null;
+            row: components["schemas"]["FigureRow"];
+        };
+        /** OutlookOut */
+        OutlookOut: {
+            /** Label */
+            label: string;
+            /** Quote */
+            quote: string | null;
+            /** Text */
+            text: string | null;
+        };
+        /**
+         * PositionBriefOut
+         * @description What the Claude jobs stored about one position.
+         */
+        PositionBriefOut: {
+            news: components["schemas"]["NewsOut"];
+            next_report: components["schemas"]["NextReportOut"];
+            read: components["schemas"]["ReadOut"] | null;
+        };
         /** PositionOut */
         PositionOut: {
             /** Average Buy Price */
@@ -503,7 +880,7 @@ export interface components {
             /** Paid */
             paid: number | null;
             /** Points */
-            points: components["schemas"]["PricePoint"][];
+            points: components["schemas"]["plutos__portfolio__PricePoint"][];
             /** Price */
             price: number | null;
             /** Priced From */
@@ -582,15 +959,147 @@ export interface components {
             range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
             together: components["schemas"]["Together"] | null;
         };
-        /** PricePoint */
-        PricePoint: {
+        /** RangeOut */
+        RangeOut: {
+            /** High */
+            high: number | null;
+            /** Label */
+            label: string;
+            /** Low */
+            low: number | null;
+            /** Quote */
+            quote: string | null;
             /**
-             * T
-             * Format: date-time
+             * Unit
+             * @enum {string}
              */
-            t: string;
-            /** Value */
-            value: number;
+            unit: "money" | "percent";
+        };
+        /** ReactionOut */
+        ReactionOut: {
+            /**
+             * Before
+             * Format: date
+             */
+            before: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Next Day Pct */
+            next_day_pct: number;
+            /** Position Eur */
+            position_eur: number | null;
+            /** Prices */
+            prices: components["schemas"]["plutos__reports__PricePoint"][];
+            /** Since Pct */
+            since_pct: number;
+        };
+        /** ReadOut */
+        ReadOut: {
+            /** Available */
+            available: boolean;
+            /**
+             * Connections
+             * @default []
+             */
+            connections: components["schemas"]["ConnectionOut"][];
+            /** Currency */
+            currency?: string | null;
+            customers?: components["schemas"]["CustomersOut"] | null;
+            /**
+             * Guidance
+             * @default []
+             */
+            guidance: components["schemas"]["RangeOut"][];
+            /**
+             * History
+             * @default []
+             */
+            history: components["schemas"]["WordOut"][];
+            /**
+             * History Judged
+             * @default 0
+             */
+            history_judged: number;
+            /**
+             * History Kept
+             * @default 0
+             */
+            history_kept: number;
+            /** Insider Filings */
+            insider_filings?: number | null;
+            /** Isin */
+            isin: string;
+            /**
+             * Kept
+             * @default []
+             */
+            kept: components["schemas"]["KeptOut"][];
+            /**
+             * Money
+             * @default []
+             */
+            money: components["schemas"]["FigureRow"][];
+            /** Name */
+            name: string;
+            next_report?: components["schemas"]["NextReportOut"] | null;
+            /**
+             * Numbers
+             * @default []
+             */
+            numbers: components["schemas"]["FigureRow"][];
+            /**
+             * One Offs
+             * @default []
+             */
+            one_offs: components["schemas"]["OneOffOut"][];
+            orders?: components["schemas"]["OrdersOut"] | null;
+            /**
+             * Outlook
+             * @default []
+             */
+            outlook: components["schemas"]["OutlookOut"][];
+            /** Period End */
+            period_end?: string | null;
+            reaction?: components["schemas"]["ReactionOut"] | null;
+            /**
+             * Reading
+             * @default []
+             */
+            reading: components["schemas"]["Statement"][];
+            /** Report Filed */
+            report_filed?: string | null;
+            /** Report Url */
+            report_url?: string | null;
+            /** Results Out */
+            results_out?: string | null;
+            /** Results Url */
+            results_url?: string | null;
+            /**
+             * Segments
+             * @default []
+             */
+            segments: components["schemas"]["SegmentOut"][];
+            verdict?: components["schemas"]["Statement"] | null;
+            /** Word */
+            word?: ("more" | "as_said" | "short" | "none") | null;
+            /** Written At */
+            written_at?: string | null;
+        };
+        /** RecordRow */
+        RecordRow: {
+            /** Cells */
+            cells: (("more" | "as_said" | "short" | "none") | null)[];
+            /** Isin */
+            isin: string;
+            /** Judged */
+            judged: number;
+            /** Kept */
+            kept: number;
+            /** Name */
+            name: string;
         };
         /** RegionOut */
         RegionOut: {
@@ -604,6 +1113,21 @@ export interface components {
             /** Name */
             name: string;
             rate: components["schemas"]["Latest"] | null;
+        };
+        /** ReportsOut */
+        ReportsOut: {
+            /** Lanes */
+            lanes: components["schemas"]["LaneOut"][];
+            /** Quarters */
+            quarters: string[];
+            /** Record */
+            record: components["schemas"]["RecordRow"][];
+            season: components["schemas"]["SeasonOut"];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
         };
         /** RunOut */
         RunOut: {
@@ -637,6 +1161,20 @@ export interface components {
          * @enum {string}
          */
         RunStatus: "queued" | "running" | "ok" | "warning" | "failed";
+        /** SeasonOut */
+        SeasonOut: {
+            /** Companies */
+            companies: number;
+            /** Kept */
+            kept: number;
+            next: components["schemas"]["Named"] | null;
+            /** Next Day */
+            next_day: string | null;
+            /** Read */
+            read: number;
+            /** With Guidance */
+            with_guidance: number;
+        };
         /** SecretIn */
         SecretIn: {
             /** Value */
@@ -665,6 +1203,35 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** SegmentOut */
+        SegmentOut: {
+            /** Change Pct */
+            change_pct: number | null;
+            /** Name */
+            name: string;
+            /** Quote */
+            quote: string;
+            /** Revenue */
+            revenue: number;
+            /** Share Pct */
+            share_pct: number;
+        };
+        /**
+         * SettingsChange
+         * @description What the Settings page sends: only the settings that change.
+         */
+        SettingsChange: {
+            /** Claude Cap Usd */
+            claude_cap_usd?: number | null;
+            /** Dates Job */
+            dates_job?: boolean | null;
+            /** News Job */
+            news_job?: boolean | null;
+            /** Price Refresh */
+            price_refresh?: ("daily" | "60min" | "15min") | null;
+            /** Reads Job */
+            reads_job?: boolean | null;
         };
         /** SourceDay */
         SourceDay: {
@@ -714,6 +1281,13 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** Statement */
+        Statement: {
+            /** Quote */
+            quote: string;
+            /** Text */
+            text: string;
+        };
         /** SystemOut */
         SystemOut: {
             /**
@@ -721,6 +1295,12 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /** Claude Budget Usd */
+            claude_budget_usd: number;
+            /** Claude Cap Usd */
+            claude_cap_usd: number;
+            /** Claude Cost Days */
+            claude_cost_days: components["schemas"]["CostDay"][];
             /** Claude Cost Month Usd */
             claude_cost_month_usd: number;
             /** Claude Test Available */
@@ -785,6 +1365,36 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** WordOut */
+        WordOut: {
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Verdict */
+            verdict: ("more" | "as_said" | "short" | "none") | null;
+        };
+        /** PricePoint */
+        plutos__portfolio__PricePoint: {
+            /**
+             * T
+             * Format: date-time
+             */
+            t: string;
+            /** Value */
+            value: number;
+        };
+        /** PricePoint */
+        plutos__reports__PricePoint: {
+            /** Close */
+            close: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -794,6 +1404,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    coming_up_api_coming_up_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComingUpOut"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -867,6 +1497,46 @@ export interface operations {
             };
         };
     };
+    market_calendar_api_market_calendar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+        };
+    };
+    market_news_api_market_news_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsOut"];
+                };
+            };
+        };
+    };
     meta_api_meta_get: {
         parameters: {
             query?: never;
@@ -914,6 +1584,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    news_api_news_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsOut"];
                 };
             };
         };
@@ -982,6 +1672,37 @@ export interface operations {
             };
         };
     };
+    position_brief_api_positions__isin__brief_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionBriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     position_figures_api_positions__isin__figures_get: {
         parameters: {
             query?: never;
@@ -1000,6 +1721,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FiguresOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reports_page_api_reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsOut"];
+                };
+            };
+        };
+    };
+    report_api_reports__isin__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadOut"];
                 };
             };
             /** @description Validation Error */
@@ -1128,7 +1900,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AppSettings"];
+                "application/json": components["schemas"]["SettingsChange"];
             };
         };
         responses: {

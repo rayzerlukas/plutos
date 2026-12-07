@@ -160,6 +160,34 @@ def test_claude_shows_runs_and_cost_and_the_month_total():
     assert out.claude_test_available and not out.claude_test_running
 
 
+def test_claudes_cost_is_listed_per_day_and_job_for_the_last_14_days():
+    rows = [
+        make_run(1, "news_link", "claude", at(5, 7), cost="0.20"),
+        make_run(2, "news_link", "claude", at(5, 19), cost="0.10"),
+        make_run(3, "report_reads", "claude", at(5, 6), cost="0.84"),
+        make_run(4, "dates_lookup", "claude", at(6, 6, 20), cost="0.25"),
+        make_run(5, "news_collect", "eodhd", at(6, 7)),  # costs nothing: not listed
+        make_run(6, "news_link", "claude", at(6, 0, 30), cost="0.05"),  # half past midnight
+        make_run(7, "an_old_job", "claude", dt.datetime(2026, 11, 22, 12, tzinfo=TZ), cost="3"),
+    ]
+    out = system.build(rows, NOW, TZ, claude_test_available=True, cap_usd=120)
+    days = out.claude_cost_days
+    assert [d.day for d in days] == [dt.date(2026, 11, 23) + dt.timedelta(n) for n in range(14)]
+    assert [d.usd for d in days[:-2]] == [0] * 12  # 22 November is a day too old
+    friday, today = days[-2], days[-1]
+    assert friday.usd == 1.14
+    assert [(p.job, p.label, p.usd) for p in friday.parts] == [
+        ("report_reads", "Report reads", 0.84),
+        ("news_link", "News linking", 0.3),
+    ]
+    assert [(p.label, p.usd) for p in today.parts] == [
+        ("Dates lookup", 0.25),
+        ("News linking", 0.05),
+    ]
+    assert (out.claude_budget_usd, out.claude_cap_usd) == (200.0, 120.0)
+    assert out.claude_cost_month_usd == 1.44
+
+
 def test_a_cost_below_a_cent_is_not_shown_as_nothing():
     rows = [make_run(1, "claude_connection_test", "claude", at(6, 9), cost="0.000004")]
     claude = system.build(rows, NOW, TZ, claude_test_available=True).sources[-1]

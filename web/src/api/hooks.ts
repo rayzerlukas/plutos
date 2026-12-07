@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type AppSettings, api, type Range, unwrap } from "./client";
+import { api, type Range, type SettingsChange, unwrap } from "./client";
 
 export function useMeta() {
   return useQuery({
@@ -47,6 +47,50 @@ export function useMarket(range: Range) {
     queryKey: ["market", range],
     queryFn: () => unwrap(api.GET("/api/market", { params: { query: { range } } })),
     placeholderData: (previous) => previous,
+  });
+}
+
+// --- what the dates, news and reads jobs stored ---
+
+export function useComingUp() {
+  return useQuery({ queryKey: ["coming-up"], queryFn: () => unwrap(api.GET("/api/coming-up")) });
+}
+
+export function useNews() {
+  return useQuery({ queryKey: ["news"], queryFn: () => unwrap(api.GET("/api/news")) });
+}
+
+export function useCalendar() {
+  return useQuery({
+    queryKey: ["market-calendar"],
+    queryFn: () => unwrap(api.GET("/api/market/calendar")),
+  });
+}
+
+export function useMarketNews() {
+  return useQuery({
+    queryKey: ["market-news"],
+    queryFn: () => unwrap(api.GET("/api/market/news")),
+  });
+}
+
+export function useBrief(isin: string) {
+  return useQuery({
+    queryKey: ["brief", isin],
+    queryFn: () => unwrap(api.GET("/api/positions/{isin}/brief", { params: { path: { isin } } })),
+  });
+}
+
+export function useReports() {
+  return useQuery({ queryKey: ["reports"], queryFn: () => unwrap(api.GET("/api/reports")) });
+}
+
+export function useRead(isin: string | undefined) {
+  return useQuery({
+    queryKey: ["read", isin],
+    queryFn: () =>
+      unwrap(api.GET("/api/reports/{isin}", { params: { path: { isin: isin ?? "" } } })),
+    enabled: Boolean(isin),
   });
 }
 
@@ -102,7 +146,10 @@ export function useSettings() {
 export function useSaveSettings() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (settings: AppSettings) => unwrap(api.PUT("/api/settings", { body: settings })),
-    onSuccess: (saved) => client.setQueryData(["settings"], saved),
+    mutationFn: (change: SettingsChange) => unwrap(api.PUT("/api/settings", { body: change })),
+    onSuccess: (saved) => {
+      client.setQueryData(["settings"], saved);
+      client.invalidateQueries({ queryKey: ["system"] });
+    },
   });
 }

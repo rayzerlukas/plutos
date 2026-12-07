@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from plutos import demo, figures, jobs, system
+from plutos import briefing, demo, figures, jobs, reports, system
 from plutos.networth import RANGES
 
 
@@ -346,3 +346,99 @@ def test_company_sizes_follow_the_sample_market_values():
         "Not a company",
     ]
     assert out.by_size[2].members == ["TSMC", "Anthropic"]
+
+
+# --- what the Claude jobs would have stored ---
+
+
+def test_coming_up_shows_the_sample_dates_by_week_with_the_heavy_positions_marked():
+    out = briefing.coming_up(demo.portfolio(), demo.briefing())
+    assert out.available and len(out.weeks) == 12
+    assert out.weeks[0].start == dt.date(2026, 12, 7)  # the sample evening is a Sunday
+    events = [event for week in out.weeks for event in week.events]
+    assert [(e.day.isoformat(), e.time, e.name, e.type) for e in events][:3] == [
+        ("2026-12-09", "20:00", "United States: rate decision", "Big picture"),
+        ("2026-12-17", "14:15", "Euro area: rate decision", "Big picture"),
+        ("2027-01-14", None, "TSMC", "Earnings"),
+    ]
+    assert [e.name for e in events if e.heavy] == ["Alphabet", "AMD", "Palantir", "Nvidia"]
+    assert all(e.weight_pct is None for e in events if e.type == "Big picture")
+    assert [n.name for n in out.not_announced] == ["Anthropic", "SpaceX"]
+
+
+def test_the_economy_calendar_has_the_six_dates_with_one_not_announced():
+    out = briefing.calendar(demo.briefing())
+    assert out.available
+    assert [(r.day and r.day.isoformat(), r.time, r.name, r.region) for r in out.rows] == [
+        ("2026-12-09", "20:00", "Rate decision", "United States"),
+        ("2026-12-10", "14:30", "Inflation", "United States"),
+        ("2026-12-17", "14:15", "Rate decision", "Euro area"),
+        ("2026-12-17", "11:00", "Inflation", "Euro area"),
+        ("2026-12-18", "16:00", "Consumer mood", "United States"),
+        (None, None, "Unemployment", "United States"),
+    ]
+    assert [r.decision for r in out.rows] == [True, False, True, False, False, False]
+
+
+def test_the_sample_news_goes_to_the_overview_the_market_page_and_the_positions():
+    book, sample = demo.portfolio(), demo.briefing()
+    overview = briefing.news(book, sample)
+    assert [(n.tag, n.big_picture) for n in overview.items] == [
+        ("Company", False), ("Rates", True), ("Company", False),
+        ("Energy", True), ("Company", False), ("Currencies", True),
+    ]  # fmt: skip
+    market = briefing.news(book, sample, everything_only=True, limit=briefing.MARKET_ITEMS)
+    assert [n.tag for n in market.items] == ["Rates", "Energy", "Currencies"]
+    nvidia = briefing.news(book, sample, isin="US67066G1040", limit=briefing.POSITION_ITEMS)
+    assert [[p.name for p in n.positions] for n in nvidia.items] == [["AMD", "Nvidia"], ["Nvidia"]]
+    assert all(n.what and n.why and n.source for n in overview.items)
+
+
+def test_the_reports_page_counts_the_sample_reads():
+    page = reports.page(demo.reports_book())
+    assert (page.season.companies, page.season.read) == (9, 7)
+    assert (page.season.with_guidance, page.season.kept) == (5, 4)
+    assert page.season.next is not None and page.season.next.name == "TSMC"
+    assert page.season.next_day == dt.date(2027, 1, 14)
+    lanes = {lane.name: lane for lane in page.lanes}
+    assert [lane.name for lane in page.lanes][:3] == ["Nvidia", "Alphabet", "AMD"]  # by weight
+    assert {name: lane.word for name, lane in lanes.items()} == {
+        "Nvidia": "more", "Alphabet": "none", "AMD": "as_said", "Palantir": "more",
+        "CrowdStrike": "more", "TSMC": None, "SpaceX": "short", "Anthropic": None,
+        "Interactive Brokers": "none",
+    }  # fmt: skip
+    assert not lanes["TSMC"].has_read and lanes["TSMC"].last_report is None
+    assert lanes["Nvidia"].next_day_pct is not None and lanes["Nvidia"].position_eur is not None
+    assert lanes["SpaceX"].next_report.available and lanes["SpaceX"].next_report.day is None
+
+
+def test_a_sample_read_fills_every_block_of_the_reports_page():
+    out = reports.read(demo.reports_book(), "US67066G1040")
+    assert out is not None and out.available
+    assert out.period_end == dt.date(2026, 9, 30) and out.results_out == dt.date(2026, 11, 19)
+    assert (out.word, [k.verdict for k in out.kept]) == ("more", ["above", "as_said"])
+    assert out.reaction is not None and out.reaction.day == dt.date(2026, 11, 20)
+    assert [row.label for row in out.numbers][:2] == ["Revenue, quarter", "Gross margin"]
+    assert round(out.numbers[0].value or 0) == 39_000_000_000  # the key figures' revenue
+    assert out.segments and out.customers is not None and out.money
+    assert out.orders is None and out.guidance and len(out.outlook) == 6
+    signed = reports.read(demo.reports_book(), "US02079K3059")  # a company that states them
+    assert signed is not None and signed.orders is not None
+    assert signed.orders.quarters == pytest.approx(1.6)
+    assert len(out.reading) == 3 and out.connections
+    assert len(out.history) == 8 and out.history[-1].verdict == "more"
+    assert out.history_judged == 7  # the first of eight has no read before it
+    assert out.next_report is not None and out.next_report.day == dt.date(2027, 2, 25)
+    # a company without figures has no read, a fund has no Reports page at all
+    missing = reports.read(demo.reports_book(), "US8740391003")
+    assert missing is not None and not missing.available
+    assert reports.read(demo.reports_book(), "US92189F1066") is None
+
+
+def test_the_sample_runs_show_what_claude_cost_per_day_and_job():
+    out = demo_system()
+    assert (out.claude_budget_usd, out.claude_cap_usd) == (200.0, 150.0)
+    assert len(out.claude_cost_days) == 14 and out.claude_cost_days[-1].day == demo.NOW.date()
+    reading = next(d for d in out.claude_cost_days if d.day == dt.date(2026, 12, 3))
+    assert [p.label for p in reading.parts] == ["Read a report", "Link news"]  # dearest first
+    assert reading.usd == pytest.approx(sum(p.usd for p in reading.parts))
