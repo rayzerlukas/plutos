@@ -1,0 +1,203 @@
+"""The rules of step 1 against hand calculations ("Definitions" in docs/build-plan.md)."""
+
+import datetime as dt
+
+import pytest
+
+from plutos import rules
+from plutos.rules import Flow, Lot, Trade
+
+
+def day(n: int) -> dt.date:
+    return dt.date(2026, 6, n)
+
+
+def buy(n: int, shares: float, cash: float, fx: float = 1.0, line: str = "A") -> Trade:
+    return Trade(line, day(n), shares, -cash, fx)
+
+
+def sell(n: int, shares: float, cash: float, fx: float = 1.0, line: str = "A") -> Trade:
+    return Trade(line, day(n), -shares, cash, fx)
+
+
+# The worked example. Stock value at the end of each day, and what happened that day:
+#   day 1: buy for 1,000             value 1,000   1000 / (0 + 1000)            =  0 %
+#   day 2:                           value 1,100   1100 / 1000                  = +10 %
+#   day 3: buy for 500               value 1,650   1650 / (1100 + 500)          = +3.125 %
+#   day 4: sell, 330 received        value 1,300   (1300 + 330) / 1650          = -1.2121 %
+#   day 5: dividend 20, tax 3.70     value 1,300   (1300 + 16.30) / 1300        = +1.2538 %
+# Chained: 1.1 x 1.03125 x (1630 / 1650) x (1316.3 / 1300) = 1.134676 -> +13.4676 %
+VALUES = [(day(1), 1000.0), (day(2), 1100.0), (day(3), 1650.0), (day(4), 1300.0), (day(5), 1300.0)]
+TRADES = [buy(1, 10, 1000), buy(3, 4, 500), sell(4, 3, 330)]
+DIVIDENDS = [(day(5), 20.0), (day(5), -3.70)]
+
+
+def test_flows_per_day_in_euros():
+    by_day = rules.flows(TRADES, DIVIDENDS)
+    assert by_day[day(1)] == Flow(bought=1000)
+    assert by_day[day(3)] == Flow(bought=500)
+    assert by_day[day(4)] == Flow(sold=330)
+    assert by_day[day(5)].dividends == pytest.approx(16.30)
+    assert day(2) not in by_day
+
+
+def test_a_trade_in_dollars_counts_at_the_rate_of_its_day():
+    # 10 shares at $100 plus $1 fee, at 0.90 euros a dollar: 1,001 x 0.90 = 900.90 euros
+    assert buy(1, 10, 1001, fx=0.90).euros == pytest.approx(900.90)
+    # a sell that brings in $499 at 0.95: 474.05 euros received
+    assert sell(2, 4, 499, fx=0.95).euros == pytest.approx(-474.05)
+
+
+def test_performance_matches_the_hand_calculation():
+    by_day = rules.flows(TRADES, DIVIDENDS)
+    history = rules.from_the_start(VALUES, by_day)
+    assert history[0] == (dt.date(2026, 5, 31), 0.0)  # the account starts at zero
+    performance = rules.chain(history, by_day)
+    assert performance == pytest.approx([0, 0, 10, 13.4375, 12.0625, 13.467591], abs=1e-5)
+
+
+def test_buying_is_not_a_gain_and_selling_is_not_a_loss():
+    # nothing moves in price: 1,000 in, 500 more in, 400 out
+    values = [(day(1), 1000.0), (day(2), 1500.0), (day(3), 1100.0)]
+    by_day = rules.flows([buy(1, 10, 1000), buy(2, 5, 500), sell(3, 4, 400)], [])
+    assert rules.chain(rules.from_the_start(values, by_day), by_day) == pytest.approx([0, 0, 0, 0])
+
+
+def test_change_is_added_by_you_plus_what_prices_did():
+    by_day = rules.flows(TRADES, DIVIDENDS)
+    history = rules.from_the_start(VALUES, by_day)
+    change = history[-1][1] - history[0][1]
+    added = rules.added(history, by_day)
+    assert change == 1300
+    assert added == 1000 + 500 - 330  # 1,170 euros added by you
+    assert change - added == 130  # from prices
+    # within a range only the days after its first day count
+    assert rules.added(VALUES[2:], by_day) == -330
+
+
+def test_a_range_measures_from_its_first_day():
+    by_day = rules.flows(TRADES, DIVIDENDS)
+    # from day 3 to day 5: (1630 / 1650) x (1316.3 / 1300) - 1 = +0.02653 %
+    assert rules.chain(VALUES[2:], by_day)[-1] == pytest.approx(0.026527, abs=1e-5)
+
+
+def test_history_drops_the_days_before_the_first_holding():
+    values = [(day(1), 0.0), (day(2), 0.0), (day(3), 500.0), (day(4), 550.0)]
+    by_day = rules.flows([buy(3, 5, 500)], [])
+    history = rules.from_the_start(values, by_day)
+    assert history == values[1:]
+    assert rules.chain(history, by_day) == pytest.approx([0, 0, 10])
+
+
+def test_history_that_opens_with_shares_of_unknown_cost_starts_at_its_first_day():
+    # the report begins after the first buy: nothing is known about day 0
+    values = [(day(1), 800.0), (day(2), 880.0)]
+    assert rules.from_the_start(values, {}) == values
+    assert rules.chain(values, {}) == pytest.approx([0, 10])
+
+
+def test_money_on_a_day_without_a_value_counts_on_the_next_one():
+    days = [day(5), day(8)]  # Friday and Monday
+    by_day = {day(6): Flow(dividends=12.0), day(8): Flow(bought=100.0), day(9): Flow(sold=5.0)}
+    moved = rules.on_value_days(by_day, days)
+    assert moved == {day(8): Flow(bought=100.0, dividends=12.0)}  # day 9 has no value yet
+
+
+def test_a_day_with_nothing_held_and_nothing_bought_returns_zero():
+    assert rules.day_return(0, 0) == 0
+    assert rules.day_return(0, 120, Flow(bought=100)) == pytest.approx(0.2)
+
+
+# Paid, first bought first sold:
+#   buy 10 at $100 + $1 fee at 0.90 -> 900.90 euros
+#   buy  5 at $120 + $1 fee at 0.95 -> 570.95 euros
+#   sell 4                          -> 6 of the first buy are left: 900.90 x 6/10 = 540.54
+# Paid for the 11 shares held: 540.54 + 570.95 = 1,111.49 euros
+PAID_TRADES = [
+    buy(1, 10, 1001, fx=0.90),
+    buy(2, 5, 601, fx=0.95),
+    sell(3, 4, 499, fx=0.93),
+]
+
+
+def test_paid_is_the_cost_of_the_shares_still_held():
+    lots = rules.open_lots(PAID_TRADES)
+    assert [(lot.day, lot.shares) for lot in lots] == [(day(1), 6), (day(2), 5)]
+    assert lots[0].cost == pytest.approx(540.54)
+    assert lots[1].cost == pytest.approx(570.95)
+    assert sum(lot.cost for lot in lots) == pytest.approx(1111.49)
+    assert lots[0].price == pytest.approx(90.09)  # euros a share, fee included
+    assert rules.explains(lots, 11)
+
+
+def test_a_sell_can_use_up_whole_buys():
+    lots = rules.open_lots([buy(1, 3, 300), buy(2, 3, 330), sell(3, 4, 480), buy(4, 1, 130)])
+    assert lots == [Lot(day(2), 2, pytest.approx(220.0)), Lot(day(4), 1, 130)]
+
+
+def test_paid_is_not_available_when_the_buys_do_not_add_up():
+    lots = rules.open_lots([buy(1, 10, 1000)])
+    assert not rules.explains(lots, 25)  # 15 shares came from before the first report
+    assert rules.explains([], 0)
+
+
+def test_shares_held_on_an_earlier_day():
+    assert rules.shares_on(PAID_TRADES, 11, day(1)) == 10
+    assert rules.shares_on(PAID_TRADES, 11, day(2)) == 15
+    assert rules.shares_on(PAID_TRADES, 11, day(3)) == 11
+    assert rules.shares_on(PAID_TRADES, 11, dt.date(2026, 5, 1)) == 0
+
+
+def test_what_moved_a_line_leaves_money_put_in_aside():
+    # worth 1,000 at the start, 1,650 at the end, 500 bought in between: prices added 150
+    trades = [buy(1, 10, 1000), buy(3, 4, 500)]
+    assert rules.moved(1000, 1650, trades, day(1), day(5)) == 150
+    # sold for 330 and worth 1,300 after being worth 1,650: prices took 20
+    assert rules.moved(1650, 1300, [sell(4, 3, 330)], day(3), day(5)) == -20
+
+
+def test_prices_in_euros_use_the_rate_of_each_day():
+    closes = [(day(1), 100.0), (day(2), 110.0), (day(3), 120.0)]
+    rates = [(day(1), 0.90), (day(3), 0.80)]  # day 2 has no rate of its own
+    euros = rules.in_euros(closes, rates)
+    assert [d for d, _ in euros] == [day(1), day(2), day(3)]
+    assert [v for _, v in euros] == pytest.approx([90.0, 99.0, 96.0])
+    assert rules.in_euros(closes, None) == closes
+    assert rules.in_euros(closes, [(day(2), 0.5)]) == [(day(2), 55.0), (day(3), 60.0)]
+
+
+def test_series_lookups():
+    series = [(day(1), 1.0), (day(3), 3.0), (day(5), 5.0)]
+    assert rules.at_or_before(series, day(4)) == 3.0
+    assert rules.at_or_before(series, day(1)) == 1.0
+    assert rules.at_or_before(series, dt.date(2026, 5, 1)) is None
+    assert rules.since(series, day(4)) == [(day(3), 3.0), (day(5), 5.0)]
+    assert rules.since(series, dt.date(2026, 5, 1)) == series
+    assert rules.growth_pct(series) == pytest.approx([0, 200, 400])
+
+
+def test_spread_like_equal_positions():
+    assert rules.equal_positions([100, 100, 100, 100]) == pytest.approx(4)
+    # 50 %, 30 %, 20 %: 1 / (0.25 + 0.09 + 0.04) = 2.63
+    assert rules.equal_positions([50, 30, 20]) == pytest.approx(2.6316, abs=1e-4)
+    assert rules.equal_positions([]) is None
+
+
+def _prices(moves: list[float]) -> list[tuple[dt.date, float]]:
+    out, price = [], 100.0
+    for i, move in enumerate(moves):
+        price *= 1 + move
+        out.append((dt.date(2026, 1, 1) + dt.timedelta(days=i), price))
+    return out
+
+
+def test_what_moves_together():
+    up_down = [0.01 if i % 2 else -0.01 for i in range(80)]
+    same = _prices(up_down)
+    double = _prices([2 * m for m in up_down])
+    opposite = _prices([-m for m in up_down])
+    assert rules.together(same, double) == pytest.approx(1.0)
+    assert rules.together(same, opposite) == pytest.approx(-1.0)
+    assert rules.together(same, same[:30]) is None  # too few days in common
+    flat = [(d, 50.0) for d, _ in same]
+    assert rules.together(same, flat) is None  # a price that never moves
