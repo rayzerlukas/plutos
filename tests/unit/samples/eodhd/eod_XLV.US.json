@@ -1,0 +1,101 @@
+[
+ {
+  "date": "2026-11-20",
+  "open": 142.94,
+  "high": 144.37,
+  "low": 141.51,
+  "close": 142.94,
+  "adjusted_close": 142.94,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-23",
+  "open": 143.54,
+  "high": 144.97,
+  "low": 142.1,
+  "close": 143.54,
+  "adjusted_close": 143.54,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-24",
+  "open": 144.14,
+  "high": 145.58,
+  "low": 142.69,
+  "close": 144.14,
+  "adjusted_close": 144.14,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-25",
+  "open": 144.73,
+  "high": 146.18,
+  "low": 143.28,
+  "close": 144.73,
+  "adjusted_close": 144.73,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-26",
+  "open": 145.33,
+  "high": 146.78,
+  "low": 143.87,
+  "close": 145.33,
+  "adjusted_close": 145.33,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-27",
+  "open": 145.92,
+  "high": 147.38,
+  "low": 144.46,
+  "close": 145.92,
+  "adjusted_close": 145.92,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-11-30",
+  "open": 146.52,
+  "high": 147.98,
+  "low": 145.05,
+  "close": 146.52,
+  "adjusted_close": 146.52,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-12-01",
+  "open": 147.11,
+  "high": 148.58,
+  "low": 145.64,
+  "close": 147.11,
+  "adjusted_close": 147.11,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-12-02",
+  "open": 147.71,
+  "high": 149.19,
+  "low": 146.23,
+  "close": 147.71,
+  "adjusted_close": 147.71,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-12-03",
+  "open": 146.6,
+  "high": 148.07,
+  "low": 145.14,
+  "close": 146.6,
+  "adjusted_close": 146.6,
+  "volume": 1000000
+ },
+ {
+  "date": "2026-12-04",
+  "open": 148.9,
+  "high": 150.39,
+  "low": 147.41,
+  "close": 148.9,
+  "adjusted_close": 148.9,
+  "volume": 1000000
+ }
+]

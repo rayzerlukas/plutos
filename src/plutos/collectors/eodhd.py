@@ -10,13 +10,19 @@ What a run does:
 2. **History.** Once a day, and for every symbol that has none yet: daily closes.
 3. **Quotes.** The latest price of every symbol (15 to 20 minutes behind).
 
+The same run fetches what the Market page shows (`refresh_market`): the board (indices,
+the World fund, EUR / USD, gold, silver, Bitcoin, and Brent from the commodities feed)
+and the eleven sector funds, whose quotes come in one call. They are more symbols in
+`prices` and `quotes`. Gold and silver have daily values only; Brent runs some trading
+days behind.
+
 The key travels in the request's address because EODHD takes it nowhere else. It is never
 logged and never put into an error text.
 """
 
 import datetime as dt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -48,6 +54,36 @@ YARDSTICK = "SPY.US"
 """The market yardstick: a fund on the S&P 500. Its adjusted close reinvests the
 dividends; `plutos.portfolio` turns it into euros."""
 YARDSTICK_CURRENCY = "USD"
+
+BOARD: dict[str, str] = {
+    "sp500": "GSPC.INDX",
+    "nasdaq100": "NDX.INDX",
+    "world": "URTH.US",  # a fund: EODHD carries no world index
+    "europe": "STOXX.INDX",
+    "eurusd": "EURUSD.FOREX",
+    "gold": "XAUUSD.FOREX",
+    "silver": "XAGUSD.FOREX",
+    "bitcoin": "BTC-USD.CC",
+}
+"""The tiles of the Market board that are ordinary symbols, by tile id."""
+BRENT_CODE = "BRENT"
+BRENT = "BRENT.COMMODITY"
+"""Brent has no symbol: it comes from the commodities feed (`BRENT_CODE`) and is stored
+under this name."""
+SECTORS: dict[str, str] = {
+    "technology": "XLK.US",
+    "financials": "XLF.US",
+    "consumer": "XLY.US",
+    "health_care": "XLV.US",
+    "communication": "XLC.US",
+    "industrials": "XLI.US",
+    "everyday_goods": "XLP.US",
+    "energy": "XLE.US",
+    "utilities": "XLU.US",
+    "materials": "XLB.US",
+    "real_estate": "XLRE.US",
+}
+"""The eleven sector funds of the US market, by sector id."""
 
 QUOTES_PER_REQUEST = 15
 SYMBOL = re.compile(r"^[A-Za-z0-9_-]{1,24}\.[A-Za-z0-9]{1,12}$")
@@ -140,6 +176,25 @@ class Client:
             adjusted = _decimal(row.get("adjusted_close"))
             out.append(Close(day, close, adjusted if adjusted and adjusted > 0 else close))
         return out
+
+    async def commodity(self, code: str) -> list[Close] | None:
+        """Daily values of the commodities feed, oldest first; None if it has no `code`."""
+        answer = await self._get(f"commodities/historical/{code}", interval="daily")
+        if answer is None:
+            return None
+        rows = answer.get("data") if isinstance(answer, dict) else None
+        out: list[Close] = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            value = _decimal(row.get("value"))
+            try:
+                day = dt.date.fromisoformat(str(row.get("date")))
+            except ValueError:
+                continue
+            if value is not None and value > 0:
+                out.append(Close(day, value, value))
+        return sorted(out, key=lambda c: c.day)
 
     async def quotes(self, symbols: list[str]) -> dict[str, Tick]:
         """The latest quote of each symbol that has one."""
@@ -345,16 +400,90 @@ async def refresh(
         await session.commit()
 
         ticks = await client.quotes([*symbols, *pairs])
-        for symbol, tick in ticks.items():
-            stmt = insert(Quote).values(symbol=symbol, price=tick.price, at=tick.at)
-            await session.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=[Quote.symbol], set_={"price": tick.price, "at": tick.at}
-                )
-            )
+        await _store_quotes(session, ticks)
         await session.commit()
     priced = sum(1 for s in symbols if s in ticks)
     return Outcome(priced, no_price, no_data)
+
+
+async def _store_quotes(session: AsyncSession, ticks: dict[str, Tick]) -> None:
+    for symbol, tick in ticks.items():
+        stmt = insert(Quote).values(symbol=symbol, price=tick.price, at=tick.at)
+        await session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Quote.symbol], set_={"price": tick.price, "at": tick.at}
+            )
+        )
+
+
+# --- the Market page: board and sectors ---
+
+
+@dataclass
+class MarketOutcome:
+    tiles: int = 0
+    """Board tiles that have a value."""
+    sectors: int = 0
+    nothing: list[str] = field(default_factory=list)
+    """Symbols EODHD delivered nothing for: their tiles say "Not available"."""
+
+
+async def refresh_market(
+    sessions: async_sessionmaker[AsyncSession], client: Client, *, with_history: bool
+) -> MarketOutcome:
+    """Daily values where they are due, then the quotes: the board in one call and the
+    eleven sector funds in one call."""
+    board, sectors = list(BOARD.values()), list(SECTORS.values())
+    wanted = [*board, BRENT, *sectors]
+    nothing: list[str] = []
+    async with sessions() as session:
+        stored: dict[str, dt.date] = {
+            symbol: day
+            for symbol, day in await session.execute(
+                select(Price.symbol, func.max(Price.day))
+                .where(Price.symbol.in_(wanted))
+                .group_by(Price.symbol)
+            )
+        }
+        for symbol in wanted:
+            last = stored.get(symbol)
+            if last is not None and not with_history:
+                continue
+            since = last - dt.timedelta(days=REFETCH_DAYS) if last else None
+            if symbol == BRENT:
+                closes = await client.commodity(BRENT_CODE)
+                if closes and since:  # the feed always answers its whole history
+                    closes = [c for c in closes if c.day >= since]
+            else:
+                closes = await client.history(symbol, since)
+            if closes:
+                await _store_closes(session, symbol, closes)
+                stored[symbol] = closes[-1].day
+            elif closes is None or last is None:
+                nothing.append(symbol)
+        await session.commit()
+
+        ticks = await client.quotes(board)
+        ticks |= await client.quotes(sectors)
+        await _store_quotes(session, ticks)
+        await session.commit()
+    have = set(stored) | set(ticks)
+    return MarketOutcome(
+        tiles=sum(1 for s in [*board, BRENT] if s in have),
+        sectors=sum(1 for s in sectors if s in have),
+        nothing=nothing,
+    )
+
+
+def market_summary(outcome: MarketOutcome) -> str:
+    """The Market part of the run's line on the System page."""
+    text = (
+        f"market: {outcome.tiles} of {len(BOARD) + 1} tiles, "
+        f"{outcome.sectors} of {len(SECTORS)} sectors"
+    )
+    if outcome.nothing:
+        text += " · nothing delivered for " + ", ".join(outcome.nothing)
+    return text
 
 
 def summary(outcome: Outcome) -> str:

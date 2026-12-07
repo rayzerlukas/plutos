@@ -6,7 +6,8 @@ The worker looks once a minute (`tick`) and starts a collector when it is due:
 - no run of it is waiting or running,
 - and it has not been started since the last moment it was due to start.
 
-"Due to start" is a moment on the clock: half past five for the broker's report, and for
+"Due to start" is a moment on the clock: half past five for the broker's report, half
+past four in the afternoon for the statistics offices (which need no key), and for
 prices the last full quarter hour, full hour or 22:30, depending on the refresh setting,
 on weekdays between 8:00 and 22:15. So a collector also runs soon after its key is typed
 in or after the server was off, and a failed run waits for the next moment instead of
@@ -72,6 +73,7 @@ async def due(
     moments = {
         jobs.IBKR_FLEX_REPORT: last_daily(now, settings.flex_time),
         jobs.PRICE_REFRESH: last_price_slot(now, refresh),
+        **dict.fromkeys(jobs.STATISTICS, last_daily(now, settings.statistics_time)),
     }
     out: list[str] = []
     for job, moment in moments.items():

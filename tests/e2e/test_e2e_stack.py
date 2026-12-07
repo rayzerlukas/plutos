@@ -11,9 +11,21 @@ def secrets(web: httpx.Client) -> dict[str, dict]:
     return {s["name"]: s for s in web.get("/api/secrets").json()}
 
 
-def latest_run(web: httpx.Client) -> dict | None:
+STATISTICS = {
+    "statistics_ny_fed": "US rate 3.89% on 3 Dec 2026",
+    "statistics_bls": "Price index 337.511 for Oct 2026 · unemployment 4.0% for Nov 2026",
+    "statistics_umich": "Consumer mood 51.5 for Nov 2026",
+    "statistics_ecb": "Euro rate 2.5% on 7 Dec 2026",
+    "statistics_eurostat": "Euro inflation 3.7% for Nov 2026",
+}
+"""What each office's recorded answer (`tests/unit/samples/statistics`) ends with."""
+
+
+def latest_run(web: httpx.Client, *jobs: str) -> dict | None:
+    """The newest run, or the newest of the given jobs. The statistics offices need no
+    key, so their runs appear by themselves soon after the start."""
     runs = web.get("/api/system").json()["runs"]
-    return runs[0] if runs else None
+    return next((r for r in runs if not jobs or r["job"] in jobs), None)
 
 
 def finished_test_run(web: httpx.Client, run_id: int) -> dict:
@@ -24,9 +36,9 @@ def finished_test_run(web: httpx.Client, run_id: int) -> dict:
     return wait_for(probe, what=f"run {run_id} to finish")
 
 
-def test_exactly_three_services_plus_the_fake_are_running(stack: Stack):
+def test_exactly_three_services_plus_the_fakes_are_running(stack: Stack):
     services = stack.compose("ps", "--services", "--status", "running").stdout.split()
-    assert sorted(services) == ["fake-anthropic", "postgres", "web", "worker"]
+    assert sorted(services) == ["fake-anthropic", "fake-statistics", "postgres", "web", "worker"]
 
 
 def test_the_empty_app_opens_with_every_page(web: httpx.Client):
@@ -57,6 +69,76 @@ def test_the_system_page_lists_the_sources_and_no_test_without_a_key(web: httpx.
     ]
     assert body["claude_test_available"] is False
     assert web.post("/api/jobs/claude-connection-test").status_code == 409
+
+
+def test_the_statistics_offices_are_asked_without_a_key_and_fill_the_market_page(
+    web: httpx.Client, offices: httpx.Client
+):
+    def finished() -> dict[str, dict] | None:
+        runs = web.get("/api/system").json()["runs"]
+        last = {r["job"]: r for r in reversed(runs) if r["job"] in STATISTICS}
+        done = all(r["status"] in ("ok", "warning", "failed") for r in last.values())
+        return last if len(last) == len(STATISTICS) and done else None
+
+    # the worker looks once a minute; none of the five needs a key
+    runs = wait_for(finished, timeout=150, what="the five statistics collectors")
+    assert {job: (r["status"], r["result"]) for job, r in runs.items()} == {
+        job: ("ok", result) for job, result in STATISTICS.items()
+    }
+    asked = [r["host"] for r in offices.get("/requests").json()["requests"]]
+    assert sorted(asked) == [
+        "api.bls.gov",
+        "data-api.ecb.europa.eu",
+        "ec.europa.eu",
+        "markets.newyorkfed.org",
+        "www.sca.isr.umich.edu",
+    ]  # each office once, and nothing went to a real one
+
+    system = web.get("/api/system").json()
+    statistics = next(s for s in system["sources"] if s["name"] == "Official statistics")
+    assert (statistics["status"], statistics["status_text"]) == ("ok", "Fine")
+
+    market = web.get("/api/market").json()
+    us, euro = market["rates"]
+    assert us["rate"] == {"value": 3.89, "day": "2026-12-03"}
+    assert euro["rate"] == {"value": 2.5, "day": "2026-12-07"}
+    assert euro["inflation"] == {"value": 3.7, "day": "2026-11-01"}
+    # October 2025 was never published, so the newest yearly change is September's
+    assert us["inflation"]["day"] == "2026-09-01"
+    rows = {row["id"]: row["latest"] for row in market["economy"][0]["rows"]}
+    assert rows["unemployment"] == {"value": 4.0, "day": "2026-11-01"}
+    assert rows["consumer_mood"] == {"value": 51.5, "day": "2026-11-01"}
+    # the board and the sectors come from EODHD, whose key is not set
+    assert len(market["board"]) == 9 and all(t["value"] is None for t in market["board"])
+    assert len(market["sectors"]) == 11
+    assert all(s["change_pct"] is None for s in market["sectors"])
+
+
+def test_an_office_that_does_not_answer_is_on_the_system_page(
+    stack: Stack, web: httpx.Client, offices: httpx.Client
+):
+    assert offices.post("/break", json={"host": "ec.europa.eu", "status": 503}).status_code == 200
+    result = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "collect", "euro-inflation", check=False
+    )
+    assert result.returncode == 1
+    assert "Euro inflation (Eurostat): failed" in result.stdout
+    assert "Eurostat answered with HTTP status 503." in result.stdout
+    run = latest_run(web, "statistics_eurostat")
+    assert run is not None and run["status"] == "failed"
+    system = web.get("/api/system").json()
+    statistics = next(s for s in system["sources"] if s["name"] == "Official statistics")
+    assert statistics["status"] == "failed"
+    assert statistics["status_text"].startswith("Euro inflation (Eurostat): ")
+    # what was collected before stays on the page
+    assert web.get("/api/market").json()["rates"][1]["inflation"]["value"] == 3.7
+
+    offices.post("/mend")
+    again = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "collect", "euro-inflation", check=False
+    )
+    assert again.returncode == 0, again.stdout
+    assert STATISTICS["statistics_eurostat"] in again.stdout
 
 
 def test_a_saved_key_is_set_but_never_sent_back(web: httpx.Client):
@@ -97,7 +179,8 @@ def test_the_connection_test_runs_in_the_worker_and_records_usage_and_cost(
 def test_the_key_and_the_runs_survive_stopping_and_starting_the_containers(
     stack: Stack, web: httpx.Client
 ):
-    before = latest_run(web)
+    before = latest_run(web, "claude_connection_test")
+    assert before is not None
     assert stack.compose("down").returncode == 0  # containers gone, volumes kept
     up = stack.up()
     assert up.returncode == 0, up.stderr
@@ -110,7 +193,7 @@ def test_the_key_and_the_runs_survive_stopping_and_starting_the_containers(
         "is_set": True,
         "ending": "0001",
     }
-    assert latest_run(web) == before
+    assert latest_run(web, "claude_connection_test") == before
     assert web.get("/api/system").json()["claude_test_available"] is True
 
 
@@ -165,8 +248,8 @@ def test_a_collector_without_its_keys_fetches_nothing_and_says_so(stack: Stack, 
     assert "IBKR Flex report: failed" in result.stdout
     assert "The key for this source is not set in Settings." in result.stdout
     # the run is on the System page like any other
-    run = latest_run(web)
-    assert run is not None and run["job"] == "ibkr_flex_report" and run["status"] == "failed"
+    run = latest_run(web, "ibkr_flex_report")
+    assert run is not None and run["status"] == "failed"
     assert web.get("/api/positions").json()["available"] is False
 
 
@@ -185,6 +268,13 @@ def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: http
     first = held["positions"][0]
     one = web.get(f"/api/positions/{first['isin']}", params={"range": "1Y"}).json()
     assert one["name"] == first["name"] and len(one["points"]) > 100 and one["buys"]
+    market = web.get("/api/market", params={"range": "1Y"}).json()
+    assert [t["name"] for t in market["board"]][:3] == ["S&P 500", "Nasdaq 100", "World"]
+    assert all(t["value"] is not None and t["as_of"] is not None for t in market["board"])
+    assert len(market["sectors"]) == 11
+    assert all(s["change_pct"] is not None for s in market["sectors"])
+    assert [r["name"] for r in market["rates"]] == ["United States", "Euro area"]
+    assert all(r["rate"] and r["inflation"] and len(r["months"]) == 36 for r in market["rates"])
     # a collector does not run on sample data
     refused = stack.compose(
         "exec", "-T", "worker", "python", "-m", "plutos", "collect", "prices", check=False

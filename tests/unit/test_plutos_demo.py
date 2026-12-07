@@ -169,3 +169,77 @@ def test_sample_keys_are_set_and_show_the_mockups_endings():
     assert by_name["eodhd_api_key"].ending == "3f9a"
     assert by_name["ibkr_flex_token"].ending == "71c2"
     assert by_name["wallet_public_key"].ending == "k9w2"
+
+
+# --- the market (Market.dc.html) ---
+
+
+def test_the_board_shows_the_mockups_levels_with_the_moment_they_are_from():
+    out = demo.market("1M")
+    assert [(t.name, t.value) for t in out.board] == [
+        ("S&P 500", pytest.approx(6912)),
+        ("Nasdaq 100", pytest.approx(25480)),
+        ("World", pytest.approx(4318)),
+        ("Europe", pytest.approx(592)),
+        ("EUR / USD", pytest.approx(1.164)),
+        ("Gold", pytest.approx(3100)),
+        ("Silver", pytest.approx(36.40)),
+        ("Oil (Brent)", pytest.approx(68.20)),
+        ("Bitcoin", pytest.approx(93196)),
+    ]
+    assert out.as_of == demo.NOW
+    board = {t.id: t for t in out.board}
+    friday = dt.datetime(2026, 12, 4, 22, 0, tzinfo=demo.TZ)
+    # the demo clock stands on a Sunday: exchanges closed on Friday, Bitcoin trades
+    assert (board["sp500"].as_of, board["sp500"].daily, board["sp500"].live) == (
+        friday,
+        False,
+        False,
+    )
+    assert board["bitcoin"].live and board["bitcoin"].as_of == demo.NOW - dt.timedelta(minutes=1)
+    # daily values only, and Brent three trading days behind
+    assert board["gold"].daily and board["gold"].as_of == dt.datetime(2026, 12, 4, tzinfo=demo.TZ)
+    assert board["brent"].daily and board["brent"].as_of == dt.datetime(2026, 12, 1, tzinfo=demo.TZ)
+    assert all(t.change_pct is not None and len(t.spark) > 1 for t in out.board)
+    day = {t.id: t for t in demo.market("1D").board}
+    assert len(day["sp500"].spark) == 30 and len(day["gold"].spark) == 2
+
+
+def test_the_sectors_are_the_mockups_eleven_and_technology_moves_like_the_nasdaq():
+    out = demo.market("6M")
+    assert len(out.sectors) == 11 and all(s.change_pct is not None for s in out.sectors)
+    nasdaq = next(t for t in out.board if t.id == "nasdaq100")
+    assert out.sectors[0].name == "Technology"
+    assert out.sectors[0].change_pct == pytest.approx(nasdaq.change_pct)
+    assert out.sectors_as_of == dt.datetime(2026, 12, 4, 22, 0, tzinfo=demo.TZ)
+
+
+def test_rates_and_inflation_are_the_mockups_three_years():
+    us, euro = demo.market("1M").rates
+    assert next(x.month for x in us.months) == dt.date(2024, 1, 1)
+    assert [x.month for x in us.months][-1] == dt.date(2026, 12, 1)
+    # the mockup's steps: the month the rate changed in and the new rate
+    us_rate = [x.rate for x in us.months]
+    assert (us_rate[0], us_rate[8], us_rate[9], us_rate[12], us_rate[29], us_rate[35]) == (
+        5.4, 5.4, 4.9, 4.4, 3.6, 3.6,
+    )  # fmt: skip
+    euro_rate = [x.rate for x in euro.months]
+    assert (euro_rate[0], euro_rate[5], euro_rate[17], euro_rate[35]) == (4.0, 3.75, 2.0, 2.0)
+    # inflation ends where the mockup says: 2.6 % and 2.1 %; the US one is worked out
+    # from a price index, as with the real source
+    assert us.inflation is not None and us.inflation.value == pytest.approx(2.6)
+    assert euro.inflation is not None and euro.inflation.value == pytest.approx(2.1)
+    assert us.months[0].inflation == pytest.approx(3.05, abs=0.01)
+    assert all(x.inflation is not None for x in [*us.months, *euro.months])
+    assert us.rate is not None and (us.rate.value, us.rate.day) == (3.6, dt.date(2026, 12, 4))
+
+
+def test_the_economy_rows_are_the_mockups():
+    (block,) = demo.market("1M").economy
+    jobless, mood = block.rows
+    assert jobless.latest is not None and jobless.latest.value == pytest.approx(4.4)
+    assert mood.latest is not None and mood.latest.value == pytest.approx(71)
+    assert len(jobless.spark) == len(mood.spark) == 36
+    assert jobless.spark[0] == pytest.approx(3.9, abs=0.08)  # 3.9 with the mockup's noise
+    assert jobless.change_on_year == pytest.approx(jobless.spark[-1] - jobless.spark[-13])
+    assert mood.change_on_year == pytest.approx(mood.spark[-1] - mood.spark[-13])

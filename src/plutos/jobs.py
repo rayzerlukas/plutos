@@ -6,6 +6,8 @@
   `price_refresh` fetches prices and exchange rates from EODHD as often as the refresh
   setting says. Each runs only when its key is set (`needs`), from the scheduler
   (`plutos.schedule`) or once by hand (`python -m plutos collect ...`).
+- Step 3: `price_refresh` also takes the Market board and the sectors, and five
+  collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
 """
 
 import asyncio
@@ -19,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos import backup, runs
 from plutos.claude.client import ClaudeClient
-from plutos.collectors import eodhd, flex, overrides
+from plutos.collectors import bls, ecb, eodhd, eurostat, flex, nyfed, overrides, stats, umich
 from plutos.config import Settings
 from plutos.errors import JobError
 from plutos.runs import RunHandle
@@ -29,6 +31,20 @@ CLAUDE_CONNECTION_TEST = "claude_connection_test"
 BACKUP = "backup"
 IBKR_FLEX_REPORT = "ibkr_flex_report"
 PRICE_REFRESH = "price_refresh"
+NY_FED = "statistics_ny_fed"
+BLS = "statistics_bls"
+UMICH = "statistics_umich"
+ECB = "statistics_ecb"
+EUROSTAT = "statistics_eurostat"
+
+STATISTICS: dict[str, stats.Collector] = {
+    NY_FED: nyfed,
+    BLS: bls,
+    UMICH: umich,
+    ECB: ecb,
+    EUROSTAT: eurostat,
+}
+"""The statistics collectors: one job per office."""
 
 HTTP_TIMEOUT = 60.0
 
@@ -52,6 +68,11 @@ JOB_INFO: dict[str, JobInfo] = {
         "IBKR Flex report", "ibkr_flex", ("ibkr_flex_token", "ibkr_flex_query_id")
     ),
     PRICE_REFRESH: JobInfo("Price refresh", "eodhd", ("eodhd_api_key",)),
+    NY_FED: JobInfo("US rate (New York Fed)", stats.SOURCE),
+    BLS: JobInfo("US prices and unemployment (labour statistics office)", stats.SOURCE),
+    UMICH: JobInfo("Consumer mood (University of Michigan)", stats.SOURCE),
+    ECB: JobInfo("Euro rate (ECB)", stats.SOURCE),
+    EUROSTAT: JobInfo("Euro inflation (Eurostat)", stats.SOURCE),
 }
 
 
@@ -132,8 +153,25 @@ async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     async with ctx.http() as http:
         client = eodhd.Client(http, key, run)
         outcome = await eodhd.refresh(ctx.sessions, client, table, with_history=with_history)
-    run.result = eodhd.summary(outcome)
-    run.warning = bool(outcome.no_price or outcome.no_data)
+        market = await eodhd.refresh_market(ctx.sessions, client, with_history=with_history)
+    run.result = f"{eodhd.summary(outcome)} · {eodhd.market_summary(market)}"
+    run.warning = bool(outcome.no_price or outcome.no_data or market.nothing)
+
+
+def _statistics(collector: stats.Collector) -> Job:
+    """The job of one statistics office: ask, store what it published, say the newest."""
+
+    async def job(ctx: JobContext, run: RunHandle) -> None:
+        today = dt.datetime.now(ZoneInfo(ctx.settings.timezone)).date()
+        async with ctx.http() as http:
+            delivered = await collector.fetch(http, run, today, ctx.settings.statistics_base_url)
+        async with ctx.sessions() as session:
+            for series, observations in delivered.items():
+                await stats.store(session, series, observations)
+            await session.commit()
+        run.result = collector.summary(delivered)
+
+    return job
 
 
 JOBS: dict[str, Job] = {
@@ -141,4 +179,5 @@ JOBS: dict[str, Job] = {
     BACKUP: backup_job,
     IBKR_FLEX_REPORT: ibkr_flex_report,
     PRICE_REFRESH: price_refresh,
+    **{name: _statistics(collector) for name, collector in STATISTICS.items()},
 }

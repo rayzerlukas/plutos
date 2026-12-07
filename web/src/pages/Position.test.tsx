@@ -151,7 +151,17 @@ describe("a position", () => {
       }),
     });
     renderAt("/positions/XX0000000000", <App />);
-    expect(await screen.findByText("Nothing is held under this ISIN.")).toHaveClass("error");
+    expect(await screen.findByRole("heading", { name: "Not available" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to all positions" })).toBeInTheDocument();
+  });
+
+  it("shows the reason when the position cannot be loaded", async () => {
+    stubApi({
+      "GET /api/meta": META,
+      "GET /api/positions/{isin}": () => ({ status: 500, body: { detail: "No database." } }),
+    });
+    renderAt("/positions/US67066G1040", <App />);
+    expect(await screen.findByRole("heading", { name: "Not available" })).toBeInTheDocument();
+    expect(screen.getByText("No database.")).toHaveClass("error");
   });
 });

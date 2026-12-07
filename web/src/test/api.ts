@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import type {
   AppSettings,
+  Market,
   Meta,
   NetWorth,
   Position,
@@ -238,6 +239,142 @@ export function position(range: Position["range"]): Position {
         gain_pct: 114.3 - i * 10,
       }))
       .reverse(),
+  };
+}
+
+// The Market page on the evening of Sunday, 6 December 2026: exchanges closed on Friday,
+// Bitcoin trading, silver with a daily value only, and Brent delivered by no source.
+const QUOTE = { as_of: "2026-12-04T22:00:00+01:00", daily: false, live: false };
+
+function months<T>(value: (index: number, month: string) => T): T[] {
+  return Array.from({ length: 36 }, (_, i) =>
+    value(i, `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}-01`),
+  );
+}
+
+export function market(range: Market["range"] = "1M"): Market {
+  return {
+    as_of: "2026-12-06T22:06:00+01:00",
+    range,
+    board: [
+      {
+        id: "sp500",
+        name: "S&P 500",
+        what: "The 500 largest US companies",
+        prefix: "",
+        decimals: 0,
+        value: 6912.4,
+        change_pct: range === "1D" ? 0.62 : 0.31,
+        spark: [6890, 6850, 6912.4],
+        ...QUOTE,
+      },
+      {
+        id: "eurusd",
+        name: "EUR / USD",
+        what: "Dollars for one euro",
+        prefix: "",
+        decimals: 3,
+        value: 1.1642,
+        change_pct: -1,
+        spark: [1.176, 1.17, 1.1642],
+        ...QUOTE,
+      },
+      {
+        id: "silver",
+        name: "Silver",
+        what: "Dollars per ounce",
+        prefix: "$",
+        decimals: 2,
+        value: 36.4,
+        change_pct: -2.5,
+        spark: [37.3, 36.9, 36.4],
+        as_of: "2026-12-04T00:00:00+01:00",
+        daily: true,
+        live: false,
+      },
+      {
+        id: "brent",
+        name: "Oil (Brent)",
+        what: "Dollars per barrel",
+        prefix: "$",
+        decimals: 2,
+        value: null,
+        change_pct: null,
+        spark: [],
+        as_of: null,
+        daily: false,
+        live: false,
+      },
+      {
+        id: "bitcoin",
+        name: "Bitcoin",
+        what: "Dollars per coin",
+        prefix: "$",
+        decimals: 0,
+        value: 93196,
+        change_pct: 3.5,
+        spark: [90100, 91800, 93196],
+        as_of: "2026-12-06T22:05:00+01:00",
+        daily: false,
+        live: true,
+      },
+    ],
+    sectors: [
+      { id: "technology", name: "Technology", change_pct: 2.9 },
+      { id: "financials", name: "Financials", change_pct: 1.1 },
+      { id: "energy", name: "Energy", change_pct: -3 },
+      { id: "utilities", name: "Utilities", change_pct: null },
+    ],
+    sectors_as_of: QUOTE.as_of,
+    sectors_daily: false,
+    rates: [
+      {
+        id: "us",
+        name: "United States",
+        bank: "Federal Reserve · 8 meetings a year",
+        // the rate fell in October 2024; inflation of the last three months is not there
+        months: months((i, month) => ({
+          month,
+          rate: i < 9 ? 5.33 : 3.89,
+          inflation: i < 33 ? 3 + i / 100 : null,
+        })),
+        rate: { value: 3.89, day: "2026-12-03" },
+        inflation: { value: 3.32, day: "2026-09-01" },
+      },
+      {
+        id: "euro",
+        name: "Euro area",
+        bank: "European Central Bank · 8 meetings a year",
+        months: months((i, month) => ({ month, rate: null, inflation: i === 34 ? 3.7 : null })),
+        rate: null,
+        inflation: { value: 3.7, day: "2026-11-01" },
+      },
+    ],
+    economy: [
+      {
+        name: "United States",
+        rows: [
+          {
+            id: "unemployment",
+            label: "Unemployment",
+            what: "people looking for work",
+            unit: "percent",
+            latest: { value: 4, day: "2026-11-01" },
+            change_on_year: -0.5,
+            spark: [4.5, 4.3, 4.1, 4],
+          },
+          {
+            id: "consumer_mood",
+            label: "Consumer mood",
+            what: "survey index",
+            unit: "index",
+            latest: { value: 51.5, day: "2026-11-01" },
+            change_on_year: null,
+            spark: [50, 48, 51.5],
+          },
+        ],
+      },
+    ],
   };
 }
 

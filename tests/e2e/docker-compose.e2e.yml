@@ -1,14 +1,18 @@
 # Overlay for docker-compose.dev.yml: the same three services, plus a fake Anthropic API
-# that the worker talks to instead of the real one. Used by tests/e2e and for trying the
-# Claude connection test by hand without a real key:
+# and a fake of the statistics offices that the worker talks to instead of the real
+# ones. Used by tests/e2e and for trying the Claude connection test by hand without a
+# real key:
 #   docker compose -p plutos-e2e -f docker-compose.dev.yml -f tests/e2e/docker-compose.e2e.yml up -d
 # Paths are relative to the repository root (the directory of the first compose file).
 services:
   worker:
     environment:
       PLUTOS_ANTHROPIC_BASE_URL: http://fake-anthropic:8089
+      PLUTOS_STATISTICS_BASE_URL: http://fake-statistics:8088
     depends_on:
       fake-anthropic:
+        condition: service_healthy
+      fake-statistics:
         condition: service_healthy
 
   fake-anthropic:
@@ -23,6 +27,22 @@ services:
       - "127.0.0.1:${FAKE_ANTHROPIC_PUBLISH_PORT:-18089}:8089"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8089/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  fake-statistics:
+    image: plutos:dev  # only for its Python; the script and the recorded answers are mounted
+    pull_policy: never
+    command: ["python", "/fakes/fake_statistics.py"]
+    volumes:
+      - ./tests/e2e/fakes:/fakes:ro
+      - ./tests/unit/samples/statistics:/samples:ro
+    ports:
+      - "127.0.0.1:${FAKE_STATISTICS_PUBLISH_PORT:-18088}:8088"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health')"]
       interval: 30s
       timeout: 5s
       start_period: 30s

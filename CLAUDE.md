@@ -61,9 +61,13 @@ messages and docs are in English.
 - `plutos.jobs` – what the worker can run. A job gets a `RunHandle` and reports its
   result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
 - `plutos.collectors` – one module per source (`flex`: the IBKR Flex report, `eodhd`:
-  prices, quotes and exchange rates). Each has a parser for the source's format, a
+  prices, quotes and exchange rates for the positions, plus the Market board and the
+  sector funds; `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each,
+  on the shared parts in `stats`). Each has a parser for the source's format, a
   fetch and a store; `plutos.schedule` decides once a minute which collector is due
-  (keys set, not yet run for this moment). `overrides` reads
+  (keys set, not yet run for this moment; the statistics offices need no key).
+  A statistics collector asks through `stats.ask`, which words every failure itself,
+  and sends nothing but the request the office needs. `overrides` reads
   `config/listing_overrides.yaml`: the only way a line gets a price from another
   listing than ISIN plus held exchange gives.
 - `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
@@ -73,6 +77,9 @@ messages and docs are in English.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position
   pages from one `Portfolio` of plain values. `load` fills it from the database,
   `plutos.demo` from the mockup's sample data, so both go through the same code.
+- `plutos.market` – the same for the Market page: one `Market` of plain values (closes,
+  latest quotes, statistics series), built into the board, the sectors, rates and
+  inflation and the economy rows. The tiles and the sector names are fixed lists there.
 - `plutos.claude` – the only way to call Claude: `ClaudeClient` wraps the `anthropic`
   SDK and records model, token usage and cost of every call into the run. Prices are in
   `plutos.claude.pricing`; a model without a price is refused before it is called.
@@ -82,12 +89,15 @@ messages and docs are in English.
   same API, read only. Tests, screenshots and anything shown in public use it.
 - `web/` – the frontend. `src/api/schema.d.ts` is generated from the backend, never
   edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
-  two-point measuring) for every page; `src/styles.css` holds the mockup's colours and
-  type as variables.
+  two-point measuring) for every page; `src/components/rates.ts` is the geometry of
+  the Market page's rate plots; `src/styles.css` holds the mockup's colours and type
+  as variables.
 - `tests/unit/` – unit and database tests; `tests/unit/samples/` holds the sample
-  answers of the sources, written by hand in the real formats with a made-up account;
-  `tests/scripts/` – compose files and scripts; `tests/e2e/` – the real image in Docker
-  with a fake Anthropic API.
+  answers of the sources: IBKR's and EODHD's written by hand in the real formats with a
+  made-up account, the statistics offices' recorded from their public addresses (its
+  README says which and when); `tests/scripts/` – compose files and scripts;
+  `tests/e2e/` – the real image in Docker with a fake Anthropic API and a fake of the
+  statistics offices (`PLUTOS_STATISTICS_BASE_URL`), so the stack calls no real source.
 - `checks/` (source checks) and `parked/` belong to other work: leave them alone.
 
 ## Commands
@@ -102,6 +112,7 @@ uv run pyright
 uv run pytest tests/e2e       # needs Docker; for startup, compose, Dockerfile, worker + web
 uv run python -m plutos collect ibkr-flex   # one collector once, with the keys from Settings
 uv run python -m plutos collect prices      # (only the owner runs these: they call the real source)
+uv run python -m plutos collect us-rate     # also us-prices-and-unemployment, consumer-mood, euro-rate, euro-inflation
 
 cd web
 npm run lint && npm run typecheck && npm test

@@ -6,6 +6,8 @@
   with their `listings`, `trades`, `dividends` and `positions` as IBKR reports them,
   `prices` (daily closes), `quotes` (the latest quote), `exchange_rates` and
   `net_worth_days` (IBKR's own daily stock value in euros).
+- Step 3: `statistics` (the rate, price, unemployment and mood series of the statistics
+  offices). The Market board and the sectors are more symbols in `prices` and `quotes`.
 
 Secrets are not in the database: they live in the data directory (`plutos.secrets`).
 Money columns are exact decimals; the rules (`plutos.rules`) compute in floats for display.
@@ -268,3 +270,15 @@ class NetWorthDay(Base):
 
     day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     stocks: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+
+
+class Statistic(Base):
+    """One value of an official statistics series, as its source published it."""
+
+    __tablename__ = "statistics"
+
+    series: Mapped[str] = mapped_column(String(32), primary_key=True)
+    """Which series, e.g. `us_rate` (`plutos.collectors.stats`)."""
+    day: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    """The day the value is for; the first of the month for a monthly series."""
+    value: Mapped[Decimal] = mapped_column(Amount)

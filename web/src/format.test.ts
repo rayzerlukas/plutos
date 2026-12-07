@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarDay,
+  calendarMonth,
   cents,
   clock,
   count,
@@ -8,12 +9,16 @@ import {
   dayMonth,
   eur,
   eurShort,
+  indexValue,
   isoDay,
+  level,
   monthYear,
   pct,
   pctShort,
+  pointsChange,
   price,
   priceShort,
+  ratePct,
   share,
   signedEur,
   signedPrice,
@@ -131,5 +136,42 @@ describe("times are written in the app's time zone, not the browser's", () => {
     expect(dayAndClock(new Date("2026-12-06T21:00:00Z"), now, BERLIN)).toBe("Today 22:00");
     expect(dayAndClock(new Date("2026-12-05T04:30:00Z"), now, BERLIN)).toBe("Yesterday 05:30");
     expect(dayAndClock(new Date("2026-12-03T00:10:00Z"), now, BERLIN)).toBe("3 Dec 01:10");
+  });
+});
+
+describe("the Market page", () => {
+  it("writes a level with its own digits, and whole from a thousand up", () => {
+    expect(level(6912.4, "", 0)).toBe("6,912");
+    expect(level(592.3, "", 0)).toBe("592");
+    expect(level(1.1642, "", 3)).toBe("1.164");
+    expect(level(36.4, "$", 2)).toBe("$36.40");
+    expect(level(4318.2, "$", 2)).toBe("$4,318");
+    expect(level(93196, "$", 0)).toBe("$93,196");
+  });
+
+  it("writes a policy rate with two digits where it has them", () => {
+    expect(ratePct(3.89)).toBe("3.89%");
+    expect(ratePct(2.5)).toBe("2.5%");
+    expect(ratePct(4)).toBe("4.0%");
+  });
+
+  it("writes an index as published and a change in points", () => {
+    expect(indexValue(71)).toBe("71");
+    expect(indexValue(51.5)).toBe("51.5");
+    expect(pointsChange(0.5, "pts")).toBe("+0.5 pts");
+    expect(pointsChange(-5, "points")).toBe("−5 points");
+    expect(pointsChange(0.02, "pts")).toBe("unchanged");
+  });
+
+  it("writes the month a figure is for", () => {
+    expect(calendarMonth("2026-11-01")).toBe("Nov 2026");
+    expect(calendarMonth("2026-12-01", true)).toBe("December 2026");
+  });
+
+  it("shortens every month to three letters, September too", () => {
+    expect(calendarMonth("2026-09-01")).toBe("Sep 2026");
+    expect(calendarMonth("2026-09-01", true)).toBe("September 2026");
+    expect(calendarDay("2026-09-27")).toBe("27 Sep 2026");
+    expect(dayMonth(new Date("2026-09-27T12:00:00Z"), BERLIN)).toBe("27 Sep");
   });
 });

@@ -14,6 +14,8 @@ Pure functions over plain values, so each rule can be checked against a hand cal
 - **Added by you** is the euros spent on buys minus the euros received from sells.
 - **Paid** is the cost of the shares still held, first bought first sold, each buy at the
   exchange rate of its day and with its fees.
+- **Inflation** (step 3), where an office publishes the price index only, is the index
+  against the same month a year before. A month without one of the two has none.
 """
 
 import datetime as dt
@@ -40,6 +42,18 @@ def since(series: Series, day: dt.date) -> list[tuple[dt.date, float]]:
     """The part of a series from the last value on or before `day`."""
     i = bisect_right(series, day, key=lambda p: p[0])
     return list(series[max(i - 1, 0) :])
+
+
+def change_on_a_year(series: Series) -> list[tuple[dt.date, float]]:
+    """A monthly series against the same month a year before, in percent. A month whose
+    value a year before is missing has no change: nothing is filled in."""
+    values = dict(series)
+    out: list[tuple[dt.date, float]] = []
+    for day, value in series:
+        before = values.get(day.replace(year=day.year - 1)) if day.day == 1 else None
+        if before is not None and before > 0:
+            out.append((day, (value / before - 1) * 100))
+    return out
 
 
 def in_euros(series: Series, rates: Series | None) -> list[tuple[dt.date, float]]:

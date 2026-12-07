@@ -13,11 +13,19 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
+import { ApiError } from "./api/client";
 
 // plutos is pull only: data is fetched when a page is opened or looked at again,
-// never pushed. One retry covers a restart of the web service.
+// never pushed. One retry covers a restart of the web service; an address that does
+// not exist is not asked for twice.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 10_000 } },
+  defaultOptions: {
+    queries: {
+      retry: (failures, error) =>
+        failures < 1 && !(error instanceof ApiError && error.status === 404),
+      staleTime: 10_000,
+    },
+  },
 });
 
 const root = document.getElementById("root");

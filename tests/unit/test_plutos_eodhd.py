@@ -126,7 +126,9 @@ async def test_a_line_with_no_listing_at_all_has_no_price_and_warns(held, fake_e
     await jobs.price_refresh(ctx, run)
     assert (await listings(held))["MWK"].price_symbol is None
     assert run.warning
-    assert run.result == "7 symbols priced · no price for MWK on IBIS"
+    assert run.result == (
+        "7 symbols priced · no price for MWK on IBIS · market: 9 of 9 tiles, 11 of 11 sectors"
+    )
     assert KEY not in run.result
 
 
@@ -252,7 +254,7 @@ async def test_the_first_run_of_a_day_takes_history_the_later_ones_do_not(
     run = RunHandle(first.id, first.job)
     await jobs.price_refresh(ctx, run)
     await runs.finish(held, run)
-    assert len(fake_eodhd.paths("eod")) == 8
+    assert len(fake_eodhd.paths("eod")) == 8 + len(eodhd.BOARD) + len(eodhd.SECTORS)
 
     fake_eodhd.requests.clear()
     await jobs.price_refresh(ctx, handle())
@@ -307,3 +309,102 @@ async def test_with_nothing_held_only_the_yardstick_is_priced(sessions, fake_eod
     assert outcome.priced == 1
     assert fake_eodhd.paths("eod") == ["SPY.US", "EURUSD.FOREX"]
     assert eodhd.summary(outcome) == "1 symbol priced"
+
+
+# --- the Market page: board and sectors ---
+
+
+async def market(sessions, fake, *, with_history=True):
+    async with fake.client() as http:
+        client = eodhd.Client(http, fake.key, handle())
+        return await eodhd.refresh_market(sessions, client, with_history=with_history)
+
+
+async def test_the_board_and_the_sectors_are_stored_as_more_symbols(sessions, fake_eodhd):
+    outcome = await market(sessions, fake_eodhd)
+    assert (outcome.tiles, outcome.sectors, outcome.nothing) == (9, 11, [])
+    assert eodhd.market_summary(outcome) == "market: 9 of 9 tiles, 11 of 11 sectors"
+    async with sessions() as session:
+        last = {
+            symbol: (day, close)
+            for symbol, day, close in await session.execute(
+                select(Price.symbol, Price.day, Price.close).order_by(Price.symbol, Price.day)
+            )
+        }
+        quotes = {q.symbol: q for q in (await session.scalars(select(Quote))).all()}
+    assert set(last) == {*eodhd.BOARD.values(), eodhd.BRENT, *eodhd.SECTORS.values()}
+    assert last["GSPC.INDX"] == (dt.date(2026, 12, 4), Decimal("7297.07"))
+    assert last["EURUSD.FOREX"] == (dt.date(2026, 12, 6), Decimal("1.075"))
+    assert quotes["BTC-USD.CC"].at == dt.datetime(2026, 12, 6, 22, 47, tzinfo=dt.UTC)
+    assert quotes["BTC-USD.CC"].price == Decimal("45837.441406")
+    assert quotes["XLK.US"].price == Decimal("232.4")
+
+
+async def test_gold_and_silver_have_daily_values_only(sessions, fake_eodhd):
+    await market(sessions, fake_eodhd)
+    async with sessions() as session:
+        quoted = set((await session.scalars(select(Quote.symbol))).all())
+        gold = await session.scalar(
+            select(Price.day).where(Price.symbol == "XAUUSD.FOREX").order_by(Price.day.desc())
+        )
+    assert "XAUUSD.FOREX" not in quoted and "XAGUSD.FOREX" not in quoted
+    assert gold == dt.date(2026, 12, 6)
+
+
+async def test_brent_comes_from_the_commodities_feed_and_runs_behind(sessions, fake_eodhd):
+    await market(sessions, fake_eodhd)
+    assert fake_eodhd.paths("commodities") == ["historical/BRENT"]
+    async with sessions() as session:
+        rows = (
+            await session.execute(
+                select(Price.day, Price.close)
+                .where(Price.symbol == eodhd.BRENT)
+                .order_by(Price.day)
+            )
+        ).all()
+        quoted = set((await session.scalars(select(Quote.symbol))).all())
+    # the feed answers newest first and ends three trading days before the others
+    assert rows[-1] == (dt.date(2026, 12, 1), Decimal("98.28"))
+    assert rows[-2] == (dt.date(2026, 11, 30), Decimal("99.13"))
+    assert eodhd.BRENT not in quoted
+
+
+async def test_the_sector_funds_are_quoted_in_one_call(sessions, fake_eodhd):
+    await market(sessions, fake_eodhd)
+    calls = [r for r in fake_eodhd.requests if r.url.path.startswith("/api/real-time/")]
+    assert len(calls) == 2  # the board, then the sectors
+    asked = [calls[1].url.path.rsplit("/", 1)[1], *calls[1].url.params["s"].split(",")]
+    assert asked == list(eodhd.SECTORS.values()) and len(asked) == 11
+
+
+async def test_later_runs_of_a_day_take_quotes_only(sessions, fake_eodhd):
+    await market(sessions, fake_eodhd)
+    fake_eodhd.requests.clear()
+    outcome = await market(sessions, fake_eodhd, with_history=False)
+    assert fake_eodhd.paths("eod") == [] and fake_eodhd.paths("commodities") == []
+    assert len(fake_eodhd.paths("real-time")) == 2
+    assert (outcome.tiles, outcome.sectors, outcome.nothing) == (9, 11, [])
+
+
+async def test_a_symbol_that_delivers_nothing_is_named_and_the_run_warns(
+    sessions, fake_eodhd, tmp_path
+):
+    fake_eodhd.unknown = {"URTH.US", "BRENT", "XLE.US"}
+    run = handle()
+    await jobs.price_refresh(context(sessions, tmp_path, fake_eodhd), run)
+    assert run.warning
+    assert run.result == (
+        "1 symbol priced · market: 7 of 9 tiles, 10 of 11 sectors"
+        " · nothing delivered for URTH.US, BRENT.COMMODITY, XLE.US"
+    )
+    # nothing is tried a second way: the three have no value at all
+    async with sessions() as session:
+        stored = set((await session.scalars(select(Price.symbol))).all())
+    assert stored.isdisjoint({"URTH.US", eodhd.BRENT, "XLE.US"})
+
+    # and they are asked for again by the next run, also one that takes no history
+    fake_eodhd.requests.clear()
+    fake_eodhd.unknown = set()
+    outcome = await market(sessions, fake_eodhd, with_history=False)
+    assert fake_eodhd.paths("eod") == ["URTH.US", "XLE.US"]
+    assert outcome.nothing == [] and outcome.tiles == 9

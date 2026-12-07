@@ -39,7 +39,8 @@ async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
         "exchange_rates",
         "net_worth_days",
     }
-    assert tables == step_0 | step_1
+    step_3 = {"statistics"}  # step 2 (Bitcoin) is not built yet
+    assert tables == step_0 | step_1 | step_3
 
 
 def test_cli_commands():
@@ -49,3 +50,6 @@ def test_cli_commands():
     assert parser.parse_args(["health", "worker"]).component == "worker"
     assert parser.parse_args(["collect", "ibkr-flex"]).collector == "ibkr-flex"
     assert parser.parse_args(["collect", "prices"]).collector == "prices"
+    for office in ("us-rate", "us-prices-and-unemployment", "consumer-mood", "euro-rate",
+                   "euro-inflation"):  # fmt: skip
+        assert parser.parse_args(["collect", office]).collector == office

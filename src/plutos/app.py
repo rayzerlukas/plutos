@@ -36,7 +36,15 @@ async def _backup(settings: Settings) -> None:
     log.info("backup written", file=result.file.name, bytes=result.size, deleted=result.deleted)
 
 
-COLLECTORS = {"ibkr-flex": jobs.IBKR_FLEX_REPORT, "prices": jobs.PRICE_REFRESH}
+COLLECTORS = {
+    "ibkr-flex": jobs.IBKR_FLEX_REPORT,
+    "prices": jobs.PRICE_REFRESH,
+    "us-rate": jobs.NY_FED,
+    "us-prices-and-unemployment": jobs.BLS,
+    "consumer-mood": jobs.UMICH,
+    "euro-rate": jobs.ECB,
+    "euro-inflation": jobs.EUROSTAT,
+}
 
 
 async def _collect(settings: Settings, job: str) -> bool:
@@ -59,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     collect = sub.add_parser(
         "collect", help="run one collector once, with the keys from Settings (needs the database)"
     )
-    collect.add_argument("collector", choices=sorted(COLLECTORS))
+    collect.add_argument("collector", choices=list(COLLECTORS))
     health = sub.add_parser("health", help="exit 0 if the process is alive (health check)")
     health.add_argument("component", choices=["worker"])
     return parser

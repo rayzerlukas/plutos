@@ -62,31 +62,42 @@ ALL_KEYS = ("ibkr_flex_token", "ibkr_flex_query_id", "eodhd_api_key")
 
 
 async def queued(sessions) -> list[str]:
+    """What waits, the statistics offices left out (they have their own tests below)."""
     async with sessions() as session:
         rows = (await session.scalars(select(Run).order_by(Run.id))).all()
-    return [r.job for r in rows if r.status is RunStatus.QUEUED]
+    return [r.job for r in rows if r.status is RunStatus.QUEUED and r.job not in jobs.STATISTICS]
+
+
+async def keyed(settings, sessions, secrets, moment) -> list[str]:
+    """One look of the scheduler: the collectors it started that need a key."""
+    started = await schedule.tick(settings, sessions, secrets, moment)
+    return [job for job in started if job not in jobs.STATISTICS]
 
 
 async def test_without_keys_nothing_is_started(sessions, tmp_path):
     settings = Settings(data_dir=tmp_path)
-    assert await schedule.tick(settings, sessions, SecretStore(tmp_path), at(7, 14)) == []
+    assert await keyed(settings, sessions, SecretStore(tmp_path), at(7, 14)) == []
     # half a key pair is not enough for the broker's report
     secrets = with_keys(tmp_path, "ibkr_flex_token")
-    assert await schedule.tick(settings, sessions, secrets, at(7, 14)) == []
+    assert await keyed(settings, sessions, secrets, at(7, 14)) == []
     assert await queued(sessions) == []
 
 
 async def test_each_collector_starts_once_its_own_keys_are_set(sessions, tmp_path):
     settings = Settings(data_dir=tmp_path)
     secrets = with_keys(tmp_path, "eodhd_api_key")
-    assert await schedule.tick(settings, sessions, secrets, at(7, 14)) == [jobs.PRICE_REFRESH]
+    assert await keyed(settings, sessions, secrets, at(7, 14)) == [jobs.PRICE_REFRESH]
     secrets = with_keys(tmp_path, *ALL_KEYS)
     # prices are already waiting; the report is new
-    assert await schedule.tick(settings, sessions, secrets, at(7, 14, 1)) == [jobs.IBKR_FLEX_REPORT]
+    assert await keyed(settings, sessions, secrets, at(7, 14, 1)) == [jobs.IBKR_FLEX_REPORT]
     assert await queued(sessions) == [jobs.PRICE_REFRESH, jobs.IBKR_FLEX_REPORT]
     async with sessions() as session:
         sources = {r.job: r.source for r in (await session.scalars(select(Run))).all()}
-    assert sources == {jobs.PRICE_REFRESH: "eodhd", jobs.IBKR_FLEX_REPORT: "ibkr_flex"}
+    assert sources == {
+        jobs.PRICE_REFRESH: "eodhd",
+        jobs.IBKR_FLEX_REPORT: "ibkr_flex",
+        **dict.fromkeys(jobs.STATISTICS, "statistics"),
+    }
 
 
 async def finish_all(sessions, moment: dt.datetime, *, failed: bool = False) -> None:
@@ -104,7 +115,7 @@ async def test_a_collector_runs_once_per_moment_it_is_due(sessions, tmp_path):
     secrets = with_keys(tmp_path, *ALL_KEYS)
 
     async def tick(moment: dt.datetime) -> list[str]:
-        started = await schedule.tick(settings, sessions, secrets, moment)
+        started = await keyed(settings, sessions, secrets, moment)
         await finish_all(sessions, moment)
         return started
 
@@ -125,33 +136,53 @@ async def test_the_refresh_setting_decides_how_often_prices_run(sessions, tmp_pa
     secrets = with_keys(tmp_path, "eodhd_api_key")
     async with sessions() as session:
         await settings_store.save(session, settings_store.AppSettings(price_refresh="60min"))
-    assert await schedule.tick(settings, sessions, secrets, at(7, 14, 0)) == [jobs.PRICE_REFRESH]
+    assert await keyed(settings, sessions, secrets, at(7, 14, 0)) == [jobs.PRICE_REFRESH]
     await finish_all(sessions, at(7, 14, 0))
-    assert await schedule.tick(settings, sessions, secrets, at(7, 14, 45)) == []
-    assert await schedule.tick(settings, sessions, secrets, at(7, 15, 0)) == [jobs.PRICE_REFRESH]
+    assert await keyed(settings, sessions, secrets, at(7, 14, 45)) == []
+    assert await keyed(settings, sessions, secrets, at(7, 15, 0)) == [jobs.PRICE_REFRESH]
     await finish_all(sessions, at(7, 15, 0))
 
     async with sessions() as session:
         await settings_store.save(session, settings_store.AppSettings(price_refresh="daily"))
-    assert await schedule.tick(settings, sessions, secrets, at(7, 21, 0)) == []
-    assert await schedule.tick(settings, sessions, secrets, at(7, 22, 30)) == [jobs.PRICE_REFRESH]
+    assert await keyed(settings, sessions, secrets, at(7, 21, 0)) == []
+    assert await keyed(settings, sessions, secrets, at(7, 22, 30)) == [jobs.PRICE_REFRESH]
 
 
 async def test_a_failed_run_waits_for_the_next_moment(sessions, tmp_path):
     settings = Settings(data_dir=tmp_path)
     secrets = with_keys(tmp_path, "ibkr_flex_token", "ibkr_flex_query_id")
-    assert await schedule.tick(settings, sessions, secrets, at(7, 6)) == [jobs.IBKR_FLEX_REPORT]
+    assert await keyed(settings, sessions, secrets, at(7, 6)) == [jobs.IBKR_FLEX_REPORT]
     await finish_all(sessions, at(7, 6), failed=True)
-    assert await schedule.tick(settings, sessions, secrets, at(7, 6, 1)) == []
-    assert await schedule.tick(settings, sessions, secrets, at(7, 23)) == []
-    assert await schedule.tick(settings, sessions, secrets, at(8, 5, 30)) == [jobs.IBKR_FLEX_REPORT]
+    assert await keyed(settings, sessions, secrets, at(7, 6, 1)) == []
+    assert await keyed(settings, sessions, secrets, at(7, 23)) == []
+    assert await keyed(settings, sessions, secrets, at(8, 5, 30)) == [jobs.IBKR_FLEX_REPORT]
+
+
+async def test_the_statistics_offices_need_no_key_and_are_asked_once_a_day(sessions, tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    secrets = SecretStore(tmp_path)
+    offices = list(jobs.STATISTICS)
+    assert len(offices) == 5
+
+    async def tick(moment: dt.datetime) -> list[str]:
+        started = await schedule.tick(settings, sessions, secrets, moment)
+        await finish_all(sessions, moment)
+        return started
+
+    assert await tick(at(7, 14, 0)) == offices  # never asked before: at once
+    assert await tick(at(7, 16, 29)) == []
+    assert await tick(at(7, 16, 30)) == offices  # after the day's releases
+    assert await tick(at(7, 23, 0)) == []
+    assert await tick(at(8, 16, 30)) == offices
+    assert clock(schedule.last_daily(at(12, 9), settings.statistics_time)) == (11, 16, 30)
 
 
 async def test_demo_mode_fetches_nothing(sessions, tmp_path):
     settings = Settings(data_dir=tmp_path, demo=True)
     secrets = with_keys(tmp_path, *ALL_KEYS)
     assert await schedule.tick(settings, sessions, secrets, at(7, 14)) == []
-    assert await queued(sessions) == []
+    async with sessions() as session:
+        assert (await session.scalars(select(Run))).all() == []
 
 
 async def test_a_collector_run_by_hand_is_recorded_like_any_other(
@@ -169,8 +200,10 @@ async def test_a_collector_run_by_hand_is_recorded_like_any_other(
 
     monkeypatch.setattr(worker, "context", context)
     run = await worker.run_once(settings, jobs.PRICE_REFRESH)
-    assert (run.status, run.source, run.result) == (RunStatus.OK, "eodhd", "1 symbol priced")
-    assert run.usage == {"requests": 3}
+    assert (run.status, run.source) == (RunStatus.OK, "eodhd")
+    assert run.result == "1 symbol priced · market: 9 of 9 tiles, 11 of 11 sectors"
+    # the yardstick, the rate and their quotes; 19 histories, Brent and two quote calls
+    assert run.usage == {"requests": 3 + 19 + 1 + 2}
     assert run.started_at is not None and run.finished_at is not None
 
     # and without the key it fails in plain words, with nothing asked
