@@ -484,6 +484,10 @@ class Read(Base):
     stands in one of the two documents and its headline numbers equal EDGAR's. A row
     without a layout records that the quarter was tried and why nothing was stored, so
     it is not tried, and paid for, without end.
+
+    A read is first written from the results announcement alone (`report_accession` is
+    null) and written again once the report is filed. If that second read fails a
+    check, the first one stays.
     """
 
     __tablename__ = "reads"
@@ -492,13 +496,17 @@ class Read(Base):
     period_end: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     """The last day of the quarter the read is about."""
     results_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
-    report_accession: Mapped[str] = mapped_column(ForeignKey("filings.accession"))
-    """The two filings it was written from; their text is in `filing_texts`."""
+    report_accession: Mapped[str | None] = mapped_column(ForeignKey("filings.accession"))
+    """The filings it was written from; their text is in `filing_texts`. Without a report
+    it was written from the announcement alone."""
     layout: Mapped[dict[str, Any] | None] = mapped_column(JsonValue)
     model: Mapped[str] = mapped_column(String(64))
     written_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     """When the read was written, or last tried."""
     attempts: Mapped[int] = mapped_column(default=1)
+    """Tries from the documents named above."""
+    refresh_attempts: Mapped[int] = mapped_column(default=0)
+    """Tries to write the read again with the report that stored nothing."""
     error: Mapped[str | None] = mapped_column(Text)
     """Why the last try stored no read."""
 

@@ -68,6 +68,7 @@ describe("the Reports page", () => {
     expect(read.querySelector(".trail")).toHaveTextContent(
       "Results out 19 NovFull report filed 20 NovRead written 21 Nov, 06:00",
     );
+    expect(inside.queryByText("Full report not filed yet")).not.toBeInTheDocument();
     const verdict = inside.getByText("A record quarter on data-centre demand.");
     expect(verdict).toHaveAttribute("title", "the exact words of the document");
 
@@ -125,6 +126,20 @@ describe("the Reports page", () => {
       "Revenue rose on data-centre sales. Supply was the limit, not demand. The next quarter is guided higher.",
     );
     expect(read.querySelectorAll(".reading span[title]")).toHaveLength(3);
+  });
+
+  it("says that the full report is not filed yet for a read from the announcement", async () => {
+    stubApi({
+      ...routes(),
+      "GET /api/reports/{isin}": { ...READ, report_filed: null, report_url: null },
+    });
+    renderAt("/reports", <App />);
+    const read = await screen.findByRole("region", { name: "The read of Alpha Chips" });
+    expect(read.querySelector(".trail")).toHaveTextContent(
+      "Results out 19 NovRead written 21 Nov, 06:00Full report not filed yet",
+    );
+    expect(within(read).queryByText("Full report filed")).not.toBeInTheDocument();
+    expect(within(read).getByText("Full report not filed yet").closest("li")).toHaveClass("open");
   });
 
   it('says "Not available" for a company without a read', async () => {

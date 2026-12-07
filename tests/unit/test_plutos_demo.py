@@ -422,6 +422,25 @@ def test_sectors_and_countries_come_from_the_codes_through_the_one_table():
     assert page is not None and (page.sector, page.country) == ("Technology", "Taiwan")
 
 
+def test_one_sample_read_is_from_the_announcement_while_its_report_is_not_filed():
+    early = {
+        c.name: c.reads[0].results_day
+        for c in demo.reports_book().companies
+        if c.reads and c.reads[0].report_day is None
+    }
+    assert early == {"CrowdStrike": dt.date(2026, 12, 2)}  # out four days ago
+    out = reports.read(demo.reports_book(), "US22788C1053")
+    assert out is not None and out.available
+    assert (out.results_out, out.report_filed, out.report_url) == (
+        dt.date(2026, 12, 2),
+        None,
+        None,
+    )
+    assert out.results_url is not None
+    older = reports.read(demo.reports_book(), "US67066G1040")
+    assert older is not None and older.report_filed == dt.date(2026, 11, 19)
+
+
 # --- what the Claude jobs would have stored ---
 
 

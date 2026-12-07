@@ -911,13 +911,18 @@ def reports_book() -> report_rules.Book:
                         period_end=_quarter(i)[1],
                         results_day=day,
                         results_at=dt.datetime.combine(day, dt.time(22, 20), tzinfo=TZ),
-                        report_day=day,
+                        # the report follows within a week of the announcement
+                        report_day=day if (TODAY - day).days >= 7 else None,
                         written_at=dt.datetime.combine(
                             day + dt.timedelta(days=1), dt.time(6, 0), tzinfo=TZ
                         ),
                         layout=_sample_read(row.isin, i, revenue, margin, sample.walk[0]),
                         results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-release.htm",
-                        report_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-report.htm",
+                        report_url=(
+                            f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-report.htm"
+                            if (TODAY - day).days >= 7
+                            else None
+                        ),
                     )
                 )
         buys = sample.buys

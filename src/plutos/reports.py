@@ -88,7 +88,8 @@ class QuarterRead:
     results_day: dt.date
     results_at: dt.datetime | None
     """When the results came out (EDGAR's time of receipt), where it is known."""
-    report_day: dt.date
+    report_day: dt.date | None
+    """None for a read written from the announcement, before the report was filed."""
     written_at: dt.datetime
     layout: ReadLayout
     results_url: str | None = None
@@ -673,19 +674,23 @@ async def load(session: AsyncSession, portfolio: Portfolio, briefing: Briefing) 
         reads: list[QuarterRead] = []
         for item in stored.all():
             results = filings.get(item.results_accession)
-            report = filings.get(item.report_accession)
-            if results is None or report is None or item.layout is None:
+            report = filings.get(item.report_accession) if item.report_accession else None
+            if results is None or item.layout is None:
+                continue
+            if report is None and item.report_accession:
                 continue
             reads.append(
                 QuarterRead(
                     period_end=item.period_end,
                     results_day=results.filed,
                     results_at=results.accepted_at,
-                    report_day=report.filed,
+                    report_day=report.filed if report else None,
                     written_at=item.written_at,
                     layout=read_rules.ReadLayout.model_validate(item.layout),
                     results_url=_address(cik, results.accession, results.exhibit),
-                    report_url=_address(cik, report.accession, report.document),
+                    report_url=(
+                        _address(cik, report.accession, report.document) if report else None
+                    ),
                 )
             )
         lines = portfolio.lines_of(row.isin)

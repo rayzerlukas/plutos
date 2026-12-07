@@ -40,6 +40,10 @@ filings (`submissions_CIK….json`), its tagged values (`companyfacts_CIK….jso
 index of a filing (`index_<accession>.json`). EDGAR was never asked for them: it refuses
 a request without a real contact address. The layout follows `checks/edgar_check.py` and
 `checks/fetch_reports.py`; the optional `frame` field of a tagged value is left out.
+`early_nvda-20261117xex99-1.htm` is a results announcement for a quarter whose report
+is not filed yet. `FakeEdgar` does not serve it by itself (the name does not start with
+`document_`), so only the tests that put it in see the reads job read an announcement
+alone.
 The wider balance sheet lines of three samples (`AssetsCurrent` and `LiabilitiesCurrent`
 for `0001045810`, `CashCashEquivalentsAndShortTermInvestments` for `0001652044`,
 `ShortTermInvestments` with one quarter missing for `0000002488`) are not from that

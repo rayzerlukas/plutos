@@ -223,7 +223,7 @@ key; nothing is sent to Claude. Sample data runs none of them.
 |---|---|---|---|---|
 | Dates lookup | `dates` | Claude API key | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
 | News linking | `news-links` | Claude API key; news fetched by the news collection | ten minutes after each news collection | per item: about which positions, about the whole market or about nothing; what happened and why it matters |
-| Report reads | `reads` | Claude API key, SEC contact address; a results announcement and the quarterly report at SEC EDGAR | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | the read of a quarter in the layout of the Reports page |
+| Report reads | `reads` | Claude API key, SEC contact address; a results announcement at SEC EDGAR (the quarterly report is added once it is filed) | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | the read of a quarter in the layout of the Reports page |
 
 ```bash
 docker compose -f docker-compose.dev.yml exec worker python -m plutos collect dates
@@ -247,6 +247,14 @@ What holds for all three:
   release services are searched). The news job sends about 20 items a request. The reads job reads the latest
   quarter directly and the seven quarters before it once through the Batch API, which
   fills "Do they keep their word?".
+- A read is written as soon as the results announcement is at SEC EDGAR, from the
+  announcement alone, and written again once the quarterly report is filed (days or
+  weeks later; the report holds more, for example the largest customers and the
+  risks). Until then the Reports page says "Full report not filed yet". Which quarter
+  an announcement is about is read from its text by a rule: the one date it names that
+  lies a quarter after the last reported quarter's end. Where there is no single such
+  date, the read waits for the report. If the second read fails a check, the first one
+  stays.
 - Model, tokens and dollars of every call are recorded with the run. The System page
   shows the cost per job and day ("What it costs") against the budget of $200 a
   month.

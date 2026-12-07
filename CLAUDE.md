@@ -121,7 +121,9 @@ messages and docs are in English.
   `dates.WIRES`, then the fixed layout; no other host is searched or accepted; the
   events of the economy calendar are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
   results announcement and the quarterly report from EDGAR; directly for the latest
-  quarter, through the Batch API for the seven before). Each answer has a `Layout`
+  quarter, through the Batch API for the seven before; a read is written from the
+  announcement as soon as it is out and written again when the report follows, and a
+  second read that fails a check leaves the first). Each answer has a `Layout`
   (a pydantic model sent as JSON schema); a declined, cut-off or non-matching answer
   fails the job and stores nothing. What a rule can check is checked in code after
   the answer: a date in the past or from a foreign address becomes "not announced", a

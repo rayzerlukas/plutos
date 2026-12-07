@@ -3044,3 +3044,11 @@ h2.read-name {
 .watch-found .why {
   padding-right: 8px;
 }
+
+/* the step of a read's trail that has not happened yet (Reports) */
+
+.trail li.open i {
+  box-sizing: border-box;
+  border: 1px solid var(--muted);
+  background: transparent;
+}

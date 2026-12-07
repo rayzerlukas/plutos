@@ -301,6 +301,12 @@ function TheRead({ isin }: { isin: string }) {
                 </span>
               </li>
             ) : null}
+            {data.results_out && !data.report_filed ? (
+              <li className="open">
+                <i />
+                <span>Full report not filed yet</span>
+              </li>
+            ) : null}
           </ol>
         ) : null}
       </div>
