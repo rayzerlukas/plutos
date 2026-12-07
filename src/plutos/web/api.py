@@ -8,10 +8,12 @@ written. The frontend's TypeScript types are generated from this module's OpenAP
 
 import datetime as dt
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -31,9 +33,13 @@ from plutos import (
     runs,
     settings_store,
     system,
+    watchlist,
 )
+from plutos.collectors import eodhd
 from plutos.common.version import app_version
 from plutos.config import Settings
+from plutos.errors import JobError
+from plutos.runs import RunHandle
 from plutos.secrets import MAX_LENGTH, InvalidSecret, SecretStatus, SecretStore
 from plutos.sources import SOURCES
 
@@ -42,6 +48,8 @@ PORTFOLIO_SECONDS = 15.0
 """How long the loaded portfolio is reused: a page asks for it several times at once,
 and prices change every quarter of an hour at most."""
 NOT_HELD = "Nothing is held under this ISIN."
+NO_EODHD_KEY = "No EODHD API key is set."
+LOOKUP_TIMEOUT = 20.0
 
 Chosen = Annotated[networth.Range, Query(alias="range")]
 """The time range of a page, as the `range` query parameter."""
@@ -84,6 +92,20 @@ class PositionBriefOut(BaseModel):
     """None for something that is not a company."""
 
 
+class WatchIn(BaseModel):
+    isin: str = Field(pattern=watchlist.ISIN.pattern)
+    symbol: str = Field(pattern=eodhd.SYMBOL.pattern)
+    """The listing picked from a lookup, `SAP.XETRA`."""
+
+
+class WatchedBriefOut(BaseModel):
+    news: briefing.NewsOut
+
+
+def _lookup_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=LOOKUP_TIMEOUT, follow_redirects=False)
+
+
 def _secret_out(status: SecretStatus) -> SecretOut:
     source_names = {s.id: s.name for s in SOURCES}
     return SecretOut(
@@ -97,8 +119,13 @@ def _secret_out(status: SecretStatus) -> SecretOut:
 
 
 def create_api(
-    settings: Settings, sessions: async_sessionmaker[AsyncSession], secrets: SecretStore
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    secrets: SecretStore,
+    http: Callable[[], httpx.AsyncClient] = _lookup_client,
 ) -> APIRouter:
+    """`http` builds the client for the one thing the web process asks a source
+    itself, the ticker lookup of the watchlist; tests pass one that answers from files."""
     api = APIRouter(prefix="/api")
     tz = ZoneInfo(settings.timezone)
 
@@ -236,6 +263,91 @@ def create_api(
             read=reports.read(reads, isin),
         )
 
+    async def ask_eodhd[T](
+        detail: str, work: Callable[[AsyncSession, eodhd.Client, RunHandle], Awaitable[T]]
+    ) -> T:
+        """One question to EODHD from the web process, recorded as a run like any other.
+        The key never leaves this function: errors are worded by the collector."""
+        key = secrets.get("eodhd_api_key")
+        if not key:
+            raise HTTPException(status_code=409, detail=NO_EODHD_KEY)
+        async with sessions() as session:
+            row = await runs.start(session, jobs.TICKER_LOOKUP, eodhd.SOURCE, detail)
+        handle = RunHandle(row.id, row.job)
+        try:
+            async with http() as client, sessions() as session:
+                asked = eodhd.Client(client, key, handle, settings.eodhd_base_url)
+                answer = await work(session, asked, handle)
+        except watchlist.Refused as refused:
+            handle.result = str(refused)
+            await runs.finish(sessions, handle)
+            raise HTTPException(status_code=409, detail=str(refused)) from None
+        except JobError as error:
+            await runs.finish(sessions, handle, error=runs.describe_error(error))
+            raise HTTPException(status_code=502, detail=str(error)) from None
+        await runs.finish(sessions, handle)
+        return answer
+
+    @api.get("/watchlist")
+    async def watchlist_rows(range_: Chosen = "6M") -> watchlist.WatchlistOut:
+        return watchlist.rows(await current(), range_)
+
+    @api.get("/watchlist/lookup")
+    async def watchlist_lookup(
+        words: Annotated[str, Query(pattern=watchlist.WORDS.pattern)],
+    ) -> watchlist.LookupOut:
+        refuse_in_demo()
+
+        async def work(
+            session: AsyncSession, client: eodhd.Client, run: RunHandle
+        ) -> watchlist.LookupOut:
+            found = await watchlist.lookup(session, client, words.strip())
+            count = len(found.listings)
+            run.result = f"{count} listing{'' if count == 1 else 's'} found"
+            return found
+
+        return await ask_eodhd(words.strip(), work)
+
+    @api.post("/watchlist", status_code=201)
+    async def watchlist_add(body: WatchIn) -> watchlist.WatchlistOut:
+        refuse_in_demo()
+
+        async def work(session: AsyncSession, client: eodhd.Client, run: RunHandle) -> None:
+            name = await watchlist.add(session, client, body.isin, body.symbol)
+            run.result = f"{name} added to the watchlist"
+            # prices for it at once, not at the next moment on the clock
+            if not await runs.has_open(session, jobs.PRICE_REFRESH):
+                await runs.enqueue(session, jobs.PRICE_REFRESH, eodhd.SOURCE)
+
+        await ask_eodhd(body.symbol, work)
+        loaded.clear()
+        return watchlist.rows(await current(), "6M")
+
+    @api.delete("/watchlist/{isin}")
+    async def watchlist_remove(isin: str) -> watchlist.WatchlistOut:
+        refuse_in_demo()
+        async with sessions() as session:
+            if not await watchlist.remove(session, isin):
+                raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
+        loaded.clear()
+        return watchlist.rows(await current(), "6M")
+
+    @api.get("/watchlist/{isin}")
+    async def watched_page(isin: str, range_: Chosen = "6M") -> watchlist.WatchedOut:
+        found = watchlist.page(await current(), isin, range_)
+        if found is None:
+            raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
+        return found
+
+    @api.get("/watchlist/{isin}/brief")
+    async def watched_brief(isin: str) -> WatchedBriefOut:
+        book, brief, _ = await stored()
+        if isin not in book.watched:
+            raise HTTPException(status_code=404, detail=watchlist.NOT_WATCHED)
+        return WatchedBriefOut(
+            news=briefing.news(book, brief, isin=isin, limit=briefing.POSITION_ITEMS)
+        )
+
     @api.get("/reports")
     async def reports_page() -> reports.ReportsOut:
         _, _, reads = await stored()
@@ -344,7 +456,10 @@ async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
 
 
 def create_app(
-    settings: Settings, sessions: async_sessionmaker[AsyncSession], secrets: SecretStore
+    settings: Settings,
+    sessions: async_sessionmaker[AsyncSession],
+    secrets: SecretStore,
+    http: Callable[[], httpx.AsyncClient] = _lookup_client,
 ) -> FastAPI:
     app = FastAPI(
         title="plutos",
@@ -354,7 +469,7 @@ def create_app(
         openapi_url="/api/openapi.json",
     )
     app.add_exception_handler(RequestValidationError, _invalid_request)
-    app.include_router(create_api(settings, sessions, secrets))
+    app.include_router(create_api(settings, sessions, secrets, http))
     if (settings.web_dir / "index.html").is_file():
         mount_frontend(app, settings.web_dir)
     return app

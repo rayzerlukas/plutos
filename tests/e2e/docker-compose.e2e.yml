@@ -1,6 +1,6 @@
-# Overlay for docker-compose.dev.yml: the same three services, plus a fake Anthropic API
-# and a fake of the statistics offices that the worker talks to instead of the real
-# ones. Used by tests/e2e and for trying the Claude connection test by hand without a
+# Overlay for docker-compose.dev.yml: the same three services, plus a fake Anthropic API,
+# a fake of the statistics offices and a fake EODHD that they talk to instead of the
+# real ones. Used by tests/e2e and for trying the Claude connection test by hand without a
 # real key:
 #   docker compose -p plutos-e2e -f docker-compose.dev.yml -f tests/e2e/docker-compose.e2e.yml up -d
 # Paths are relative to the repository root (the directory of the first compose file).
@@ -9,10 +9,20 @@ services:
     environment:
       PLUTOS_ANTHROPIC_BASE_URL: http://fake-anthropic:8089
       PLUTOS_STATISTICS_BASE_URL: http://fake-statistics:8088
+      PLUTOS_EODHD_BASE_URL: http://fake-eodhd:8087/api
     depends_on:
       fake-anthropic:
         condition: service_healthy
       fake-statistics:
+        condition: service_healthy
+      fake-eodhd:
+        condition: service_healthy
+
+  web:  # asks EODHD itself for the ticker lookup of the watchlist
+    environment:
+      PLUTOS_EODHD_BASE_URL: http://fake-eodhd:8087/api
+    depends_on:
+      fake-eodhd:
         condition: service_healthy
 
   fake-anthropic:
@@ -43,6 +53,24 @@ services:
       - "127.0.0.1:${FAKE_STATISTICS_PUBLISH_PORT:-18088}:8088"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  fake-eodhd:
+    image: plutos:dev  # only for its Python; the script and the sample answers are mounted
+    pull_policy: never
+    command: ["python", "/fakes/fake_eodhd.py"]
+    environment:
+      FAKE_EODHD_KEY: ${FAKE_EODHD_KEY:-eodhd-e2e-made-up-key-0002}
+    volumes:
+      - ./tests/e2e/fakes:/fakes:ro
+      - ./tests/unit/samples/eodhd:/samples:ro
+    ports:
+      - "127.0.0.1:${FAKE_EODHD_PUBLISH_PORT:-18087}:8087"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8087/health')"]
       interval: 30s
       timeout: 5s
       start_period: 30s

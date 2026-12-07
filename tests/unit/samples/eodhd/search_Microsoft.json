@@ -1,0 +1,38 @@
+[
+ {
+  "Code": "MSFT",
+  "Exchange": "US",
+  "Name": "Microsoft Corporation",
+  "Type": "Common Stock",
+  "Country": "USA",
+  "Currency": "USD",
+  "ISIN": "US5949181045",
+  "previousClose": 480.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "MSF",
+  "Exchange": "XETRA",
+  "Name": "Microsoft Corporation",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US5949181045",
+  "previousClose": 443.0,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ },
+ {
+  "Code": "MSF",
+  "Exchange": "F",
+  "Name": "Microsoft Corporation",
+  "Type": "Common Stock",
+  "Country": "Germany",
+  "Currency": "EUR",
+  "ISIN": "US5949181045",
+  "previousClose": 442.9,
+  "previousCloseDate": "2026-12-04",
+  "isPrimary": false
+ }
+]

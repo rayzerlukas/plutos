@@ -8,10 +8,11 @@ model costs five times as much). The vendor's own ticker tags are not passed on:
 name every company an item mentions, and the point of the job is to tell a subject from
 a passing mention.
 
-The job gets no tools, only the items and the list of what is held. The answer has the
-fixed layout `Answer` and is checked here before anything is stored (`check`): every
-item of the chunk answered exactly once, and only tickers that are held. A chunk whose
-answer was declined or does not pass stores nothing; its items wait for the next run.
+The job gets no tools, only the items and the list of what is held or watched. The
+answer has the fixed layout `Answer` and is checked here before anything is stored
+(`check`): every item of the chunk answered exactly once, and only tickers of the list.
+A chunk whose answer was declined or does not pass stores nothing; its items wait for
+the next run.
 """
 
 import datetime as dt
@@ -61,7 +62,7 @@ class Answer(Layout):
 
 SYSTEM = """\
 You sort news items for the page of a private investor. You get the positions held \
-(ticker, name, kind) and a list of news items (id, date, title, text). Decide for each \
+or watched (ticker, name, kind) and a list of news items (id, date, title, text). Decide for each \
 item, from the item alone:
 
 - about: the tickers of the positions the item is really about. That is the case when \
@@ -103,7 +104,8 @@ def content(items: list[Item], held: list[Holding]) -> str:
         }
         for item in items
     ]
-    return f"Positions held:\n{positions}\n\nNews items:\n{json.dumps(rows, ensure_ascii=False)}"
+    items_json = json.dumps(rows, ensure_ascii=False)
+    return f"Positions held or watched:\n{positions}\n\nNews items:\n{items_json}"
 
 
 @dataclass(frozen=True)
@@ -125,7 +127,7 @@ def check(answer: Answer, ids: list[int], tickers: set[str]) -> dict[int, Decisi
     for verdict in answer.items:
         about = tuple(dict.fromkeys(t.strip().upper() for t in verdict.about))
         if not set(about) <= tickers:
-            raise NoMatch("Claude linked a news item to a ticker that is not held.")
+            raise NoMatch("Claude linked a news item to a ticker that is not on the list.")
         if about:
             scope, topic = NewsScope.POSITIONS, None
         elif verdict.everything == "yes":
@@ -189,7 +191,7 @@ async def run_job(
     """Decide about the waiting items, chunk by chunk."""
     outcome = Outcome()
     async with sessions() as session:
-        held = [h for h in await holdings.held(session) if h.ticker]
+        held = [h for h in await holdings.followed(session) if h.ticker]
         waiting = await _waiting(session, now)
     isin_of = {h.ticker: h.isin for h in held if h.ticker}
     last_error: ClaudeError | None = None

@@ -11,6 +11,7 @@ import type {
   ComingUp,
   FigureRow,
   Figures,
+  Lookup,
   Market,
   Meta,
   NetWorth,
@@ -21,6 +22,8 @@ import type {
   Reports,
   Secret,
   System,
+  Watched,
+  Watchlist,
 } from "../api/client";
 
 type Answer = { status?: number; body: unknown };
@@ -922,6 +925,90 @@ export const REPORTS: Reports = {
       cells: [null, null, null, null, null, null, null, null],
       kept: 0,
       judged: 0,
+    },
+  ],
+};
+
+// --- the watchlist ---
+
+export const NO_WATCHLIST: Watchlist = { range: "6M", rows: [] };
+
+export function watchlist(range: Watchlist["range"] = "6M"): Watchlist {
+  return {
+    range,
+    rows: [
+      {
+        isin: "US0000000009",
+        name: "Gamma Software",
+        ticker: "GMS",
+        exchange: "United States",
+        kind: "company",
+        change_pct: range === "1M" ? -2 : 12.5,
+        spark: [100, 104, 103, 112.5],
+      },
+      {
+        isin: "DE0000000008",
+        name: "Delta Fund",
+        ticker: "DLF",
+        exchange: "Xetra",
+        kind: "fund",
+        change_pct: null,
+        spark: [],
+      },
+    ],
+  };
+}
+
+export function watched(range: Watched["range"] = "6M"): Watched {
+  return {
+    range,
+    isin: "US0000000009",
+    name: "Gamma Software",
+    ticker: "GMS",
+    exchange: "United States",
+    kind: "company",
+    added: "2026-11-15",
+    price: 112.5,
+    priced_from: "GMS.US",
+    intraday: false,
+    points: [
+      { t: "2026-06-08T00:00:00+02:00", value: 100 },
+      { t: "2026-09-08T00:00:00+02:00", value: 104 },
+      { t: "2026-12-04T22:00:00+01:00", value: 112.5 },
+    ],
+    change_pct: 12.5,
+  };
+}
+
+export const LOOKUP: Lookup = {
+  words: "EPS",
+  listings: [
+    {
+      symbol: "EPS.XETRA",
+      ticker: "EPS",
+      name: "Epsilon AG",
+      exchange: "Xetra",
+      currency: "EUR",
+      isin: "DE0000000007",
+      why_not: null,
+    },
+    {
+      symbol: "GMS.US",
+      ticker: "GMS",
+      name: "Gamma Software",
+      exchange: "United States",
+      currency: "USD",
+      isin: "US0000000009",
+      why_not: "On the watchlist",
+    },
+    {
+      symbol: "EPS.TO",
+      ticker: "EPS",
+      name: "Epsilon Mines",
+      exchange: "TO",
+      currency: "CAD",
+      isin: "CA0000000006",
+      why_not: "Exchange not covered",
     },
   ],
 };

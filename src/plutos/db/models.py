@@ -17,6 +17,7 @@
 - Step 4: what SEC EDGAR delivers. `company_figures` (one value per company, figure and
   quarter, with the tag and the filing it came from) and `filings` (results
   announcements, reports and insider filings). `instruments` holds the EDGAR number.
+- Step 6: `watchlist` (what the owner watches without holding it).
 
 Secrets are not in the database: they live in the data directory (`plutos.secrets`).
 Money columns are exact decimals; the rules (`plutos.rules`) compute in floats for display.
@@ -191,6 +192,23 @@ class Listing(Base):
     """The EODHD listing the price is taken from; null means "no price"."""
     price_from: Mapped[str | None] = mapped_column(String(16))
     """How `price_symbol` was found: `isin` (ISIN and exchange) or `override` (the list)."""
+
+
+class Watched(Base):
+    """Something the owner watches without holding it: one listing of an instrument,
+    priced like a held one. It never counts into net worth."""
+
+    __tablename__ = "watchlist"
+
+    isin: Mapped[str] = mapped_column(ForeignKey("instruments.isin"), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    """The EODHD listing the owner picked, e.g. `SAP.XETRA`."""
+    exchange: Mapped[str] = mapped_column(String(16))
+    """EODHD's code of that listing's exchange, e.g. `XETRA`."""
+    currency: Mapped[str] = mapped_column(String(3))
+    added_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Trade(Base):

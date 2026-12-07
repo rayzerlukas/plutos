@@ -1,0 +1,20 @@
+[
+ {
+  "date": "2026-12-06T09:30:00",
+  "title": "Microsoft raises the prices of its office software for companies",
+  "content": "Microsoft said on Sunday it would raise the prices of its office software for companies by a tenth from April. Every detail in this item is made up.",
+  "link": "https://news.example.com/2026/12/06/office-prices",
+  "symbols": [
+   "MSFT.US"
+  ],
+  "tags": [
+   "SOFTWARE"
+  ],
+  "sentiment": {
+   "polarity": 0.2,
+   "neg": 0.0,
+   "neu": 0.9,
+   "pos": 0.1
+  }
+ }
+]

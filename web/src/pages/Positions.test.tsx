@@ -2,10 +2,11 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../App";
-import { META, positions, renderAt, stubApi } from "../test/api";
+import { META, NO_WATCHLIST, positions, renderAt, stubApi } from "../test/api";
 
 const routes = () => ({
   "GET /api/meta": META,
+  "GET /api/watchlist": NO_WATCHLIST,
   "GET /api/positions": (_: unknown, url: URL) => ({
     body: positions(url.searchParams.get("range") as "6M"),
   }),
@@ -25,7 +26,10 @@ describe("Positions", () => {
     expect(await screen.findByText("Not available")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Positions" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /Time range/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+    // only the watchlist is there: something can be watched before anything is held
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Watchlist",
+    ]);
   });
 
   it("counts the positions and follows the chosen range", async () => {

@@ -6,6 +6,7 @@ import { RangeButtons } from "../components/RangeButtons";
 import { Sparkline } from "../components/Sparkline";
 import { FILLS, fillOf, shadeOf } from "../components/shades";
 import { squarify } from "../components/treemap";
+import { Watchlist } from "../components/Watchlist";
 import { eur, pct, share, signedEur } from "../format";
 import { HEADS, RANGES, WORDS } from "../ranges";
 
@@ -44,6 +45,7 @@ export function Positions() {
         </section>
       ) : null}
       {data?.available ? <Plots data={data} /> : null}
+      {data ? <Watchlist range={range} /> : null}
     </>
   );
 }

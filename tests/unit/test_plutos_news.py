@@ -130,7 +130,7 @@ def test_an_item_is_about_positions_about_everything_or_about_nothing():
         ([verdict(1)], "every news item exactly once"),  # one left out
         ([verdict(1), verdict(1)], "every news item exactly once"),  # one twice
         ([verdict(1), verdict(2), verdict(7)], "every news item exactly once"),  # one invented
-        ([verdict(1, ["MSFT"], what="a", why="b"), verdict(2)], "not held"),
+        ([verdict(1, ["MSFT"], what="a", why="b"), verdict(2)], "not on the list"),
         ([verdict(1, ["NVDA"], what="It rose."), verdict(2)], "what happened or why"),
         ([verdict(1, [], "yes", "none", "a", "b"), verdict(2)], "no topic"),
     ],
@@ -309,7 +309,7 @@ async def test_a_link_to_something_that_is_not_held_stores_nothing(
 ):
     await collect(sessions, fake_eodhd)
     desk.by_title[ROUND_UP] = {"about": ["MSFT"], "what": "Shares rose.", "why": "It rose too."}
-    with pytest.raises(NoMatch, match="not held"):
+    with pytest.raises(NoMatch, match="not on the list"):
         await judge(sessions, fake_anthropic(desk))
     assert await links(sessions) == {}
     assert all(row.judged_at is None for row in (await items(sessions)).values())

@@ -9,7 +9,8 @@ recommends.
 - The look: [design/mockup/](design/mockup/)
 - Rules for working in this repository: [CLAUDE.md](CLAUDE.md)
 
-Built so far: steps 0, 1, 3, 4 and 5 (step 2, Bitcoin, waits for the node).
+Built so far: steps 0, 1, 3, 4 and 5 and two parts of step 6 (step 2, Bitcoin, waits
+for the node).
 
 - Step 0, the foundations: the shell with its navigation, the line chart, the Settings
   page (keys of the sources), the System page (sources and runs) and the plumbing for
@@ -43,6 +44,11 @@ Built so far: steps 0, 1, 3, 4 and 5 (step 2, Bitcoin, waits for the node).
   Market, the next report date, the read, the outlook and the connected positions on
   the page of one position, and the Reports page. Every job has a switch in Settings
   and is off until the owner switches it on; see "Claude jobs" below.
+- Step 6, two parts of it: the watchlist (a listing is found by ticker or name at
+  EODHD, picked and watched; it gets prices, news and a page of its own, and never
+  counts into net worth) and the check that a backup can be played back; see
+  "Watchlist" and "Backups" below. Still open in step 6: the phone layout and the
+  public demo.
 
 Without keys the pages say "Not available", except for the statistics on the Market
 page, which the worker fetches by itself; with sample data the pages show the mockup's
@@ -90,9 +96,9 @@ no key, so their collectors run from the first start.
 | Collector | Command | Needs | When |
 |---|---|---|---|
 | IBKR Flex report (positions, trades, dividends, daily stock value) | `ibkr-flex` | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
-| Price refresh (closes, latest prices and exchange rates for the positions; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
+| Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
 | Filings check (SEC EDGAR: for every company held, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
-| News collection (EODHD: the newest items filed under every ticker held) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
+| News collection (EODHD: the newest items filed under every ticker held or watched) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
 | US rate (New York Fed: the effective federal funds rate) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
 | US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
 | Consumer mood (University of Michigan: the final monthly index) | `consumer-mood` | nothing | the same |
@@ -141,6 +147,40 @@ available", and so does the whole "Key figures" card for a fund or for a company
 files no tagged quarterly figures. Figures are shown for single quarters in the
 currency the company reports in; a company's size is its market value in dollars
 (share price times shares outstanding).
+
+## Watchlist
+
+The card "Watchlist" on the Positions page takes a ticker or a name. "Look up" asks
+EODHD's search once and lists what it found; a listing can be added when it is a share
+or a fund, has an ISIN at EODHD and trades on an exchange plutos has prices for (the
+United States, Xetra, Frankfurt, Paris, Amsterdam, Brussels, London, Zurich, Milan,
+Madrid, Stockholm, Vienna). Every other listing is shown with the reason it cannot be
+added. Needs the EODHD API key; each lookup and each add is a run on the System page
+("Ticker lookup"). This is the one place where the web service asks a source itself.
+
+A watched listing gets prices with the next price refresh (one is queued at once), a
+row with its change over the chosen range, and a page of its own with the price in
+euros, the price chart and its news. It has no buys, no value and no share of net
+worth. "Remove" takes it off the list; what was fetched for it stays. Something
+watched that is bought later shows as a position and no longer on the watchlist.
+
+## Backups
+
+The worker writes a backup of the database into the data directory every day at 03:00
+(`PLUTOS_BACKUP_TIME`): `backups/plutos-YYYY-MM-DD.dump`. Every backup of the last 7
+days and the Sunday backups of the last 35 days are kept.
+
+That a backup can be played back is checked by doing it:
+
+```bash
+docker compose -f docker-compose.dev.yml exec worker python -m plutos check-backup
+```
+
+The command writes today's backup, restores that file into an empty database next to
+the real one (`plutos_restore_check`), compares the two table by table (the number of
+rows and a fingerprint of every row), prints the result and removes the empty database
+again. It ends with an error if a table is missing or differs, and it is on the System
+page as "Backup check". The real database is only read.
 
 ## Claude jobs
 
@@ -192,7 +232,7 @@ export PLUTOS_TEST_DATABASE_URL=postgresql+asyncpg://plutos:plutos@localhost:544
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
-uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API and fake statistics offices
+uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API, fake statistics offices and a fake EODHD
 ```
 
 ```bash
@@ -220,7 +260,9 @@ IBKR, EODHD and SEC EDGAR are written by hand in the sources' formats, with a ma
 account and numbers; those of the statistics offices are their real public answers,
 recorded once. The Claude jobs are tested with a fake client that returns
 hand-written answers, and the Docker tests check that a fresh start and a start with
-every switch off send nothing to the Claude API.
+every switch off send nothing to the Claude API. The Docker tests also watch a
+listing against a fake EODHD that answers from the same samples, and run the backup
+check on the database they filled.
 Settings of the processes are listed in [.env.example](.env.example).
 
 ## Layout

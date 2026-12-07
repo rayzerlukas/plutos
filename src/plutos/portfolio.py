@@ -89,6 +89,21 @@ class Line:
         return EXCHANGE_NAMES.get(self.exchange, self.exchange)
 
 
+@dataclass(frozen=True)
+class Watch:
+    """Something on the watchlist: one listing the owner picked, not held."""
+
+    isin: str
+    name: str
+    kind: Kind
+    symbol: str
+    """The EODHD listing, e.g. `SAP.XETRA`: prices and the chart come from it."""
+    exchange: str
+    """EODHD's code of the listing's exchange."""
+    currency: str
+    added: dt.date
+
+
 def line_key(isin: str, exchange: str, currency: str) -> str:
     return f"{isin}/{exchange}/{currency}"
 
@@ -120,6 +135,8 @@ class Portfolio:
     """Prices during today by symbol, where they are known (the sample data has them)."""
     shares_outstanding: dict[str, float] = field(default_factory=dict)
     """The latest number of shares a company has out, by ISIN (from its reports)."""
+    watched: dict[str, Watch] = field(default_factory=dict)
+    """The watchlist by ISIN, without what is held. It never counts into net worth."""
 
     @property
     def day(self) -> dt.date:
@@ -452,7 +469,13 @@ def _range_prices(
     listing = portfolio.chart_listing(isin)
     if listing is None:
         return [], False
-    symbol, currency = listing
+    return listing_prices(portfolio, *listing, range_, whole=whole)
+
+
+def listing_prices(
+    portfolio: Portfolio, symbol: str, currency: str, range_: Range, *, whole: bool = False
+) -> tuple[list[tuple[dt.datetime, float]], bool]:
+    """One listing's price in euros over a range, and whether it is by the minute."""
     if range_ == "1D" and portfolio.today.get(symbol):
         rate = portfolio.rate(currency, portfolio.day)
         if rate is not None:
@@ -464,6 +487,8 @@ def _range_prices(
     if start is None and not whole:
         start = _first_day(portfolio)
     chosen = series if start is None else rules.since(series, start)
+    if not chosen:
+        return [], False
     out = [(midnight(day, portfolio.tz), value) for day, value in chosen]
     quote = portfolio.quotes.get(symbol)
     if quote is not None and chosen[-1][0] == quote[0].astimezone(portfolio.tz).date():
@@ -786,8 +811,21 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
     for dividend in (await session.scalars(select(models.Dividend))).all():
         portfolio.dividends.append((dividend.day, float(dividend.amount * dividend.fx_to_eur)))
 
+    watched = await session.execute(
+        select(models.Watched, models.Instrument)
+        .join(models.Instrument, models.Instrument.isin == models.Watched.isin)
+        .order_by(models.Watched.added_at, models.Watched.isin)
+    )
+    for watch, paper in watched:
+        if watch.isin not in open_isins:  # what is held is a position, not a watched line
+            portfolio.watched[watch.isin] = Watch(
+                watch.isin, paper.name, paper.kind, watch.symbol, watch.exchange,
+                watch.currency, watch.added_at.astimezone(tz).date(),
+            )  # fmt: skip
+
     symbols = {line.price_symbol for line in portfolio.lines if line.price_symbol}
     symbols |= {p.main_symbol for p in portfolio.papers.values() if p.main_symbol}
+    symbols |= {w.symbol for w in portfolio.watched.values()}
     closes: dict[str, list[tuple[dt.date, float]]] = defaultdict(list)
     adjusted: list[tuple[dt.date, float]] = []
     wanted = [*symbols, eodhd.YARDSTICK]

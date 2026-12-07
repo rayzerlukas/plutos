@@ -329,6 +329,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watchlist Rows */
+        get: operations["watchlist_rows_api_watchlist_get"];
+        put?: never;
+        /** Watchlist Add */
+        post: operations["watchlist_add_api_watchlist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watchlist Lookup */
+        get: operations["watchlist_lookup_api_watchlist_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/{isin}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watched Page */
+        get: operations["watched_page_api_watchlist__isin__get"];
+        put?: never;
+        post?: never;
+        /** Watchlist Remove */
+        delete: operations["watchlist_remove_api_watchlist__isin__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/watchlist/{isin}/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watched Brief */
+        get: operations["watched_brief_api_watchlist__isin__brief_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -405,6 +475,23 @@ export interface components {
             source_url: string | null;
             /** Time */
             time: string | null;
+        };
+        /** Candidate */
+        Candidate: {
+            /** Currency */
+            currency: string;
+            /** Exchange */
+            exchange: string;
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /** Symbol */
+            symbol: string;
+            /** Ticker */
+            ticker: string;
+            /** Why Not */
+            why_not: string | null;
         };
         /** Change */
         Change: {
@@ -676,6 +763,13 @@ export interface components {
             day: string;
             /** Value */
             value: number;
+        };
+        /** LookupOut */
+        LookupOut: {
+            /** Listings */
+            listings: components["schemas"]["Candidate"][];
+            /** Words */
+            words: string;
         };
         /** MarketOut */
         MarketOut: {
@@ -1365,6 +1459,75 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** WatchIn */
+        WatchIn: {
+            /** Isin */
+            isin: string;
+            /** Symbol */
+            symbol: string;
+        };
+        /** WatchRow */
+        WatchRow: {
+            /** Change Pct */
+            change_pct: number | null;
+            /** Exchange */
+            exchange: string;
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["Kind"];
+            /** Name */
+            name: string;
+            /** Spark */
+            spark: number[];
+            /** Ticker */
+            ticker: string;
+        };
+        /** WatchedBriefOut */
+        WatchedBriefOut: {
+            news: components["schemas"]["NewsOut"];
+        };
+        /** WatchedOut */
+        WatchedOut: {
+            /**
+             * Added
+             * Format: date
+             */
+            added: string;
+            /** Change Pct */
+            change_pct: number | null;
+            /** Exchange */
+            exchange: string;
+            /** Intraday */
+            intraday: boolean;
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["Kind"];
+            /** Name */
+            name: string;
+            /** Points */
+            points: components["schemas"]["plutos__portfolio__PricePoint"][];
+            /** Price */
+            price: number | null;
+            /** Priced From */
+            priced_from: string;
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Ticker */
+            ticker: string;
+        };
+        /** WatchlistOut */
+        WatchlistOut: {
+            /**
+             * Range
+             * @enum {string}
+             */
+            range: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            /** Rows */
+            rows: components["schemas"]["WatchRow"][];
+        };
         /** WordOut */
         WordOut: {
             /**
@@ -1940,6 +2103,196 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemOut"];
+                };
+            };
+        };
+    };
+    watchlist_rows_api_watchlist_get: {
+        parameters: {
+            query?: {
+                range?: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_add_api_watchlist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_lookup_api_watchlist_lookup_get: {
+        parameters: {
+            query: {
+                words: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watched_page_api_watchlist__isin__get: {
+        parameters: {
+            query?: {
+                range?: "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
+            };
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_remove_api_watchlist__isin__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watched_brief_api_watchlist__isin__brief_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                isin: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchedBriefOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

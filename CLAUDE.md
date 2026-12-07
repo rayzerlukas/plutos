@@ -66,7 +66,8 @@ messages and docs are in English.
   result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
 - `plutos.collectors` – one module per source (`flex`: the IBKR Flex report, `eodhd`:
   prices, quotes and exchange rates for the positions, plus the Market board and the
-  sector funds, and as a run of its own the news filed under the tickers held; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
+  sector funds, and as a run of its own the news filed under the tickers held or
+  watched, and the search by ticker or name for the watchlist; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
   `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each, on the
   shared parts in `stats`). Each has a parser for the source's format, a
   fetch and a store; `plutos.schedule` decides once a minute which collector is due
@@ -87,6 +88,15 @@ messages and docs are in English.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position
   pages from one `Portfolio` of plain values. `load` fills it from the database,
   `plutos.demo` from the mockup's sample data, so both go through the same code.
+- `plutos.watchlist` – what is watched without being owned: the lookup at EODHD (which
+  listings can be added is decided by kind and exchange, with the reason shown for the
+  rest), add, remove, and the watchlist rows and the page of one watched listing, built
+  from `Portfolio.watched`. Something watched gets prices and news like a position, has
+  no buys and no value, and never counts into net worth. The lookup and the add are the
+  one place where the web process asks a source itself; each is recorded as a run.
+- `plutos.backup` – the daily backup and `check`, which restores today's backup into
+  an empty database, compares every table and removes the copy
+  (`python -m plutos check-backup`).
 - `plutos.figures` – the "Key figures" card of a company: one `Company` of plain values
   (quarters per figure, prices, dividends received), built into the six blocks with the
   latest quarter, the change on a year before or the 5-year average, and the trend.
@@ -132,8 +142,10 @@ messages and docs are in English.
   answers of the sources: IBKR's, EODHD's and SEC EDGAR's written by hand in the real
   formats with a made-up account and made-up figures, the statistics offices' recorded from their public addresses (its
   README says which and when); `tests/scripts/` – compose files and scripts;
-  `tests/e2e/` – the real image in Docker with a fake Anthropic API and a fake of the
-  statistics offices (`PLUTOS_STATISTICS_BASE_URL`), so the stack calls no real source.
+  `tests/e2e/` – the real image in Docker with a fake Anthropic API, a fake of the
+  statistics offices (`PLUTOS_STATISTICS_BASE_URL`) and a fake EODHD
+  (`PLUTOS_EODHD_BASE_URL`, answering from the unit samples), so the stack calls no
+  real source. Set no key there for a source without a fake.
   The Claude jobs are tested with a fake client and hand-written answers
   (`tests/unit/test_plutos_claude_jobs.py`, `test_plutos_dates.py`,
   `test_plutos_news.py`, `test_plutos_reads.py`); the e2e tests check that a fresh
@@ -156,6 +168,8 @@ uv run python -m plutos collect filings     # SEC EDGAR, with the contact addres
 uv run python -m plutos collect us-rate     # also us-prices-and-unemployment, consumer-mood, euro-rate, euro-inflation
 uv run python -m plutos collect news        # EODHD news; and the Claude jobs: dates, news-links, reads
                                             # (each stops at once while its switch in Settings is off)
+docker compose -f docker-compose.dev.yml exec worker python -m plutos check-backup
+                                            # restores today's backup into an empty database and compares
 
 cd web
 npm run lint && npm run typecheck && npm test

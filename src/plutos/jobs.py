@@ -16,6 +16,12 @@
   With its switch off a job is never scheduled, and started by hand it stops before it
   reads the key or builds a client: nothing is sent to Claude. Ahead of every request
   the monthly cap is checked (`plutos.claude.budget`). Demo mode runs none of them.
+- Step 6: `ticker_lookup` is not a job of the worker. It is the record of a lookup the
+  owner started on the Positions page to add something to the watchlist: the web process
+  asks EODHD itself, because the answer goes straight back to the page
+  (`plutos.watchlist`). `price_refresh` and `news_collect` take what is watched along.
+  `backup_check` is the record of `python -m plutos check-backup`, which restores
+  today's backup into an empty database and compares the two (`plutos.backup.check`).
 """
 
 import asyncio
@@ -49,10 +55,12 @@ from plutos.secrets import SecretStore
 
 CLAUDE_CONNECTION_TEST = "claude_connection_test"
 BACKUP = "backup"
+BACKUP_CHECK = "backup_check"
 IBKR_FLEX_REPORT = "ibkr_flex_report"
 PRICE_REFRESH = "price_refresh"
 FILINGS_CHECK = "filings_check"
 NEWS_COLLECT = "news_collect"
+TICKER_LOOKUP = "ticker_lookup"
 DATES_LOOKUP = "dates_lookup"
 NEWS_LINK = "news_link"
 REPORT_READS = reads.JOB
@@ -92,12 +100,14 @@ class JobInfo:
 JOB_INFO: dict[str, JobInfo] = {
     CLAUDE_CONNECTION_TEST: JobInfo("Claude connection test", "claude", ("anthropic_api_key",)),
     BACKUP: JobInfo("Database backup", None),
+    BACKUP_CHECK: JobInfo("Backup check", None),
     IBKR_FLEX_REPORT: JobInfo(
         "IBKR Flex report", "ibkr_flex", ("ibkr_flex_token", "ibkr_flex_query_id")
     ),
     PRICE_REFRESH: JobInfo("Price refresh", "eodhd", ("eodhd_api_key",)),
     FILINGS_CHECK: JobInfo("Filings check", edgar.SOURCE, ("sec_contact",)),
     NEWS_COLLECT: JobInfo("News collection", eodhd.SOURCE, ("eodhd_api_key",), "news_job"),
+    TICKER_LOOKUP: JobInfo("Ticker lookup", eodhd.SOURCE, ("eodhd_api_key",)),
     DATES_LOOKUP: JobInfo("Dates lookup", "claude", ("anthropic_api_key",), "dates_job"),
     NEWS_LINK: JobInfo("News linking", "claude", ("anthropic_api_key",), "news_job"),
     REPORT_READS: JobInfo(
@@ -186,7 +196,7 @@ async def price_refresh(ctx: JobContext, run: RunHandle) -> None:
     async with ctx.sessions() as session:
         with_history = not await runs.succeeded_since(session, PRICE_REFRESH, midnight)
     async with ctx.http() as http:
-        client = eodhd.Client(http, key, run)
+        client = eodhd.Client(http, key, run, ctx.settings.eodhd_base_url)
         outcome = await eodhd.refresh(ctx.sessions, client, table, with_history=with_history)
         market = await eodhd.refresh_market(ctx.sessions, client, with_history=with_history)
     run.result = f"{eodhd.summary(outcome)} · {eodhd.market_summary(market)}"
@@ -211,7 +221,8 @@ async def filings_check(ctx: JobContext, run: RunHandle) -> None:
 async def news_collect(ctx: JobContext, run: RunHandle) -> None:
     (key,) = ctx.need(NEWS_COLLECT)
     async with ctx.http() as http:
-        outcome = await eodhd.collect_news(ctx.sessions, eodhd.Client(http, key, run))
+        client = eodhd.Client(http, key, run, ctx.settings.eodhd_base_url)
+        outcome = await eodhd.collect_news(ctx.sessions, client)
     run.result = eodhd.news_summary(outcome)
 
 
