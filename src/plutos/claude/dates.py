@@ -3,15 +3,16 @@
 For every date there are two requests on the cheapest model (docs/build-plan.md,
 "Which model for which job"):
 
-1. A search with the API's web search tool, restricted to the organisation's own site.
-   For a company that is the site SEC EDGAR names for it; for the calendar the sites of
-   the central banks and statistics offices in `EVENTS`.
+1. A search with the API's web search tool, restricted to the sites a date may come
+   from. For a company that is the site SEC EDGAR names for it and the three release
+   services in `WIRES`, where companies publish their own releases; for the calendar
+   the site of the central bank or statistics office in `EVENTS`, and nothing else.
 2. A request without tools that puts the finding into the fixed layout `DateAnswer`:
    an announced date with the address it stands on, or "not announced".
 
 What comes back is checked here before it is stored (`judge`): the date must lie in the
-future, and the address must be on the organisation's own site and among the pages the
-search really returned. Anything else is stored as "not announced". A declined answer
+future, and the address must be on one of those sites and among the pages the search
+really returned. A date read anywhere else is stored as "not announced". A declined answer
 or one that does not match the layout stores nothing for that date.
 
 The job reads no keys and holds no model of its own beyond these two requests; whether
@@ -98,19 +99,25 @@ EVENTS: tuple[Event, ...] = (
 )  # fmt: skip
 EVENT: dict[str, Event] = {e.id: e for e in EVENTS}
 
+WIRES: tuple[str, ...] = ("businesswire.com", "prnewswire.com", "globenewswire.com")
+"""The release services a company's own release counts on, besides its own site:
+Business Wire, PR Newswire and GlobeNewswire. The list is closed; a copy of a release
+on any other host does not count."""
+
 REPORT_WANTED = (
     "the day the company will publish its next quarterly results, as the company itself "
-    "has announced it"
+    "has announced it on its own site or in a release it issued itself"
 )
 
 SEARCH_SYSTEM = """\
 You look up one date for a private finance page. Use the web search tool; it searches \
-the organisation's own site only.
+only the sites named in the request.
 
 Report a date only if the organisation itself has announced it for exactly the event \
-asked about, and the date lies after today. A date of an earlier period, an estimate, a \
-pattern from earlier years or another party's calendar does not count: then say plainly \
-that the date is not announced. Do not guess.
+asked about, and the date lies after today. On a release service only a release that \
+the organisation itself issued counts. A date of an earlier period, an estimate, a \
+pattern from earlier years, another party's release or calendar does not count: then \
+say plainly that the date is not announced. Do not guess.
 
 Answer in two or three sentences: the date, the time of day if the page states one, and \
 the full address of the page the date stands on."""
@@ -127,8 +134,7 @@ addresses the search returned; empty if not announced or if the page is not in t
 
 NOT_ANNOUNCED = "Not announced"
 IN_THE_PAST = "The date found is not in the future"
-NOT_OWN_SITE = "The date was not found on the organisation's own site"
-NO_SITE = "SEC EDGAR names no site for the company"
+NOT_ACCEPTED = "The date was not found on a site that counts"
 
 
 @dataclass(frozen=True)
@@ -178,7 +184,7 @@ def _same(address: str) -> str:
 
 def judge(answer: DateAnswer, found: Found, sites: tuple[str, ...], today: dt.date) -> Finding:
     """The checks in code: a date counts only if it lies in the future and stands on a
-    page of the organisation's own site that the search returned."""
+    page of one of `sites` that the search returned."""
     if answer.found != "announced":
         return Finding(note=NOT_ANNOUNCED)
     try:
@@ -190,7 +196,7 @@ def judge(answer: DateAnswer, found: Found, sites: tuple[str, ...], today: dt.da
         return Finding(note=IN_THE_PAST)
     returned = {_same(address) for address in found.addresses}
     if not on_site(answer.source, sites) or _same(answer.source) not in returned:
-        return Finding(note=NOT_OWN_SITE)
+        return Finding(note=NOT_ACCEPTED)
     return Finding(day=day, time=time, source=answer.source.strip())
 
 
@@ -204,7 +210,8 @@ async def look_up(
         system=SEARCH_SYSTEM,
         content=(
             f"Today is {today.isoformat()}.\n"
-            f"Organisation: {subject.organisation} (its own site: {', '.join(subject.sites)}).\n"
+            f"Organisation: {subject.organisation}.\n"
+            f"Sites searched: {', '.join(subject.sites)}.\n"
             f"Wanted: {subject.wanted}."
         ),
         sites=list(subject.sites),
@@ -231,26 +238,21 @@ async def look_up(
 class Outcome:
     firm: dict[DateKind, int] = field(default_factory=lambda: dict.fromkeys(DateKind, 0))
     open: dict[DateKind, int] = field(default_factory=lambda: dict.fromkeys(DateKind, 0))
-    no_site: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     """The dates whose answer could not be used, by organisation."""
 
 
-async def subjects(session: AsyncSession) -> tuple[list[Subject], list[str]]:
-    """Every date to look up, and the companies that have no site to search."""
+async def subjects(session: AsyncSession) -> list[Subject]:
+    """Every date to look up. A company is searched on its own site, where SEC EDGAR
+    names one, and on the release services; an event of the calendar on its
+    organisation's site only."""
     out: list[Subject] = []
-    no_site: list[str] = []
     for holding in await holdings.held(session):
-        if holding.kind is not Kind.COMPANY:
-            continue
-        if not holding.sites:
-            no_site.append(holding.name)
-            continue
-        out.append(
-            Subject(DateKind.REPORT, holding.isin, holding.name, holding.sites, REPORT_WANTED)
-        )
+        if holding.kind is Kind.COMPANY:
+            sites = (*holding.sites, *WIRES)
+            out.append(Subject(DateKind.REPORT, holding.isin, holding.name, sites, REPORT_WANTED))
     out.extend(Subject(DateKind.ECONOMY, e.id, e.organisation, (e.site,), e.wanted) for e in EVENTS)
-    return out, no_site
+    return out
 
 
 async def run_job(
@@ -264,7 +266,7 @@ async def run_job(
     be used stores nothing and does not stop the others."""
     outcome = Outcome()
     async with sessions() as session:
-        wanted, outcome.no_site = await subjects(session)
+        wanted = await subjects(session)
     last_error: ClaudeError | None = None
     for subject in wanted:
         try:
@@ -298,8 +300,6 @@ def summary(outcome: Outcome) -> str:
     for kind, label in ((DateKind.REPORT, "report dates"), (DateKind.ECONOMY, "economy dates")):
         firm, none = outcome.firm[kind], outcome.open[kind]
         parts.append(f"{firm + none} {label}: {firm} firm, {none} not announced")
-    if outcome.no_site:
-        parts.append("no site at EDGAR: " + ", ".join(outcome.no_site))
     if outcome.failed:
         parts.append("no usable answer: " + ", ".join(outcome.failed))
     return " · ".join(parts)

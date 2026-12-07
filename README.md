@@ -191,7 +191,7 @@ key; nothing is sent to Claude. Sample data runs none of them.
 
 | Job | Command | Needs | When | What it stores |
 |---|---|---|---|---|
-| Dates lookup | `dates` | Claude API key; for a company, its own site as SEC EDGAR names it | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
+| Dates lookup | `dates` | Claude API key | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
 | News linking | `news-links` | Claude API key; news fetched by the news collection | ten minutes after each news collection | per item: about which positions, about the whole market or about nothing; what happened and why it matters |
 | Report reads | `reads` | Claude API key, SEC contact address; a results announcement and the quarterly report at SEC EDGAR | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | the read of a quarter in the layout of the Reports page |
 
@@ -206,12 +206,15 @@ What holds for all three:
   does not match the layout count as failed: nothing is stored, the page says "Not
   available" and the System page shows the failure.
 - Code checks what a rule can check. A date must lie in the future and its address
-  must be on the organisation's own site and among the pages the search returned,
-  otherwise it is "Not announced". Every statement and number of a read carries the
+  must be among the pages the search returned and on a site that counts: the
+  organisation's own site and, for a company's release, Business Wire, PR Newswire
+  and GlobeNewswire. No other host counts; a date read anywhere else is "Not
+  announced". Every statement and number of a read carries the
   exact words it came from, and a read with words that are not in the document is
   rejected whole.
-- The dates job uses the API's web search tool, restricted to the organisation's own
-  site. The news job sends about 20 items a request. The reads job reads the latest
+- The dates job uses the API's web search tool, restricted to exactly those sites
+  (a company's own site is the one SEC EDGAR names for it; without one, the three
+  release services are searched). The news job sends about 20 items a request. The reads job reads the latest
   quarter directly and the seven quarters before it once through the Batch API, which
   fills "Do they keep their word?".
 - Model, tokens and dollars of every call are recorded with the run. The System page

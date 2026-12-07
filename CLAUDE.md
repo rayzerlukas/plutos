@@ -111,8 +111,9 @@ messages and docs are in English.
   Before changing this, check the current SDK and prices in the official Anthropic
   documentation; do not write them from memory.
   The three Claude jobs live here, one module each: `dates` (web search on the
-  organisation's own site, then the fixed layout; the events of the economy calendar
-  are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
+  organisation's own site and, for a company, the three release services in
+  `dates.WIRES`, then the fixed layout; no other host is searched or accepted; the
+  events of the economy calendar are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
   results announcement and the quarterly report from EDGAR; directly for the latest
   quarter, through the Batch API for the seven before). Each answer has a `Layout`
   (a pydantic model sent as JSON schema); a declined, cut-off or non-matching answer
