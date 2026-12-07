@@ -141,6 +141,19 @@ def test_an_office_that_does_not_answer_is_on_the_system_page(
     assert STATISTICS["statistics_eurostat"] in again.stdout
 
 
+CLAUDE_JOBS = ("dates_lookup", "news_collect", "news_link", "report_reads")
+
+
+def test_a_fresh_start_sends_nothing_to_claude(web: httpx.Client, fake: httpx.Client):
+    # the worker has been looking for due jobs since it started (the statistics offices
+    # were asked by themselves); every Claude job is off, as it comes
+    chosen = web.get("/api/settings").json()
+    assert (chosen["dates_job"], chosen["news_job"], chosen["reads_job"]) == (False,) * 3
+    assert fake.get("/requests").json()["requests"] == []
+    assert latest_run(web, *CLAUDE_JOBS) is None
+    assert all(day["usd"] == 0 for day in web.get("/api/system").json()["claude_cost_days"])
+
+
 def test_a_saved_key_is_set_but_never_sent_back(web: httpx.Client):
     saved = web.put("/api/secrets/anthropic_api_key", json={"value": GOOD_KEY})
     assert saved.status_code == 200
@@ -212,7 +225,9 @@ def test_a_wrong_key_fails_the_test_with_the_reason_and_without_the_key(web: htt
 
 def test_settings_survive_too(web: httpx.Client):
     assert web.put("/api/settings", json={"price_refresh": "60min"}).status_code == 200
-    assert web.get("/api/settings").json() == {"price_refresh": "60min"}
+    chosen = web.get("/api/settings").json()
+    assert chosen["price_refresh"] == "60min"
+    assert (chosen["dates_job"], chosen["news_job"], chosen["reads_job"]) == (False,) * 3
 
 
 def test_a_backup_can_be_written_into_the_data_directory(stack: Stack):
@@ -251,6 +266,63 @@ def test_a_collector_without_its_keys_fetches_nothing_and_says_so(stack: Stack, 
     run = latest_run(web, "ibkr_flex_report")
     assert run is not None and run["status"] == "failed"
     assert web.get("/api/positions").json()["available"] is False
+
+
+DUE_ON_A_MONDAY_MORNING = """
+import asyncio, datetime as dt
+from zoneinfo import ZoneInfo
+from plutos import schedule
+from plutos.config import Settings
+from plutos.db.session import create_engine, create_sessionmaker
+from plutos.secrets import SecretStore
+
+async def main():
+    settings = Settings.load()
+    engine = create_engine(settings.database_url)
+    try:
+        async with create_sessionmaker(engine)() as session:
+            now = dt.datetime(2026, 12, 7, 7, 15, tzinfo=ZoneInfo(settings.timezone))
+            secrets = SecretStore(settings.data_dir)
+            print("due:", sorted(await schedule.due(session, settings, secrets, now)))
+    finally:
+        await engine.dispose()
+
+asyncio.run(main())
+"""
+"""What the worker's scheduler would start on Monday, 7 Dec 2026 at 07:15, when the moment
+of every Claude job has just passed: asked inside the running worker container, with its
+database and its keys."""
+
+
+def test_with_the_key_set_and_every_job_off_nothing_is_sent_to_claude(
+    stack: Stack, web: httpx.Client, fake: httpx.Client
+):
+    # the Claude key is set and accepted; the switches are as they come: off
+    assert web.put("/api/secrets/anthropic_api_key", json={"value": GOOD_KEY}).status_code == 200
+    chosen = web.get("/api/settings").json()
+    assert (chosen["dates_job"], chosen["news_job"], chosen["reads_job"]) == (False,) * 3
+    before = fake.get("/requests").json()["requests"]
+
+    # the scheduler starts none of them, even at the moment each would be due
+    due = stack.compose("exec", "-T", "worker", "python", "-c", DUE_ON_A_MONDAY_MORNING)
+    assert "due: [" in due.stdout, due.stderr
+    for job in CLAUDE_JOBS:
+        assert job not in due.stdout
+
+    # started by hand, each stops before it reads a key or opens a connection
+    for name in ("dates", "news-links", "reads"):
+        result = stack.compose(
+            "exec", "-T", "worker", "python", "-m", "plutos", "collect", name, check=False
+        )
+        assert result.returncode == 1, name
+        assert "This job is switched off in Settings." in result.stdout, name
+    for job in ("dates_lookup", "news_link", "report_reads"):
+        run = latest_run(web, job)
+        assert run is not None and run["status"] == "failed" and run["cost_usd"] is None
+        assert run["result"] == "This job is switched off in Settings."
+
+    # the fake Claude API has seen nothing but the connection tests from before
+    assert fake.get("/requests").json()["requests"] == before
 
 
 def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: httpx.Client):
