@@ -9,7 +9,7 @@ recommends.
 - The look: [design/mockup/](design/mockup/)
 - Rules for working in this repository: [CLAUDE.md](CLAUDE.md)
 
-Built so far: steps 0 and 1.
+Built so far: steps 0, 1 and 3 (step 2, Bitcoin, waits for the node).
 
 - Step 0, the foundations: the shell with its navigation, the line chart, the Settings
   page (keys of the sources), the System page (sources and runs) and the plumbing for
@@ -20,9 +20,15 @@ Built so far: steps 0 and 1.
   splits), Positions (where the money sits, how it is spread, what moved net worth,
   paid and worth now, what moves together) and the page of one position (price with
   the owner's buys).
+- Step 3, Market: the board (S&P 500, Nasdaq 100, a world fund, Europe, EUR / USD,
+  gold, silver, Brent and Bitcoin in dollars, each with the date its value is from),
+  the eleven sectors, rates and inflation for the US and the euro area, and US
+  unemployment and consumer mood. The board and the sectors come from EODHD, the rest
+  from five statistics offices that need no key.
 
-Reports and Market are empty. Without keys the pages say "Not available"; with sample
-data they show the mockup's positions.
+Reports is empty. Without keys the pages say "Not available", except for the
+statistics on the Market page, which the worker fetches by itself; with sample data
+the pages show the mockup's values.
 
 ## Run it on this machine
 
@@ -56,12 +62,18 @@ keys, its last four characters), and nothing writes them to a log.
 ## Collectors
 
 The worker fetches by itself once the keys of a source are set in Settings; without
-them it fetches nothing.
+them it fetches nothing from that source. The statistics offices are public and need
+no key, so their collectors run from the first start.
 
-| Collector | Needs | When |
-|---|---|---|
-| IBKR Flex report (positions, trades, dividends, daily stock value) | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
-| Price refresh (closes, latest prices, exchange rates from EODHD) | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
+| Collector | Command | Needs | When |
+|---|---|---|---|
+| IBKR Flex report (positions, trades, dividends, daily stock value) | `ibkr-flex` | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
+| Price refresh (closes, latest prices and exchange rates for the positions; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
+| US rate (New York Fed: the effective federal funds rate) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
+| US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
+| Consumer mood (University of Michigan: the final monthly index) | `consumer-mood` | nothing | the same |
+| Euro rate (ECB: the deposit facility rate) | `euro-rate` | nothing | the same |
+| Euro inflation (Eurostat: the yearly change of the price index, data set `prc_hicp_minr`) | `euro-inflation` | nothing | the same |
 
 Each can be run once by hand; the result is printed and shows on the System page like
 any other run:
@@ -74,11 +86,22 @@ docker compose -f docker-compose.dev.yml exec worker python -m plutos collect ib
 docker compose -f docker-compose.dev.yml exec worker python -m plutos collect prices
 ```
 
+```bash
+docker compose -f docker-compose.dev.yml exec worker python -m plutos collect us-rate
+```
+
+The other four statistics collectors run the same way, with the command from the table.
+
 Every line of the IBKR report is matched to a price by its ISIN and the exchange it is
 held on. Where EODHD lists it under another code there,
 [config/listing_overrides.yaml](config/listing_overrides.yaml) names the listing to
 use. There is no automatic fallback: a line without a price shows "no price" and a
 warning on the System page.
+
+On the Market page, gold and silver have one value a day and no quote, and Brent comes
+from a feed that runs about three trading days behind; every tile shows the day or the
+time its value is from. A tile, a sector or a figure that no source delivered says
+"Not available", and the run that came back empty is on the System page.
 
 ## Develop
 
@@ -91,7 +114,7 @@ export PLUTOS_TEST_DATABASE_URL=postgresql+asyncpg://plutos:plutos@localhost:544
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
-uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API
+uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API and fake statistics offices
 ```
 
 ```bash
@@ -114,9 +137,10 @@ uv run python scripts/export_openapi.py && (cd web && npm run gen:api)
 ```
 
 Tests never call a real source and need no key and no network: the collectors are
-tested against sample answers written by hand in the sources' formats
-([tests/unit/samples/](tests/unit/samples/), made-up account and numbers). Settings of
-the processes are listed in [.env.example](.env.example).
+tested against sample answers ([tests/unit/samples/](tests/unit/samples/)). Those of
+IBKR and EODHD are written by hand in the sources' formats, with a made-up account and
+numbers; those of the statistics offices are their real public answers, recorded once.
+Settings of the processes are listed in [.env.example](.env.example).
 
 ## Layout
 
