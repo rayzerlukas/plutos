@@ -347,7 +347,7 @@ def test_a_price_cannot_be_set_against_a_loss():
 
 def test_how_a_change_is_worded():
     def one(unit, now, was, neutral=False):
-        out = figures._change(unit, now, was, neutral=neutral)
+        out = figures.year_on_year(unit, now, was, neutral=neutral)
         return None if out is None else (out.kind, out.value, out.tone)
 
     assert one("money", 150.0, 100.0) == ("percent", pytest.approx(50.0), "up")

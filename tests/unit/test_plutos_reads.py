@@ -8,11 +8,12 @@ import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
 
-from plutos import jobs
+from plutos import briefing, jobs, portfolio, reports
 from plutos.claude import reads
 from plutos.claude.client import ClaudeClient
 from plutos.claude.reads import ReadLayout, Rejected
@@ -556,3 +557,39 @@ async def test_earlier_quarters_are_read_once_through_the_batch_api(
     after, _ = await run(NOW + dt.timedelta(days=1))
     assert reads.summary(after) == "Nothing new to read"
     assert len(batches.created) == 1 and len(fake.messages.calls) == 1
+
+
+# --- what the Reports page gets ---
+
+
+async def test_the_reports_page_shows_the_read_the_job_stored(
+    sessions, filed, fake_edgar, fake_anthropic, layout_answer, claude_context, work
+):
+    ctx = await claude_context(
+        fake_anthropic(layout_answer(GOOD)), on=("reads_job",), http=fake_edgar.client
+    )
+    assert (await work(ctx, jobs.REPORT_READS)).status is RunStatus.OK
+    zone = ZoneInfo("Europe/Berlin")
+    async with sessions() as session:
+        held = await portfolio.load(session, NOW, zone)
+        stored = await briefing.load(session, held.day, zone)
+        book = await reports.load(session, held, stored)
+
+    page = reports.page(book)
+    assert (page.season.companies, page.season.read) == (2, 0)  # newer results are out
+    out = reports.read(book, NVIDIA)
+    assert out is not None and out.available
+    assert (out.name, out.period_end, out.currency) == ("Nvidia", QUARTER, "USD")
+    assert out.verdict is not None and out.verdict.text == GOOD["verdict"]["text"]
+    assert out.results_url == (
+        "https://www.sec.gov/Archives/edgar/data/1045810/000104581026008046/"
+        "nvda-20260826xex99-1.htm"
+    )
+    assert out.report_url == (
+        "https://www.sec.gov/Archives/edgar/data/1045810/000104581026008025/nvda-20260726.htm"
+    )
+    assert [(row.label, row.value) for row in out.numbers][:1] == [("Revenue, quarter", 54.0 * B)]
+    assert [g.low for g in out.guidance][:1] == [GOOD["guidance"]["revenue"]["low"]]
+    assert not out.next_report.available  # the dates job has stored nothing
+    other = reports.read(book, ALPHABET)
+    assert other is not None and not other.available

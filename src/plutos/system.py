@@ -14,7 +14,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plutos import jobs
+from plutos import jobs, settings_store
+from plutos.claude import budget
 from plutos.db.models import FINISHED, Run, RunStatus
 from plutos.sources import SOURCES, Source
 
@@ -66,12 +67,31 @@ class SourceOut(BaseModel):
     """The last 14 days, oldest first; each day shows its worst run."""
 
 
+class CostPart(BaseModel):
+    job: str
+    label: str
+    usd: float
+
+
+class CostDay(BaseModel):
+    day: dt.date
+    usd: float
+    parts: list[CostPart]
+    """What each job cost on the day, the dearest first."""
+
+
 class SystemOut(BaseModel):
     as_of: dt.datetime
     sources: list[SourceOut]
     runs: list[RunOut]
     claude_cost_month_usd: float
     """Claude cost since the first of the current month, at list prices."""
+    claude_budget_usd: float
+    """The owner's monthly budget, set as the limit in the Claude Console."""
+    claude_cap_usd: float
+    """The cap from Settings: once the month has cost this much, the jobs stop."""
+    claude_cost_days: list[CostDay]
+    """The last 14 days, oldest first."""
     claude_test_available: bool
     """The connection test can be started: a key is set and this is not demo mode."""
     claude_test_running: bool
@@ -217,12 +237,43 @@ def source_out(
     )
 
 
+def cost_days(
+    runs: list[Run], today: dt.date, tz: ZoneInfo, job_info: Mapping[str, jobs.JobInfo]
+) -> list[CostDay]:
+    """Claude cost per day and job over the last 14 days."""
+    spent: dict[dt.date, dict[str, Decimal]] = {}
+    for run in runs:
+        if run.cost_usd:
+            by_job = spent.setdefault(_at(run).astimezone(tz).date(), {})
+            by_job[run.job] = by_job.get(run.job, Decimal(0)) + run.cost_usd
+    out: list[CostDay] = []
+    for back in range(HISTORY_DAYS - 1, -1, -1):
+        day = today - dt.timedelta(days=back)
+        by_job = spent.get(day, {})
+        out.append(
+            CostDay(
+                day=day,
+                usd=float(sum(by_job.values(), Decimal(0))),
+                parts=[
+                    CostPart(
+                        job=job,
+                        label=job_info[job].label if job in job_info else job,
+                        usd=float(usd),
+                    )
+                    for job, usd in sorted(by_job.items(), key=lambda item: (-item[1], item[0]))
+                ],
+            )
+        )
+    return out
+
+
 def build(
     runs: list[Run],
     now: dt.datetime,
     tz: ZoneInfo,
     claude_test_available: bool,
     job_info: Mapping[str, jobs.JobInfo] = jobs.JOB_INFO,
+    cap_usd: float = settings_store.AppSettings().claude_cap_usd,
 ) -> SystemOut:
     today = now.astimezone(tz).date()
     month_start = dt.datetime(today.year, today.month, 1, tzinfo=tz)
@@ -236,6 +287,9 @@ def build(
         ],
         runs=collapse(runs, tz, job_info),
         claude_cost_month_usd=float(cost_month),
+        claude_budget_usd=float(budget.MONTHLY_BUDGET_USD),
+        claude_cap_usd=cap_usd,
+        claude_cost_days=cost_days(runs, today, tz, job_info),
         claude_test_available=claude_test_available,
         claude_test_running=any(
             r.job == jobs.CLAUDE_CONNECTION_TEST and r.status in open_states for r in runs

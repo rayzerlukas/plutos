@@ -23,14 +23,21 @@ def test_the_export_needs_no_database_and_lists_every_route(tmp_path):
     load_script().main([str(target)])
     schema = json.loads(target.read_text())
     assert sorted(schema["paths"]) == [
+        "/api/coming-up",
         "/api/health",
         "/api/jobs/claude-connection-test",
         "/api/market",
+        "/api/market/calendar",
+        "/api/market/news",
         "/api/meta",
         "/api/net-worth",
+        "/api/news",
         "/api/positions",
         "/api/positions/{isin}",
+        "/api/positions/{isin}/brief",
         "/api/positions/{isin}/figures",
+        "/api/reports",
+        "/api/reports/{isin}",
         "/api/secrets",
         "/api/secrets/{name}",
         "/api/settings",

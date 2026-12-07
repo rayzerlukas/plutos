@@ -20,12 +20,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos import (
+    briefing,
     demo,
     figures,
     jobs,
     market,
     networth,
     portfolio,
+    reports,
     runs,
     settings_store,
     system,
@@ -71,6 +73,15 @@ class SecretIn(BaseModel):
 
 class JobStarted(BaseModel):
     run_id: int
+
+
+class PositionBriefOut(BaseModel):
+    """What the Claude jobs stored about one position."""
+
+    next_report: briefing.NextReportOut
+    news: briefing.NewsOut
+    read: reports.ReadOut | None
+    """None for something that is not a company."""
 
 
 def _secret_out(status: SecretStatus) -> SecretOut:
@@ -177,6 +188,67 @@ def create_api(
         markets[range_] = (time.monotonic(), fresh)
         return fresh
 
+    briefings: dict[str, tuple[float, briefing.Briefing, reports.Book]] = {}
+
+    async def stored() -> tuple[portfolio.Portfolio, briefing.Briefing, reports.Book]:
+        """What the dates, news and reads jobs stored, loaded at most every
+        `PORTFOLIO_SECONDS`. Demo mode has its own sample of it and runs no job."""
+        if settings.demo:
+            return demo.portfolio(), demo.briefing(), demo.reports_book()
+        book = await current()
+        have = briefings.get("stored")
+        if have is not None and time.monotonic() - have[0] < PORTFOLIO_SECONDS:
+            return book, have[1], have[2]
+        async with sessions() as session:
+            brief = await briefing.load(session, book.day, tz)
+            reads = await reports.load(session, book, brief)
+        briefings["stored"] = (time.monotonic(), brief, reads)
+        return book, brief, reads
+
+    @api.get("/coming-up")
+    async def coming_up() -> briefing.ComingUpOut:
+        book, brief, _ = await stored()
+        return briefing.coming_up(book, brief)
+
+    @api.get("/news")
+    async def news() -> briefing.NewsOut:
+        book, brief, _ = await stored()
+        return briefing.news(book, brief)
+
+    @api.get("/market/calendar")
+    async def market_calendar() -> briefing.CalendarOut:
+        _, brief, _ = await stored()
+        return briefing.calendar(brief)
+
+    @api.get("/market/news")
+    async def market_news() -> briefing.NewsOut:
+        book, brief, _ = await stored()
+        return briefing.news(book, brief, everything_only=True, limit=briefing.MARKET_ITEMS)
+
+    @api.get("/positions/{isin}/brief")
+    async def position_brief(isin: str) -> PositionBriefOut:
+        book, brief, reads = await stored()
+        if isin not in book.papers or not book.lines_of(isin):
+            raise HTTPException(status_code=404, detail=NOT_HELD)
+        return PositionBriefOut(
+            next_report=briefing.next_report(brief, isin),
+            news=briefing.news(book, brief, isin=isin, limit=briefing.POSITION_ITEMS),
+            read=reports.read(reads, isin),
+        )
+
+    @api.get("/reports")
+    async def reports_page() -> reports.ReportsOut:
+        _, _, reads = await stored()
+        return reports.page(reads)
+
+    @api.get("/reports/{isin}")
+    async def report(isin: str) -> reports.ReadOut:
+        _, _, reads = await stored()
+        found = reports.read(reads, isin)
+        if found is None:
+            raise HTTPException(status_code=404, detail=NOT_HELD)
+        return found
+
     @api.get("/system")
     async def system_page() -> system.SystemOut:
         if settings.demo:
@@ -190,8 +262,9 @@ def create_api(
         now = dt.datetime.now(dt.UTC)
         async with sessions() as session:
             rows = await system.load_runs(session, now, tz)
+            cap = (await settings_store.load(session)).claude_cap_usd
         key_set = secrets.status_of("anthropic_api_key").is_set
-        return system.build(rows, now, tz, claude_test_available=key_set)
+        return system.build(rows, now, tz, claude_test_available=key_set, cap_usd=cap)
 
     @api.post("/jobs/claude-connection-test", status_code=202)
     async def start_claude_connection_test() -> JobStarted:

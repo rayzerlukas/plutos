@@ -14,13 +14,17 @@ from decimal import Decimal
 from functools import cache
 from zoneinfo import ZoneInfo
 
+from plutos import briefing as briefing_rules
 from plutos import figures as figure_rules
 from plutos import jobs, rules
 from plutos import market as market_rules
 from plutos import portfolio as portfolio_rules
+from plutos import reports as report_rules
+from plutos.claude import dates as dates_job
+from plutos.claude import reads as read_job
 from plutos.collectors import eodhd, stats
 from plutos.collectors.eodhd import YARDSTICK
-from plutos.db.models import Kind, Run, RunStatus
+from plutos.db.models import DateKind, Kind, NewsScope, Run, RunStatus
 from plutos.networth import NetWorthOut, Range
 from plutos.portfolio import Line, Paper, Portfolio, PositionOut, PositionsOut
 from plutos.secrets import FIELDS, SecretStatus
@@ -261,6 +265,13 @@ _BOOKS: dict[str, _Books] = {
 Anthropic (no quarterly report yet) and the fund have none, as the build plan says;
 SpaceX has reported on four quarters."""
 
+_ORDERS: dict[str, float] = {
+    "US02079K3059": 1.6,
+    "US69608A1088": 2.6,
+    "US22788C1053": 5.5,
+    "US84615Q1031": 4.0,
+}
+"""The mockup's signed orders, as a multiple of quarterly revenue."""
 _HISTORY = 24
 """Quarters of history, so that the 5-year averages have their five years."""
 _PAYOUT_DAYS = (30, 120, 210, 300)
@@ -387,6 +398,15 @@ def company(isin: str) -> figure_rules.Company | None:
         put("debt", i, before(debt, i, 0.03), moment=True)
         put("buybacks", i, before(buybacks, i, 0.1) / 4)
         put("dividends_paid", i, before(dividend_yield, i) / 100 * spec.market_value / 4)
+    multiple = _ORDERS.get(isin)
+    if multiple:  # orders already signed, as a multiple of the quarter's revenue
+        grow = (1 + spec.growth / 100 + 0.06) ** 0.25
+        rows["orders_signed"] = [
+            figure_rules.Point(
+                None, quarters[i + back][1], revenue[7] * multiple / grow ** (7 - i) * 1e9
+            )
+            for i in spec.only
+        ]
     out.figures = rows
     out.currency = "USD"
     out.filed = TODAY - dt.timedelta(days=spec.reported)
@@ -557,6 +577,312 @@ def _market() -> market_rules.Market:
 @cache
 def market(range_: Range) -> market_rules.MarketOut:
     return market_rules.build(_market(), range_)
+
+
+# --- dates, news and reads (step 5) ---
+#
+# Demo mode runs no Claude job: what the three jobs would have stored is written here.
+# Dates and numbers are the mockup's; where the mockup has a placeholder in square
+# brackets for a sentence only a read could supply, the placeholder is kept.
+
+_NEXT_REPORT: dict[str, int | None] = {
+    "US67066G1040": 81,
+    "US02079K3059": 53,
+    "US0079031078": 59,
+    "US69608A1088": 65,
+    "US22788C1053": 87,
+    "US8740391003": 39,
+    "US84615Q1031": None,
+    "US03703U1079": None,
+    "US45841N1072": 45,
+}
+"""Days until the next report (Reports.dc.html); None: not announced."""
+
+_ECONOMY: dict[str, tuple[int, str, str]] = {
+    "us_rate_decision": (3, "14:00", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"),
+    "us_inflation": (4, "08:30", "https://www.bls.gov/schedule/news_release/cpi.htm"),
+    "euro_rate_decision": (11, "14:15", "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"),
+    "euro_inflation": (11, "11:00", "https://ec.europa.eu/eurostat/news/release-calendar"),
+    "us_consumer_mood": (12, "10:00", "https://www.sca.isr.umich.edu/"),
+}  # fmt: skip
+"""Days ahead, the organisation's own time and its page. The next US jobs report is left
+"not announced"."""
+
+_PLACEHOLDER_QUOTE = "[THE EXACT WORDS OF THE DOCUMENT]"
+
+_NEWS: tuple[tuple[int, str, str | None, tuple[str, ...], str, str], ...] = (
+    (2, "positions", None, ("US69608A1088",),
+     "[WHAT HAPPENED AT PALANTIR, IN ONE SENTENCE.]",
+     "[WHY IT MATTERS FOR THE POSITION, IN ONE SENTENCE.]"),
+    (3, "everything", "Rates", (),
+     "US inflation for November came in lower than the month before.",
+     "Lower inflation makes a rate cut more likely. That tends to lift shares and gold and to "
+     "weaken the dollar."),
+    (4, "positions", None, ("US22788C1053",),
+     "CrowdStrike reported its third quarter. [ONE-LINE VERDICT]",
+     "[WHAT CHANGED AGAINST LAST QUARTER, IN ONE LINE.]"),
+    (5, "everything", "Energy", (),
+     "Oil producers extended their output limits into next year.",
+     "Less supply lifts the oil price. Energy companies gain, and everyone who burns fuel pays "
+     "more."),
+    (9, "positions", None, ("US0079031078", "US67066G1040"),
+     "[NEWS ABOUT A SHARED CUSTOMER OR SUPPLIER]",
+     "[ONE LINE ON WHY IT TOUCHES BOTH.]"),
+    (10, "everything", "Currencies", (),
+     "The dollar fell to its lowest level against the euro this year.",
+     "US shares are priced in dollars, so the same share is worth fewer euros."),
+    (12, "positions", None, ("US67066G1040",),
+     "[WHAT HAPPENED AT NVIDIA, IN ONE SENTENCE.]",
+     "[WHY IT MATTERS FOR THE POSITION, IN ONE SENTENCE.]"),
+)  # fmt: skip
+"""Days back, scope, topic, positions, what happened, why it matters."""
+
+
+@cache
+def briefing() -> briefing_rules.Briefing:
+    out = briefing_rules.Briefing(today=TODAY, tz=TZ)
+    for isin, days in _NEXT_REPORT.items():
+        ticker = next(s.ticker for s in _SAMPLES if s.isin == isin).lower()
+        out.dates.append(
+            briefing_rules.Coming(
+                DateKind.REPORT,
+                isin,
+                TODAY + dt.timedelta(days=days) if days is not None else None,
+                None,
+                f"https://investor.example.com/{ticker}/events" if days is not None else None,
+            )
+        )
+    for event in dates_job.EVENTS:
+        days, time, page = _ECONOMY.get(event.id, (None, "", None))
+        out.dates.append(
+            briefing_rules.Coming(
+                DateKind.ECONOMY,
+                event.id,
+                TODAY + dt.timedelta(days=days) if days is not None else None,
+                dt.time.fromisoformat(time) if time else None,
+                page,
+            )
+        )
+    for number, (back, scope, topic, isins, what, why) in enumerate(_NEWS, start=1):
+        out.stories.append(
+            briefing_rules.Story(
+                id=number,
+                published=dt.datetime.combine(
+                    TODAY - dt.timedelta(days=back), dt.time(15, 30), tzinfo=TZ
+                ),
+                title="[HEADLINE OF THE SOURCE]",
+                link=f"https://news.example.com/item-{number}",
+                scope=NewsScope(scope),
+                topic=topic,
+                what=what,
+                why=why,
+                isins=isins,
+            )
+        )
+    return out
+
+
+_GUIDES: dict[str, tuple[float, float]] = {
+    "US67066G1040": (3.4, 0.3),
+    "US0079031078": (0.6, -0.2),
+    "US69608A1088": (4.1, 1.2),
+    "US22788C1053": (2.6, 0.2),
+    "US84615Q1031": (-3.2, -1.1),
+}
+"""Companies that guide: the latest quarter's revenue against the guided midpoint in
+percent, and its gross margin against it in points (Reports.dc.html)."""
+_CUSTOMERS: dict[str, tuple[float, float]] = {
+    "US67066G1040": (13, 36),
+    "US0079031078": (16, 38),
+    "US84615Q1031": (28, 51),
+}
+_CONNECTIONS: dict[str, tuple[tuple[str, str], ...]] = {
+    "US67066G1040": (
+        ("TSM", "makes its chips"),
+        ("AMD", "competes in the same market"),
+        ("GOOGL", "buys its chips"),
+    ),
+    "US0079031078": (("TSM", "makes its chips"), ("NVDA", "competes in the same market")),
+    "US02079K3059": (("NVDA", "sells it chips"),),
+}
+_OUTLOOK = {
+    "full_year": "[WHAT THE COMPANY SAYS ABOUT THE FULL YEAR.]",
+    "demand": "[WHAT IT EXPECTS FROM CUSTOMERS AND ORDERS.]",
+    "costs": "[WHAT IT EXPECTS TO SPEND AND TO KEEP.]",
+    "spending": "[ITS PLANS FOR FACTORIES, DATA CENTRES, HIRING AND BUYBACKS.]",
+    "risks": "[THE TWO OR THREE RISKS IT PUTS FIRST.]",
+    "changed": "[WHAT IT SAYS DIFFERENTLY FROM THE QUARTER BEFORE.]",
+}
+_READING = (
+    "[WHAT HAPPENED IN THE QUARTER.]",
+    "[WHAT IS BEHIND IT, ACCORDING TO THE COMPANY.]",
+    "[WHAT THAT CHANGES FOR SOMEONE WHO HOLDS THE SHARES.]",
+)
+
+
+def _sample_read(
+    isin: str, index: int, revenue: dict[int, float], margin: dict[int, float], seed: int
+) -> read_job.ReadLayout:
+    """The read of one sample quarter. `revenue` and `margin` are what the company then
+    reported, by quarter index; the guidance it "gave" for the next quarter is set so
+    that the mockup's verdicts come out."""
+    state = seed * 104729 + index * 15485863
+
+    def rand() -> float:
+        nonlocal state
+        state = (state * 16807) % _M
+        return state / _M
+
+    rand()  # neighbouring seeds start with nearly the same number
+    quote, doc = _PLACEHOLDER_QUOTE, "release"
+    none = {"status": "not reported", "quote": "", "doc": doc}
+    no_number = {**none, "value": 0}
+    no_span = {**none, "low": 0, "high": 0}
+
+    guide = _GUIDES.get(isin)
+    said_revenue, said_margin = no_span, no_span
+    if guide:
+        later = index + 1
+        if later in revenue:  # held against what it then did
+            x = rand()
+            beat = guide[0] if later == 7 else 3.5 if x < 0.42 else 0.5 if x < 0.86 else -3.5
+            mid = revenue[later] / (1 + beat / 100)
+            points = guide[1] if later == 7 else 0.0
+        else:  # the quarter that has not been reported yet
+            growth = _BOOKS[isin].growth
+            mid, points = revenue[index] * (1 + growth / 100) ** 0.25, 0.0
+            later = index
+        said_revenue = {
+            "status": "reported", "low": mid * 0.98, "high": mid * 1.02, "quote": quote,
+            "doc": doc,
+        }  # fmt: skip
+        if later in margin:
+            centre = margin[later] - points
+            said_margin = {
+                "status": "reported", "low": centre - 0.5, "high": centre + 0.5,
+                "quote": quote, "doc": doc,
+            }  # fmt: skip
+
+    count = 2 + seed % 3
+    weights = sorted((0.25 + rand() * (0.6 if n else 2.2) for n in range(count)), reverse=True)
+    growth = _BOOKS[isin].growth
+    segments = []
+    for n, weight in enumerate(weights):
+        part = revenue[index] * weight / sum(weights)
+        change = growth + (rand() - 0.5) * 30
+        segments.append(
+            {
+                "name": f"[BUSINESS {'ABCD'[n]}]",
+                "revenue": part,
+                "year_ago": {"status": "reported", "value": part / (1 + change / 100)},
+                "quote": quote,
+                "doc": "report",
+            }
+        )
+    customers = _CUSTOMERS.get(isin)
+    one_offs = [
+        {
+            "label": f"[ONE-OFF ITEM {'AB'[n]}]",
+            "amount": (-1 if rand() < 0.6 else 1) * revenue[index] * (0.002 + rand() * 0.01),
+            "quote": quote,
+            "doc": "report",
+        }
+        for n in range(int(rand() * 3))
+    ]
+    return read_job.ReadLayout.model_validate(
+        {
+            "verdict": {"text": "[ONE-LINE VERDICT OF THE QUARTER.]", "quote": quote, "doc": doc},
+            "figures": dict.fromkeys(read_job.TAGGED, no_number),
+            "segments": segments,
+            "customers": (
+                {
+                    "status": "reported",
+                    "largest_pct": customers[0],
+                    "three_largest_pct": customers[1],
+                    "quote": quote,
+                    "doc": "report",
+                }
+                if customers
+                else {**none, "largest_pct": 0, "three_largest_pct": 0}
+            ),
+            "one_offs": one_offs,
+            "guidance": {"revenue": said_revenue, "gross_margin": said_margin},
+            "outlook": {
+                name: {"status": "reported", "text": text, "quote": quote, "doc": doc}
+                for name, text in _OUTLOOK.items()
+            },
+            "reading": [{"text": text, "quote": quote, "doc": doc} for text in _READING],
+            "connections": [
+                {"ticker": ticker, "tie": tie, "quote": quote, "doc": "report"}
+                for ticker, tie in _CONNECTIONS.get(isin, ())
+            ],
+        }
+    )
+
+
+@cache
+def reports_book() -> report_rules.Book:
+    """Every sample company with the reads the reads job would have stored. TSMC and
+    Anthropic have none (no quarterly reports at SEC EDGAR), as with real data."""
+    book = portfolio()
+    rows = portfolio_rules.positions(book, "1M").positions
+    out = report_rules.Book(
+        today=TODAY,
+        briefing=briefing(),
+        tickers={
+            row.ticker.upper(): briefing_rules.Named(isin=row.isin, name=row.name) for row in rows
+        },
+        share_pct={row.isin: row.share_pct for row in rows},
+    )
+    for row in rows:
+        sample = next(s for s in _SAMPLES if s.isin == row.isin)
+        found = company(row.isin)
+        if sample.kind is not Kind.COMPANY or found is None:
+            continue
+        spec = _BOOKS.get(row.isin)
+        reads: list[report_rules.QuarterRead] = []
+        if spec is not None:
+            ends = {_quarter(i)[1]: i for i in spec.only}
+            revenue = {ends[p.end]: p.value for p in found.figures["revenue"] if p.end in ends}
+            gross = {
+                ends[p.end]: p.value for p in found.figures.get("gross_profit", ()) if p.end in ends
+            }
+            margin = {i: gross[i] / revenue[i] * 100 for i in gross}
+            out_day = TODAY - dt.timedelta(days=spec.reported)
+            for i in sorted(spec.only, reverse=True):
+                day = out_day - dt.timedelta(days=91 * (7 - i))
+                reads.append(
+                    report_rules.QuarterRead(
+                        period_end=_quarter(i)[1],
+                        results_day=day,
+                        results_at=dt.datetime.combine(day, dt.time(22, 20), tzinfo=TZ),
+                        report_day=day,
+                        written_at=dt.datetime.combine(
+                            day + dt.timedelta(days=1), dt.time(6, 0), tzinfo=TZ
+                        ),
+                        layout=_sample_read(row.isin, i, revenue, margin, sample.walk[0]),
+                        results_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-release.htm",
+                        report_url=f"https://www.sec.gov/Archives/edgar/data/sample/{sample.ticker.lower()}-report.htm",
+                    )
+                )
+        buys = sample.buys
+        filed = range(1, 2 + sample.walk[0] % 4) if reads else ()
+        insiders = [reads[0].results_day + dt.timedelta(days=3 * n) for n in filed]
+        out.companies.append(
+            report_rules.Company(
+                figures=found,
+                name=sample.name,
+                ticker=sample.ticker,
+                reads=reads,
+                shares_on=lambda day, buys=buys: float(
+                    sum(n for back, n in buys if TODAY - dt.timedelta(days=back) <= day)
+                ),
+                rate=lambda day: book.rate("USD", day),
+                last_results=reads[0].results_day if reads else None,
+                insiders=[day for day in insiders if day <= TODAY],
+            )
+        )
+    return out
 
 
 # --- runs (System.dc.html) ---

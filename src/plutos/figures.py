@@ -198,7 +198,7 @@ def average(series: Quarters, today: dt.date, *, positive: bool) -> float | None
     return sum(inside) / len(inside) if len(inside) >= AVERAGE_QUARTERS else None
 
 
-def _change(unit: Unit, now: float, was: float | None, *, neutral: bool) -> Change | None:
+def year_on_year(unit: Unit, now: float, was: float | None, *, neutral: bool) -> Change | None:
     """The year-on-year column, worded as the mockup does."""
     if was is None:
         return None
@@ -253,7 +253,7 @@ class _Frame:
             change = Change(kind="average", value=mean) if mean is not None else None
         elif value is not None:
             was = series.get(self.year_ago) if self.year_ago else None
-            change = _change(unit, value, was, neutral=neutral)
+            change = year_on_year(unit, value, was, neutral=neutral)
         return FigureRow(id=id_, label=label, unit=unit, value=value, change=change, trend=trend)
 
 

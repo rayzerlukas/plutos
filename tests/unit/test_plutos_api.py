@@ -9,14 +9,16 @@ from sqlalchemy import select
 from plutos import jobs
 from plutos.collectors import eodhd, flex
 from plutos.config import Settings
-from plutos.db.models import Run, RunStatus
+from plutos.db.models import Kind, Run, RunStatus
 from plutos.runs import RunHandle
 from plutos.secrets import FIELDS, SecretStore
 from plutos.web.api import create_app
 
 KEY = "made-up-key-ABCDEFGH-0123456789-wxyz"
 READ_PATHS = ["/api/health", "/api/meta", "/api/secrets", "/api/system", "/api/settings",
-              "/api/net-worth", "/api/positions", "/api/market", "/api/openapi.json"]  # fmt: skip
+              "/api/net-worth", "/api/positions", "/api/market", "/api/openapi.json",
+              "/api/coming-up", "/api/news", "/api/market/calendar", "/api/market/news",
+              "/api/reports"]  # fmt: skip
 
 
 def client_for(settings: Settings, sessions) -> httpx.AsyncClient:
@@ -256,6 +258,52 @@ async def test_the_market_page_shows_what_the_collectors_stored(
     assert euro["rate"] == {"value": 2.5, "day": "2026-12-07"}
 
 
+# --- what the Claude jobs stored ---
+
+
+async def test_the_blocks_of_the_claude_jobs_say_not_available_before_a_job_has_run(api):
+    coming = (await api.get("/api/coming-up")).json()
+    assert (coming["available"], coming["not_announced"]) == (False, [])
+    assert len(coming["weeks"]) == 12 and all(w["events"] == [] for w in coming["weeks"])
+    for path in ("/api/news", "/api/market/news"):
+        assert (await api.get(path)).json() == {"available": False, "items": []}
+    calendar = (await api.get("/api/market/calendar")).json()
+    assert calendar["available"] is False and len(calendar["rows"]) == 6
+    assert all(row["day"] is None and row["source_url"] is None for row in calendar["rows"])
+    page = (await api.get("/api/reports")).json()
+    assert page["lanes"] == [] and page["season"]["companies"] == 0
+    for path in ("/api/reports/US67066G1040", "/api/positions/US67066G1040/brief"):
+        missing = await api.get(path)
+        assert (missing.status_code, missing.json()) == (
+            404,
+            {"detail": "Nothing is held under this ISIN."},
+        )
+
+
+async def test_a_held_company_without_a_read_shows_its_page_with_nothing_available(api, hold):
+    await hold("US67066G1040", "Nvidia", "NVDA.US")
+    await hold("US92189F1066", "Gold Miners Fund", "GDX.US", Kind.FUND)
+    brief = (await api.get("/api/positions/US67066G1040/brief")).json()
+    assert brief["next_report"] == {"available": False, "day": None, "source_url": None}
+    assert brief["news"] == {"available": False, "items": []}
+    assert brief["read"]["available"] is False and brief["read"]["verdict"] is None
+    page = (await api.get("/api/reports")).json()
+    assert [(lane["name"], lane["has_read"]) for lane in page["lanes"]] == [("Nvidia", False)]
+    assert (await api.get("/api/reports/US67066G1040")).json()["available"] is False
+    # a fund has no report to read
+    assert (await api.get("/api/positions/US92189F1066/brief")).json()["read"] is None
+    assert (await api.get("/api/reports/US92189F1066")).status_code == 404
+
+
+async def test_the_system_page_shows_claudes_cost_against_the_budget_and_the_cap(api):
+    body = (await api.get("/api/system")).json()
+    assert (body["claude_budget_usd"], body["claude_cap_usd"]) == (200.0, 150.0)
+    assert len(body["claude_cost_days"]) == 14
+    assert all(day["usd"] == 0 and day["parts"] == [] for day in body["claude_cost_days"])
+    await api.put("/api/settings", json={"claude_cap_usd": 60})
+    assert (await api.get("/api/system")).json()["claude_cap_usd"] == 60.0
+
+
 # --- demo mode ---
 
 
@@ -285,6 +333,30 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
     assert body["claude_test_available"] is False
     secrets = (await demo_api.get("/api/secrets")).json()
     assert all(s["is_set"] for s in secrets)
+
+
+async def test_demo_mode_shows_the_blocks_of_the_claude_jobs_without_any_key(demo_api, sessions):
+    coming = (await demo_api.get("/api/coming-up")).json()
+    assert coming["available"] and coming["weeks"][0]["events"][0]["time"] == "20:00"
+    assert [n["name"] for n in coming["not_announced"]] == ["Anthropic", "SpaceX"]
+    assert len((await demo_api.get("/api/news")).json()["items"]) == 6
+    assert len((await demo_api.get("/api/market/news")).json()["items"]) == 3
+    calendar = (await demo_api.get("/api/market/calendar")).json()
+    assert calendar["available"] and calendar["rows"][0]["name"] == "Rate decision"
+    page = (await demo_api.get("/api/reports")).json()
+    assert (page["season"]["read"], page["season"]["next"]["name"]) == (7, "TSMC")
+    read = (await demo_api.get("/api/reports/US67066G1040")).json()
+    assert read["available"] and read["word"] == "more" and len(read["history"]) == 8
+    brief = (await demo_api.get("/api/positions/US67066G1040/brief")).json()
+    assert brief["next_report"]["day"] == "2027-02-25"
+    assert len(brief["news"]["items"]) == 2 and brief["read"]["available"]
+    fund = (await demo_api.get("/api/positions/US92189F1066/brief")).json()
+    assert fund["read"] is None and fund["next_report"]["available"] is False
+    cost = (await demo_api.get("/api/system")).json()
+    assert cost["claude_cap_usd"] == 150.0 and len(cost["claude_cost_days"]) == 14
+    # the sample blocks are served without a single job being queued
+    async with sessions() as session:
+        assert await session.scalar(select(Run.id)) is None
 
 
 async def test_demo_mode_changes_nothing_and_hides_real_keys(demo_api, sessions, tmp_path):
