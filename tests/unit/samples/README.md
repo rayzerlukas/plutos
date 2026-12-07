@@ -19,6 +19,11 @@ In the formats the sources really answer in (section and field names as recorded
   Market page: the board's symbols and the eleven sector funds, with the last closes the
   check printed. Gold and silver have no quote, and Brent's feed ends on 1 December,
   three trading days before the others, as the check found.
+  `news_<symbol>.json` are news answers in the shape `checks/eodhd_check.txt` and
+  `checks/fetch_news.py` show (date, title, content, link, symbols, tags, sentiment),
+  with made-up items: one about a holding, a round-up that names holdings in passing
+  and stands under two symbols, one about a rate decision, and two the collector must
+  drop (no address, no readable time).
 
 ## SEC EDGAR: written by hand
 
@@ -44,6 +49,11 @@ tags it uses, which it does not, how its periods lie), not its figures.
 | `0001046179` (TSM) | Reports by the year (20-F), in `ifrs-full` tags and TWD, the figures ending a year before the latest report. Announcements as 6-K. | A company without quarters |
 | `0002130357` (ANT) | Listed in November 2026: only the fee tags of its registration, no report, an 8-K about something else, five insider filings. | A company without tagged figures |
 | `0001181412` (SPCX) | Two quarterly reports: the second and third quarter of 2026 and of 2025 next to them. Cash flows as sums of six and nine months only. | Four quarters that do not follow each other |
+
+`document_nvda-20260826xex99-1.htm` and `document_nvda-20260726.htm` are a results
+announcement and a quarterly report, written by hand with made-up figures and
+wording. The reads job is tested on them: a read must quote words that stand in these
+two documents.
 
 ## Statistics offices: recorded
 

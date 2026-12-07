@@ -66,7 +66,7 @@ messages and docs are in English.
   result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
 - `plutos.collectors` – one module per source (`flex`: the IBKR Flex report, `eodhd`:
   prices, quotes and exchange rates for the positions, plus the Market board and the
-  sector funds; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
+  sector funds, and as a run of its own the news filed under the tickers held; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
   `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each, on the
   shared parts in `stats`). Each has a parser for the source's format, a
   fetch and a store; `plutos.schedule` decides once a minute which collector is due
@@ -100,12 +100,33 @@ messages and docs are in English.
   `plutos.claude.pricing`; a model without a price is refused before it is called.
   Before changing this, check the current SDK and prices in the official Anthropic
   documentation; do not write them from memory.
+  The three Claude jobs live here, one module each: `dates` (web search on the
+  organisation's own site, then the fixed layout; the events of the economy calendar
+  are the fixed list `EVENTS`), `news` (chunks of about 20 items) and `reads` (the
+  results announcement and the quarterly report from EDGAR; directly for the latest
+  quarter, through the Batch API for the seven before). Each answer has a `Layout`
+  (a pydantic model sent as JSON schema); a declined, cut-off or non-matching answer
+  fails the job and stores nothing. What a rule can check is checked in code after
+  the answer: a date in the past or from a foreign address becomes "not announced", a
+  read with a quote that is not in the document is rejected whole. `budget` is the
+  monthly cap, asked ahead of every request.
+- Every Claude job has a switch in Settings (`JobInfo.switch`), off by default. A job
+  that is off is never due in `plutos.schedule` and, started by hand, fails before a
+  key is read. Keep that order for every new job: switch, cap, key, request.
+- `plutos.briefing` – what the dates job and the news job stored, built into "Coming
+  up", the economy calendar, the next report date and the news blocks.
+  `plutos.reports` – the same for the reads: the Reports page (the season, the read,
+  "Do they keep their word?") and the read, outlook and connections of a position
+  page. Both take one object of plain values, filled by `load` or by `plutos.demo`;
+  neither calls Claude.
 - `plutos.demo` – demo mode (`PLUTOS_DEMO=true`): the mockup's sample data behind the
-  same API, read only. Tests, screenshots and anything shown in public use it.
+  same API, read only, including dates, news and reads. It runs no job and never calls
+  Claude. Tests, screenshots and anything shown in public use it.
 - `web/` – the frontend. `src/api/schema.d.ts` is generated from the backend, never
   edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
   two-point measuring) for every page; `src/components/rates.ts` is the geometry of
-  the Market page's rate plots; `src/styles.css` holds the mockup's colours and type
+  the Market page's rate plots; `src/components/reads.ts` the words and geometry of the
+  Reports page; `src/components/NewsList.tsx` the one news list for every page; `src/styles.css` holds the mockup's colours and type
   as variables.
 - `tests/unit/` – unit and database tests; `tests/unit/samples/` holds the sample
   answers of the sources: IBKR's, EODHD's and SEC EDGAR's written by hand in the real
@@ -113,6 +134,10 @@ messages and docs are in English.
   README says which and when); `tests/scripts/` – compose files and scripts;
   `tests/e2e/` – the real image in Docker with a fake Anthropic API and a fake of the
   statistics offices (`PLUTOS_STATISTICS_BASE_URL`), so the stack calls no real source.
+  The Claude jobs are tested with a fake client and hand-written answers
+  (`tests/unit/test_plutos_claude_jobs.py`, `test_plutos_dates.py`,
+  `test_plutos_news.py`, `test_plutos_reads.py`); the e2e tests check that a fresh
+  start and a start with every switch off send nothing to the fake Anthropic API.
 - `checks/` (source checks) and `parked/` belong to other work: leave them alone.
 
 ## Commands
@@ -129,6 +154,8 @@ uv run python -m plutos collect ibkr-flex   # one collector once, with the keys 
 uv run python -m plutos collect prices      # (only the owner runs these: they call the real source)
 uv run python -m plutos collect filings     # SEC EDGAR, with the contact address from Settings
 uv run python -m plutos collect us-rate     # also us-prices-and-unemployment, consumer-mood, euro-rate, euro-inflation
+uv run python -m plutos collect news        # EODHD news; and the Claude jobs: dates, news-links, reads
+                                            # (each stops at once while its switch in Settings is off)
 
 cd web
 npm run lint && npm run typecheck && npm test

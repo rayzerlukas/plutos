@@ -9,7 +9,7 @@ recommends.
 - The look: [design/mockup/](design/mockup/)
 - Rules for working in this repository: [CLAUDE.md](CLAUDE.md)
 
-Built so far: steps 0, 1, 3 and 4 (step 2, Bitcoin, waits for the node).
+Built so far: steps 0, 1, 3, 4 and 5 (step 2, Bitcoin, waits for the node).
 
 - Step 0, the foundations: the shell with its navigation, the line chart, the Settings
   page (keys of the sources), the System page (sources and runs) and the plumbing for
@@ -33,9 +33,20 @@ Built so far: steps 0, 1, 3 and 4 (step 2, Bitcoin, waits for the node).
   before and a small line over as many quarters as exist. Companies carry their size
   as a label, and the Positions page can be spread by company size.
 
-Reports is empty. Without keys the pages say "Not available", except for the
-statistics on the Market page, which the worker fetches by itself; with sample data
-the pages show the mockup's values.
+- Step 5, the Claude jobs: the dates job (the next report date of every company held
+  and the dates of the economy calendar, each firm with its source or "Not
+  announced"), the news collector and the news job (which positions an item is really
+  about, what happened and why it matters) and the reads job (a company's results
+  announcement and quarterly report read into the fixed layout of the Reports page,
+  every statement with the words it came from). They show as "Coming up" and "News and
+  drivers" on the Overview, the economy calendar and "News that affects everything" on
+  Market, the next report date, the read, the outlook and the connected positions on
+  the page of one position, and the Reports page. Every job has a switch in Settings
+  and is off until the owner switches it on; see "Claude jobs" below.
+
+Without keys the pages say "Not available", except for the statistics on the Market
+page, which the worker fetches by itself; with sample data the pages show the mockup's
+values.
 
 ## Run it on this machine
 
@@ -81,6 +92,7 @@ no key, so their collectors run from the first start.
 | IBKR Flex report (positions, trades, dividends, daily stock value) | `ibkr-flex` | Flex token and Flex query id | once a day from 05:30 (`PLUTOS_FLEX_TIME`) |
 | Price refresh (closes, latest prices and exchange rates for the positions; the Market board and the sector funds) | `prices` | EODHD API key | on weekdays by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30 |
 | Filings check (SEC EDGAR: for every company held, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
+| News collection (EODHD: the newest items filed under every ticker held) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
 | US rate (New York Fed: the effective federal funds rate) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
 | US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
 | Consumer mood (University of Michigan: the final monthly index) | `consumer-mood` | nothing | the same |
@@ -130,6 +142,45 @@ files no tagged quarterly figures. Figures are shown for single quarters in the
 currency the company reports in; a company's size is its market value in dollars
 (share price times shares outstanding).
 
+## Claude jobs
+
+Three jobs ask Claude. Each has a switch in Settings ("Pipeline and budget") and is
+off after the first start. A job that is off is never started by the worker and, when
+started by hand, stops with "This job is switched off in Settings." before it reads a
+key; nothing is sent to Claude. Sample data runs none of them.
+
+| Job | Command | Needs | When | What it stores |
+|---|---|---|---|---|
+| Dates lookup | `dates` | Claude API key; for a company, its own site as SEC EDGAR names it | on Mondays from 06:20 (`PLUTOS_DATES_TIME`), and again once a company has published results | per company and per event of the economy calendar a firm date with the address it was found at, or "Not announced" |
+| News linking | `news-links` | Claude API key; news fetched by the news collection | ten minutes after each news collection | per item: about which positions, about the whole market or about nothing; what happened and why it matters |
+| Report reads | `reads` | Claude API key, SEC contact address; a results announcement and the quarterly report at SEC EDGAR | once a day from 06:00 (`PLUTOS_READS_TIME`), and every hour while requests wait at the Batch API | the read of a quarter in the layout of the Reports page |
+
+```bash
+docker compose -f docker-compose.dev.yml exec worker python -m plutos collect dates
+```
+
+What holds for all three:
+
+- The answer has a fixed layout, sent to the API as a JSON schema and checked again
+  when it comes back. An answer Claude declined, one that was cut off and one that
+  does not match the layout count as failed: nothing is stored, the page says "Not
+  available" and the System page shows the failure.
+- Code checks what a rule can check. A date must lie in the future and its address
+  must be on the organisation's own site and among the pages the search returned,
+  otherwise it is "Not announced". Every statement and number of a read carries the
+  exact words it came from, and a read with words that are not in the document is
+  rejected whole.
+- The dates job uses the API's web search tool, restricted to the organisation's own
+  site. The news job sends about 20 items a request. The reads job reads the latest
+  quarter directly and the seven quarters before it once through the Batch API, which
+  fills "Do they keep their word?".
+- Model, tokens and dollars of every call are recorded with the run. The System page
+  shows the cost per job and day ("What it costs") against the budget of $200 a
+  month.
+- The cap in Settings ("Stop the Claude jobs at, US dollars a month", $150 at the
+  start) stops the three jobs once the month's cost has reached it. The budget itself
+  is the spend limit set in the Claude Console; plutos cannot set it.
+
 ## Develop
 
 Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24 for the frontend.
@@ -167,7 +218,9 @@ Tests never call a real source and need no key and no network: the collectors ar
 tested against sample answers ([tests/unit/samples/](tests/unit/samples/)). Those of
 IBKR, EODHD and SEC EDGAR are written by hand in the sources' formats, with a made-up
 account and numbers; those of the statistics offices are their real public answers,
-recorded once.
+recorded once. The Claude jobs are tested with a fake client that returns
+hand-written answers, and the Docker tests check that a fresh start and a start with
+every switch off send nothing to the Claude API.
 Settings of the processes are listed in [.env.example](.env.example).
 
 ## Layout
