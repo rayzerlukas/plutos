@@ -21,8 +21,8 @@ In the formats the sources really answer in (section and field names as recorded
   three trading days before the others, as the check found.
   `news_<symbol>.json` are news answers in the shape `checks/eodhd_check.txt` and
   `checks/fetch_news.py` show (date, title, content, link, symbols, tags, sentiment),
-  with made-up items: one about a holding, a round-up that names holdings in passing
-  and stands under two symbols, one about a rate decision, and two the collector must
+  with made-up items: one about a sample position, a round-up that names several in
+  passing and stands under two symbols, one about a rate decision, and two the collector must
   drop (no address, no readable time).
   For the watchlist: `search_SAP.json` and `search_Microsoft.json` are answers of the
   search by ticker and by name (listings on several exchanges; SAP's also holds one on
@@ -53,9 +53,10 @@ their layout follows EDGAR's public description of the answer, and every street 
 up. One company (`0001535527`) has none.
 
 **Every value and every filing in them is made up**, in round numbers that can be checked
-by hand. The companies carry the names, tickers and EDGAR numbers of the holdings so
-that each sample has the shape `checks/edgar_check.txt` found for that company (which
-tags it uses, which it does not, how its periods lie), not its figures.
+by hand. The companies carry the names, tickers and EDGAR numbers of the sample
+portfolio's well-known companies, so that each sample has the shape the source check
+found for that company (which tags it uses, which it does not, how its periods lie),
+not its figures.
 
 | EDGAR number | Shape | What it is for |
 |---|---|---|

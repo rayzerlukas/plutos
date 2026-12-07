@@ -353,4 +353,4 @@ Settings of the processes are listed in [.env.example](.env.example).
 | `docker-compose.prod.yml` | The released image, as the Umbrel app runs it |
 | `design/mockup/` | The design reference |
 | `docs/build-plan.md` | The plan |
-| `checks/` | Scripts that checked the sources (their fetched data is not in git) |
+| `checks/` | Scripts that checked the sources; on the development machine only, not in git |

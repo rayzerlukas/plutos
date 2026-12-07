@@ -308,7 +308,7 @@ async def test_change_and_line_follow_the_main_listing_in_euros(stored):
     assert rows[NVIDIA].change_pct == pytest.approx(((159.2 / 1.076) / (155.5 * 0.92) - 1) * 100)
     assert rows[NVIDIA].spark[0] == pytest.approx(155.5 * 0.92)
     assert rows[NVIDIA].spark[-1] == pytest.approx(159.2 / 1.076)
-    # CrowdStrike is held in Frankfurt euros but shown as the company in New York
+    # the sample's CrowdStrike line is priced in Frankfurt euros, shown as the company in New York
     assert rows[CROWDSTRIKE].change_pct == pytest.approx(
         ((268.0 / 1.076) / (267.0 * 0.92) - 1) * 100
     )

@@ -32,9 +32,9 @@ backups/
 *.sqlite
 *.db
 
-# Source checks: scripts are kept, their fetched data and result files are not
-checks/data/
-checks/*.txt
+# Source checks, model tests and parked work: they stay on the development machine
+checks/
+parked/
 
 # Editors / OS
 .idea/
