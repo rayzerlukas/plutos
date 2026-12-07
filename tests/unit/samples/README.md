@@ -24,6 +24,13 @@ In the formats the sources really answer in (section and field names as recorded
   with made-up items: one about a holding, a round-up that names holdings in passing
   and stands under two symbols, one about a rate decision, and two the collector must
   drop (no address, no readable time).
+  For the watchlist: `search_SAP.json` and `search_Microsoft.json` are answers of the
+  search by ticker and by name (listings on several exchanges; SAP's also holds one on
+  an exchange plutos has no prices for, one without an ISIN and one that is no
+  share), `search_<ISIN>.json` the search by ISIN that an add repeats,
+  with closes, quotes and news for SAP on Xetra and for Microsoft in the United States
+  and on Xetra. The same files answer for the fake EODHD of the Docker tests
+  (`tests/e2e/fakes/fake_eodhd.py`).
 
 ## SEC EDGAR: written by hand
 
