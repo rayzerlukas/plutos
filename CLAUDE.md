@@ -1,0 +1,109 @@
+# plutos – notes for Claude
+
+plutos: a private finance site for one owner on their Umbrel home server. It shows net
+worth (Interactive Brokers and a Bitcoin hardware wallet), a Market page, company figures
+and Claude-written reads of quarterly reports. One app in its own repository (Python 3.13,
+uv; React, Vite and TypeScript in `web/`). It follows athena's conventions
+(`athena/docs/decisions.md`); "olymp" is the owner's name for all self-hosted apps, and
+`rayzerlukas/olymp` is the Umbrel app store (manifests only, not in this repository).
+
+The owner is a product designer, not a programmer, and communicates in German: explain
+results in plain words and by what can be seen and opened. Code, comments, commit
+messages and docs are in English.
+
+## What decides
+- `docs/build-plan.md` is the decided design and the build order (steps 0 to 6). Build
+  only the current step; do not create tables, collectors or pages of later steps. If the
+  plan seems wrong or unclear, say so; do not work around it.
+- `design/mockup/` is the look (17 `*.dc.html` pages). It is a reference, not code: do
+  not edit it. Where mockup and plan differ, the plan wins.
+
+## Rules that hold everywhere
+- **Pull only.** No notifications of any kind.
+- **Read only.** plutos never trades, never alerts and never gives buy or sell advice.
+  The IBKR connection can only read; the wallet connection uses the public key only.
+  Never add order placement.
+- **"Not available" instead of workarounds.** Where a source does not deliver a figure,
+  the page says "Not available". No per-company special cases, no calculated substitutes,
+  no extra source to fill one gap.
+- **By kind, never by name.** Every position is a company, a fund or Bitcoin. Code may
+  branch on the kind, never on a ticker.
+- **Rules first, Claude second.** Whatever a rule can compute is computed. Claude is used
+  only where something has to be read or judged, with a fixed input and output layout.
+- **No flags, no explainer blocks** in the pages.
+- **Tests never call a real source.** They run on recorded or made-up answers, and need
+  no network and no key.
+
+## Secrets
+- Keys, tokens and the wallet's public key are typed into the Settings page and stored in
+  `<data dir>/secrets.json` (`plutos.secrets`). Nowhere else: not in the repository, not
+  in `.env`, not in the database, not in the olymp store.
+- A saved secret never goes back to the browser in full (`is_set` and at most the last
+  four characters), is never logged and never put into an error message, a run result or
+  a URL. `tests/unit/test_plutos_api.py` holds this; keep it passing.
+- Never read a file that holds real keys (for example a `.env` outside this repository),
+  and never put a real key, token, account number or the owner's e-mail address into a
+  file, a command or a request. Tests and examples use made-up values.
+
+## Structure
+- `src/plutos/` – one Python package, two processes from one image:
+  - `python -m plutos run`: the worker. Applies migrations, runs the scheduler
+    (APScheduler) and works off queued jobs.
+  - `python -m plutos web`: FastAPI JSON API under `/api` plus the built frontend.
+- `plutos.db` – SQLAlchemy models and Alembic migrations. `runs` is both the job queue
+  and the record of every collector and pipeline run (time, result, usage, cost).
+  The System page reads only this table (`plutos.system`).
+- `plutos.jobs` – what the worker can run. A job gets a `RunHandle` and reports its
+  result, counters and cost through it; `plutos.worker` never lets a job crash the loop.
+- `plutos.claude` – the only way to call Claude: `ClaudeClient` wraps the `anthropic`
+  SDK and records model, token usage and cost of every call into the run. Prices are in
+  `plutos.claude.pricing`; a model without a price is refused before it is called.
+  Before changing this, check the current SDK and prices in the official Anthropic
+  documentation; do not write them from memory.
+- `plutos.demo` – demo mode (`PLUTOS_DEMO=true`): the mockup's sample data behind the
+  same API, read only. Tests, screenshots and anything shown in public use it.
+- `web/` – the frontend. `src/api/schema.d.ts` is generated from the backend, never
+  edited by hand. `src/components/LineChart.tsx` is the one line chart (ranges, hover,
+  two-point measuring) for every page; `src/styles.css` holds the mockup's colours and
+  type as variables.
+- `tests/unit/` – unit and database tests; `tests/scripts/` – compose files and scripts;
+  `tests/e2e/` – the real image in Docker with a fake Anthropic API.
+- `checks/` (source checks) and `parked/` belong to other work: leave them alone.
+
+## Commands
+```bash
+docker compose -f docker-compose.dev.yml up -d --build   # http://localhost:8090
+PLUTOS_DEMO=true docker compose -f docker-compose.dev.yml up -d   # the same, sample data
+
+uv sync
+uv run pytest                 # needs the dev postgres (PLUTOS_TEST_DATABASE_URL, see README)
+uv run ruff check . && uv run ruff format --check .
+uv run pyright
+uv run pytest tests/e2e       # needs Docker; for startup, compose, Dockerfile, worker + web
+
+cd web
+npm run lint && npm run typecheck && npm test
+uv run python ../scripts/export_openapi.py && npm run gen:api   # after any API change
+```
+Run all of them before committing. Test file names must be unique across the repository
+(`test_plutos_*.py`), since tests use pytest's default import mode.
+
+## Conventions
+- Dependencies: `uv add <dep>` / `npm install <dep>`; commit `uv.lock` and
+  `web/package-lock.json`.
+- Keep it simple: asyncio and APScheduler, Postgres (also as the job queue), no Redis,
+  Celery or Kubernetes. Three services: `postgres`, `worker`, `web`.
+- Every bug found in real use gets a regression test in the earliest layer that would
+  have caught it.
+- Every change in behaviour, settings (`.env.example`) or setup updates README and this
+  file in the same pull request.
+- Times shown to the owner are in the app's time zone (`PLUTOS_TIMEZONE`), money in
+  euros; Claude cost in US dollars, as billed.
+
+## Git workflow
+- Never commit or push to `main`. Work on a branch and open a pull request; lint, types
+  and tests are required on `main`.
+- Commit messages and PR titles: Conventional Commits with the app as scope,
+  e.g. `feat(plutos): add the runs table`.
+- Versions live only in git tags `vX.Y.Z`; read them via
+  `plutos.common.version.app_version()`.
