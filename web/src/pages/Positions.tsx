@@ -11,7 +11,7 @@ import { eur, pct, share, signedEur } from "../format";
 import { HEADS, RANGES, WORDS } from "../ranges";
 
 const tone = (value: number) => (value >= 0 ? "up" : "down");
-const KINDS = { company: "Company", fund: "Fund" } as const;
+const KINDS = { company: "Company", fund: "Fund", bitcoin: "Bitcoin" } as const;
 
 export function Positions() {
   const [range, setRange] = useState<Range>("6M");

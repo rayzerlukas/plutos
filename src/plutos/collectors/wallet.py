@@ -482,6 +482,18 @@ async def store(session: AsyncSession, reading: Reading, today: dt.date, tz: Zon
     )
 
 
+async def correct(session: AsyncSession, arrival: int, cost: Decimal | None) -> bool:
+    """Store what the owner typed in as the cost of an arrival, in euros; None takes
+    the correction back, so the estimate counts again. False if there is no such
+    arrival in the wallet (coins sent out have no cost to correct)."""
+    row = await session.get(BitcoinMove, arrival)
+    if row is None or row.sats <= 0 or not row.in_wallet:
+        return False
+    row.typed_eur = cost.quantize(Decimal("0.01")) if cost is not None else None
+    await session.commit()
+    return True
+
+
 async def forget(session: AsyncSession) -> None:
     """The wallet's public key was removed from Settings: nothing is in the wallet any
     more as far as plutos knows. The rows and their typed-in costs stay."""

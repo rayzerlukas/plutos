@@ -6,7 +6,7 @@ import { pct } from "../format";
 import { HEADS } from "../ranges";
 import { Sparkline } from "./Sparkline";
 
-const KINDS = { company: "Company", fund: "Fund" } as const;
+const KINDS = { company: "Company", fund: "Fund", bitcoin: "Bitcoin" } as const;
 const tone = (value: number) => (value >= 0 ? "up" : "down");
 
 /** What the owner follows without holding it, and the lookup that adds to it. */

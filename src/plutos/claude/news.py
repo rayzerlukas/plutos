@@ -66,7 +66,7 @@ or watched (ticker, name, kind) and a list of news items (id, date, title, text)
 item, from the item alone:
 
 - about: the tickers of the positions the item is really about. That is the case when \
-the company or fund itself is the subject, or when the item reports something that \
+the company, the fund or Bitcoin itself is the subject, or when the item reports something that \
 directly changes its business: a customer, supplier, competitor or authority acting on \
 it. A position that is only mentioned in passing, in a list of tickers, as a comparison \
 or inside a round-up of the market is not what the item is about. Use only tickers from \

@@ -35,7 +35,7 @@ OVERVIEW_ITEMS = 6
 MARKET_ITEMS = 4
 POSITION_ITEMS = 5
 
-KIND_TAG: dict[Kind, str] = {Kind.COMPANY: "Company", Kind.FUND: "Fund"}
+KIND_TAG: dict[Kind, str] = {Kind.COMPANY: "Company", Kind.FUND: "Fund", Kind.BITCOIN: "Bitcoin"}
 
 
 @dataclass(frozen=True)

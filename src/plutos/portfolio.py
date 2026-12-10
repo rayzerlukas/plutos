@@ -6,13 +6,17 @@ rules (`plutos.rules`) to it and return the answers of the API. Real mode loads 
 portfolio from the database (`load`); demo mode builds one from the mockup's invented
 data (`plutos.demo`). Both go through the same functions.
 
-Net worth in step 1 is the value of the open positions; Bitcoin joins in step 2.
+Net worth is the value of the open positions and of the coins in the wallet. Bitcoin is
+one more position, of its own kind: `hold_coins` puts the wallet's moves into the
+portfolio as a line and as trades in euros, and from there every figure comes out of the
+same rules as for a share.
 """
 
 import datetime as dt
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
@@ -22,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from plutos import labels, rules
 from plutos.collectors import eodhd
 from plutos.db import models
-from plutos.db.models import Kind
+from plutos.db.models import BITCOIN_ID, Kind
 from plutos.networth import NetWorthOut, NetWorthPoint, NetWorthSummary, Range, not_available
 from plutos.rules import Series
 
@@ -40,14 +44,25 @@ EXCHANGE_NAMES = {
     "AEB": "Euronext Amsterdam", "LSE": "London", "LSEETF": "London", "EBS": "SIX Swiss",
     "BVME": "Borsa Italiana", "BM": "Madrid", "SFB": "Stockholm", "ENEXT.BE": "Euronext Brussels",
     "VSE": "Vienna", "NASDAQ": "Nasdaq", "NYSE": "New York Stock Exchange", "ARCA": "NYSE Arca",
-    "AMEX": "NYSE American", "BATS": "Cboe",
+    "AMEX": "NYSE American", "BATS": "Cboe", "WALLET": "Wallet",
 }  # fmt: skip
+WALLET = "WALLET"
+"""Where coins are held, in the place of an exchange."""
+COIN_SYMBOL = "BTC"
+COIN_PRICE = eodhd.BOARD["bitcoin"]
+"""Bitcoin's price is the Market board's, in US dollars."""
+COIN_CURRENCY = "USD"
 CURRENCY_NAMES = {
     "EUR": "Euro", "USD": "US dollar", "GBP": "British pound", "CHF": "Swiss franc",
     "SEK": "Swedish krona", "DKK": "Danish krone", "NOK": "Norwegian krone",
     "JPY": "Japanese yen", "CAD": "Canadian dollar", "HKD": "Hong Kong dollar",
 }  # fmt: skip
-KIND_NAMES = {Kind.COMPANY: "Companies", Kind.FUND: "Funds"}
+KIND_NAMES = {Kind.COMPANY: "Companies", Kind.FUND: "Funds", Kind.BITCOIN: "Bitcoin"}
+STACK_MONTHS = 8
+"""How many month ends the trend of the Bitcoin page's "Your stack" shows."""
+STACK_CHANGE_DAYS = 90
+SATS = 100_000_000
+"""Hundred-millionths in one bitcoin: the unit the wallet's moves are stored in."""
 SIZE_CURRENCY = "USD"
 SIZES = ((1e12, "Above $1tn"), (2e11, "$200bn to $1tn"), (0.0, "Below $200bn"))
 """Company sizes by market value in dollars, as the mockup names them."""
@@ -146,6 +161,8 @@ class Portfolio:
     """The latest number of shares a company has out, by ISIN (from its reports)."""
     watched: dict[str, Watch] = field(default_factory=dict)
     """The watchlist by ISIN, without what is held. It never counts into net worth."""
+    coins: list[rules.CoinMove] = field(default_factory=list)
+    """The wallet's moves, oldest first (`hold_coins`)."""
 
     @property
     def day(self) -> dt.date:
@@ -228,24 +245,43 @@ class Portfolio:
                 return line.price_symbol, line.currency
         return None
 
+    def stock_lines(self) -> list[Line]:
+        """The open lines at the broker: everything but the coins in the wallet."""
+        return [line for line in self.lines if self.papers[line.isin].kind is not Kind.BITCOIN]
+
     def live(self) -> tuple[dt.date, float] | None:
-        """Net worth from today's prices, once every open line has a price newer than
-        IBKR's last day. Until then the newest value is IBKR's."""
-        values = [self.value(line) for line in self.lines]
+        """The stock value from today's prices, once every open line at the broker has a
+        price newer than IBKR's last day. Until then the newest value is IBKR's."""
+        lines = self.stock_lines()
+        values = [self.value(line) for line in lines]
         if not values or any(v is None for v in values):
             return None
-        newest = max(self.prices(line.price_symbol or "")[-1][0] for line in self.lines)
+        newest = max(self.prices(line.price_symbol or "")[-1][0] for line in lines)
         if self.stock_days and newest <= self.stock_days[-1][0]:
             return None
         return newest, sum(v for v in values if v is not None)
 
+    def coin_days(self) -> list[tuple[dt.date, float]]:
+        """Bitcoin's value by day: the coins held that day times that day's price."""
+        return rules.coin_days(self.coins, self.euros(COIN_PRICE, COIN_CURRENCY), self.day)
+
     def history(self) -> list[tuple[dt.date, float]]:
-        """Net worth by day: IBKR's daily stock value, then today's from live prices."""
-        out = list(self.stock_days)
+        """Net worth by day: IBKR's daily stock value, then today's from live prices,
+        and with it the coins held each day at that day's price."""
+        stocks = list(self.stock_days)
         live = self.live()
         if live is not None:
-            out.append(live)
-        return out
+            stocks.append(live)
+        return rules.together_by_day(stocks, self.coin_days())
+
+    def fresh_day(self) -> dt.date | None:
+        """The day whose value is of this moment and not a day's close: the day of the
+        live stock prices, or today where coins are valued at the latest price."""
+        coins = self.coin_days()
+        if coins and coins[-1][0] == self.day:
+            return self.day
+        live = self.live()
+        return live[0] if live else None
 
     def flows(self, days: Sequence[dt.date]) -> dict[dt.date, rules.Flow]:
         return rules.on_value_days(rules.flows(self.trades, self.dividends), days)
@@ -363,12 +399,12 @@ def net_worth(portfolio: Portfolio, range_: Range) -> NetWorthOut:
         values = rules.since(history, start)
     performance = rules.chain(values, flows)
     base = rules.at_or_before(market, values[0][0])
-    live = portfolio.live()
+    fresh = portfolio.fresh_day()
 
     def point(i: int) -> NetWorthPoint:
         day, value = values[i]
         index = rules.at_or_before(market, day)
-        at = portfolio.now if live and day == live[0] else midnight(day, portfolio.tz)
+        at = portfolio.now if day == fresh else midnight(day, portfolio.tz)
         return NetWorthPoint(
             t=at,
             value=value,
@@ -501,6 +537,8 @@ def _held(portfolio: Portfolio) -> list[_Held]:
         symbol = paper.main_symbol or next(
             (line.price_symbol for line in lines if line.price_symbol), None
         )
+        if paper.kind is Kind.BITCOIN:
+            symbol = None  # the price source's name for it is not what it goes by
         out.append(
             _Held(
                 paper=paper,
@@ -629,6 +667,14 @@ def _together(portfolio: Portfolio, held: list[_Held]) -> Together | None:
     )
 
 
+def _currency_name(paper: Paper, line: Line) -> str:
+    """What a line counts as in the split by currency. Coins are no dollars, though
+    their price is quoted in them: they are their own part."""
+    if paper.kind is Kind.BITCOIN:
+        return KIND_NAMES[Kind.BITCOIN]
+    return CURRENCY_NAMES.get(line.currency, line.currency)
+
+
 def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
     held = _held(portfolio)
     total = sum(h.value for h in held if h.value is not None)
@@ -670,7 +716,7 @@ def positions(portfolio: Portfolio, range_: Range) -> PositionsOut:
                 continue
             for parts, label in (
                 (by_kind, KIND_NAMES[position.paper.kind]),
-                (by_currency, CURRENCY_NAMES.get(line.currency, line.currency)),
+                (by_currency, _currency_name(position.paper, line)),
                 (by_size, portfolio.size(position.paper.isin) or NOT_AVAILABLE),
                 (by_sector, portfolio.sector(position.paper.isin) or NOT_AVAILABLE),
                 (by_country, portfolio.country(position.paper.isin) or NOT_AVAILABLE),
@@ -742,6 +788,27 @@ class Buy(BaseModel):
     cost: float
     worth: float | None
     gain_pct: float | None
+    arrival: int | None
+    """For coins: the arrival in the wallet these coins came with, whose cost the owner
+    can correct. None for shares."""
+    typed_in: bool
+    """For coins: True where the cost is what the owner typed in, False where it is
+    estimated from that day's price."""
+    arrival_cost: float | None
+    """For coins: the cost of the whole arrival, which is what a correction replaces.
+    It differs from `cost` only where part of the arrival was sent on."""
+
+
+class StackRow(BaseModel):
+    """One line of the Bitcoin page's "Your stack"."""
+
+    label: str
+    unit: Literal["btc", "eur"]
+    value: float | None
+    change: float | None
+    """Against three months ago; None where one of the two is not available."""
+    trend: list[float]
+    """The value at the end of each of the last months, the latest being now."""
 
 
 class PositionOut(BaseModel):
@@ -776,6 +843,55 @@ class PositionOut(BaseModel):
     change_pct: float | None
     buys: list[Buy]
     """The buys still held, newest first."""
+    stack: list[StackRow]
+    """For Bitcoin: amount held, money put in and average buy price over time. Empty
+    for everything else."""
+
+
+def _month_ends(today: dt.date, count: int) -> list[dt.date]:
+    """The last day of each of the `count - 1` months before this one, then today."""
+    out = [today]
+    first = today.replace(day=1)
+    for _ in range(count - 1):
+        last = first - dt.timedelta(days=1)
+        out.append(last)
+        first = last.replace(day=1)
+    return out[::-1]
+
+
+def _stack(portfolio: Portfolio, line: Line, known: bool) -> list[StackRow]:
+    """Amount held, money put in (the cost of the coins held) and the average buy
+    price, each now, against three months ago and at the last month ends. `known` is
+    False where the moves have no cost: the two money lines are then "Not available"."""
+    trades = [t for t in portfolio.trades if t.line == line.key]
+
+    def on(day: dt.date) -> tuple[float, float | None, float | None]:
+        lots = rules.open_lots([t for t in trades if t.day <= day])
+        coins = sum(lot.shares for lot in lots)
+        paid = sum(lot.cost for lot in lots) if known else None
+        return coins, paid, paid / coins if paid is not None and coins > rules.EPSILON else None
+
+    now = on(portfolio.day)
+    before = on(portfolio.day - dt.timedelta(days=STACK_CHANGE_DAYS))
+    months = [on(day) for day in _month_ends(portfolio.day, STACK_MONTHS)]
+    rows: tuple[tuple[str, Literal["btc", "eur"]], ...] = (
+        ("Amount held", "btc"),
+        ("Money put in", "eur"),
+        ("Average buy price", "eur"),
+    )
+    out: list[StackRow] = []
+    for i, (label, unit) in enumerate(rows):
+        value, earlier = now[i], before[i]
+        out.append(
+            StackRow(
+                label=label,
+                unit=unit,
+                value=value,
+                change=value - earlier if value is not None and earlier is not None else None,
+                trend=[v for month in months if (v := month[i]) is not None],
+            )
+        )
+    return out
 
 
 def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | None:
@@ -793,10 +909,17 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
     gain = worth - found.paid if worth is not None and found.paid is not None else None
 
     buys: list[Buy] = []
+    arrivals = {move.ref: move for move in portfolio.coins}
+    costs = {t.ref: t.euros for t in portfolio.trades if t.ref is not None}
+    stack: list[StackRow] = []
     for line in found.lines:
         now = portfolio.value(line)
         each = now / line.shares if now is not None and line.shares else None
+        coins = found.paper.kind is Kind.BITCOIN
+        if coins:
+            stack = _stack(portfolio, line, found.paid is not None)
         for lot in found.lots[line.key] if found.paid is not None else []:
+            arrival = arrivals.get(lot.ref) if coins and lot.ref is not None else None
             buys.append(
                 Buy(
                     day=lot.day,
@@ -805,9 +928,12 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
                     cost=lot.cost,
                     worth=lot.shares * each if each is not None else None,
                     gain_pct=(each / lot.price - 1) * 100 if each is not None else None,
+                    arrival=arrival.ref if arrival else None,
+                    typed_in=arrival is not None and arrival.typed is not None,
+                    arrival_cost=costs.get(arrival.ref) if arrival else None,
                 )
             )
-    buys.sort(key=lambda b: b.day, reverse=True)
+    buys.sort(key=lambda b: (b.day, b.arrival or 0), reverse=True)
     listing = portfolio.chart_listing(isin)
     return PositionOut(
         range=range_,
@@ -845,7 +971,30 @@ def position(portfolio: Portfolio, isin: str, range_: Range) -> PositionOut | No
         if len(values) > 1 and values[0] > 0
         else None,
         buys=buys,
+        stack=stack,
     )
+
+
+# --- the wallet ---
+
+
+def hold_coins(portfolio: Portfolio, moves: Sequence[rules.CoinMove]) -> None:
+    """Put the wallet's moves into a portfolio whose prices and rates are filled in:
+    Bitcoin as a paper of its own kind, the coins held as one line, and every move as a
+    trade in euros (`rules.coin_trades`). Coins that were all sent on leave no line,
+    like a position that was sold; their trades still count as money added and taken."""
+    if not moves:
+        return
+    portfolio.coins = sorted(moves, key=lambda move: (move.day, move.ref))
+    portfolio.papers[BITCOIN_ID] = Paper(
+        BITCOIN_ID, KIND_NAMES[Kind.BITCOIN], Kind.BITCOIN, COIN_PRICE, COIN_CURRENCY
+    )
+    held = sum(move.coins for move in moves)
+    line = Line(BITCOIN_ID, WALLET, COIN_SYMBOL, COIN_CURRENCY, held, COIN_PRICE)
+    if held > rules.EPSILON / 100:  # a hundred-millionth of a coin still counts
+        portfolio.lines.append(line)
+    prices = portfolio.euros(COIN_PRICE, COIN_CURRENCY)
+    portfolio.trades.extend(rules.coin_trades(line.key, portfolio.coins, prices))
 
 
 # --- loading from the database ---
@@ -923,7 +1072,25 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
                 paper.main_symbol, paper.main_currency,
             )  # fmt: skip
 
+    moved = await session.scalars(
+        select(models.BitcoinMove)
+        .where(models.BitcoinMove.in_wallet)
+        .order_by(models.BitcoinMove.at, models.BitcoinMove.id)
+    )
+    coins = [
+        rules.CoinMove(
+            ref=move.id,
+            day=move.at.astimezone(tz).date(),
+            coins=move.sats / SATS,
+            worth=float(move.estimated_eur) if move.estimated_eur is not None else None,
+            typed=float(move.typed_eur) if move.typed_eur is not None else None,
+        )
+        for move in moved.all()
+    ]
+
     symbols = {line.price_symbol for line in portfolio.lines if line.price_symbol}
+    if coins:
+        symbols.add(COIN_PRICE)
     symbols |= {p.main_symbol for p in portfolio.papers.values() if p.main_symbol}
     symbols |= {w.symbol for w in portfolio.watched.values()}
     symbols |= {w.main_symbol for w in portfolio.watched.values() if w.main_symbol}
@@ -981,4 +1148,5 @@ async def load(session: AsyncSession, now: dt.datetime, tz: ZoneInfo) -> Portfol
     )
     portfolio.stock_days = [(day, float(stocks)) for day, stocks in days]
     portfolio.market = rules.in_euros(adjusted, rates.get(eodhd.YARDSTICK_CURRENCY, ()))
+    hold_coins(portfolio, coins)
     return portfolio

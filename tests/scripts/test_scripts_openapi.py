@@ -23,6 +23,7 @@ def test_the_export_needs_no_database_and_lists_every_route(tmp_path):
     load_script().main([str(target)])
     schema = json.loads(target.read_text())
     assert sorted(schema["paths"]) == [
+        "/api/bitcoin/arrivals/{arrival}",
         "/api/coming-up",
         "/api/health",
         "/api/jobs/claude-connection-test",
