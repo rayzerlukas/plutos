@@ -121,6 +121,7 @@ startup, configuration, Compose, the Dockerfile or the interplay of worker and w
 | `ci.yml`: `frontend` | lint, types, tests, build |
 | `ci.yml`: `api-types` | fails if the generated API types are stale |
 | `plutos-image.yml` | Builds the image; on `main` pushes `:main` and `:sha-<commit>` |
+| `release.yml` | Manual release (below) |
 
 Dependabot opens weekly updates for Actions, Python packages, npm packages and Docker
 images.
@@ -132,7 +133,25 @@ images.
 - Commit messages and PR titles follow
   [Conventional Commits](https://www.conventionalcommits.org/) with the app as scope,
   e.g. `feat(plutos): add the runs table`.
-- Versions live only in git tags `vX.Y.Z`; the image gets its version as `APP_VERSION`
-  (`plutos.common.version.app_version()`, `dev` locally).
+- Versions live only in git tags `vX.Y.Z`, see [Releases](#releases).
 - The repository is public: no key, account number, address or real amount goes into a
   file, a test or a commit.
+
+## Releases
+
+Versions live only in git tags `vX.Y.Z`; `pyproject.toml` stays at `0.0.0`. The image gets
+the version as `APP_VERSION` (`plutos.common.version.app_version()`, `dev` locally).
+
+Release: **Actions → Release → Run workflow** on the default branch, choose `patch`,
+`minor` or `major`. The next version comes from the newest `v*` tag; with no tag yet,
+the first release is `0.1.0` whatever is chosen. The workflow
+
+1. creates the tag and a GitHub Release with generated notes,
+2. builds and pushes `ghcr.io/rayzerlukas/plutos` with `X.Y.Z`, `X.Y`, `latest` and
+   `sha-<commit>`,
+3. opens a pull request in [rayzerlukas/olymp](https://github.com/rayzerlukas/olymp)
+   that sets `olymp-plutos`' version and image references (`X.Y.Z@sha256:…`) with
+   `scripts/update_store.py`. This needs the secret `OLYMP_STORE_TOKEN`, a fine-grained
+   token with Contents and Pull requests write access to `rayzerlukas/olymp` only;
+   without it, the run summary shows the change to make by hand. The script stops with a
+   message if `olymp-plutos` is not in the store yet.

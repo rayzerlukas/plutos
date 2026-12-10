@@ -1,5 +1,6 @@
 # plutos on a server, from a published image (never built here):
 #   PLUTOS_VERSION=main docker compose -f docker-compose.prod.yml up -d
+# PLUTOS_VERSION is a released version (X.Y.Z, X.Y or latest) or main.
 # For any Linux machine with Docker.
 # Services: postgres, worker (queued and scheduled jobs, migrations, daily backup),
 # web (API + frontend on 127.0.0.1:8090; no login of its own, keep it behind one).

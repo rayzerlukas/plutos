@@ -1,0 +1,149 @@
+# Manual release: Actions -> Release -> Run workflow, from the default branch only.
+# Computes the next version from the last tag (0.1.0 when there is none), creates the
+# tag `vX.Y.Z` plus a GitHub Release with generated notes, builds and pushes the
+# versioned image, then opens a pull request in the app store.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (ignored for the first release, which is 0.1.0)
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: next
+        name: Compute next version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          prev=$(git tag --list "v*" --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+          if [ -z "$prev" ]; then
+            version=0.1.0
+          else
+            IFS=. read -r major minor patch <<< "${prev#v}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+            esac
+            version="${major}.${minor}.${patch}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "Releasing plutos ${prev:-<none>} -> ${version}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          PREV: ${{ steps.next.outputs.prev }}
+        run: |
+          args=(--target "$GITHUB_SHA" --title "plutos $VERSION" --generate-notes)
+          if [ -n "$PREV" ]; then args+=(--notes-start-tag "$PREV"); fi
+          gh release create "v${VERSION}" "${args[@]}"
+
+  image:
+    needs: tag
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+
+  # Opens a pull request in the public olymp app store (rayzerlukas/olymp) that points
+  # olymp-plutos at this release. Needs the secret OLYMP_STORE_TOKEN: a fine-grained token
+  # with Contents and Pull requests write access to rayzerlukas/olymp only. Without it,
+  # the job prints the change to make by hand instead of failing.
+  store:
+    needs: [tag, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/plutos
+      STORE_TOKEN: ${{ secrets.OLYMP_STORE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.6"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: digest
+        name: Read the image index digest
+        run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          case "$digest" in sha256:*) ;; *) echo "no digest for $IMAGE:$VERSION" >&2; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Print the change (no OLYMP_STORE_TOKEN)
+        if: env.STORE_TOKEN == ''
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          {
+            echo "### olymp store: update olymp-plutos by hand"
+            echo "Secret \`OLYMP_STORE_TOKEN\` is not set. In \`rayzerlukas/olymp\`, set:"
+            echo '```yaml'
+            echo "# olymp-plutos/umbrel-app.yml"
+            echo "version: \"$VERSION\""
+            echo "# olymp-plutos/docker-compose.yml (every plutos image)"
+            echo "image: $IMAGE:$VERSION@$DIGEST"
+            echo '```'
+            echo "Or run: \`uv run python scripts/update_store.py --store <olymp checkout> --version $VERSION --digest $DIGEST\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v7
+        if: env.STORE_TOKEN != ''
+        with:
+          repository: rayzerlukas/olymp
+          token: ${{ secrets.OLYMP_STORE_TOKEN }}
+          path: olymp-store
+
+      - name: Open the store pull request
+        if: env.STORE_TOKEN != ''
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          GH_TOKEN: ${{ secrets.OLYMP_STORE_TOKEN }}
+        run: |
+          uv run --no-project python scripts/update_store.py --store olymp-store --version "$VERSION" --digest "$DIGEST"
+          cd olymp-store
+          if git diff --quiet; then echo "store already at $VERSION"; exit 0; fi
+          branch="plutos-$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "feat(olymp-plutos): plutos $VERSION"
+          git push origin "$branch"
+          gh pr create --repo rayzerlukas/olymp --base main --head "$branch" \
+            --title "feat(olymp-plutos): plutos $VERSION" \
+            --body "Points olymp-plutos at plutos $VERSION (\`$IMAGE:$VERSION@$DIGEST\`). Opened by plutos' Release workflow."

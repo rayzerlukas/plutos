@@ -1,13 +1,34 @@
 # Setup
 
-plutos runs as three Docker services from one image (see the [README](../README.md#run-it)).
-It starts without any settings. Until a key is typed in, the pages say "Not available",
-except for the statistics on the Market page, which need no key.
+plutos runs as three Docker services from one image: as an Umbrel app
+(see the [README](../README.md#install)) or with Docker on any Linux machine (see the
+[README](../README.md#run-it-with-docker)). It starts without any settings. Until a key
+is typed in, the pages say "Not available", except for the statistics on the Market
+page, which need no key.
+
+## On an Umbrel
+
+Install plutos from the community app store as described in the README. What differs
+from the Docker setup below:
+
+- **Dependencies.** The Bitcoin node and Electrs are installed first, as dependencies of
+  the app. Umbrel hands Electrs' address to plutos, so `PLUTOS_ELECTRUM_SERVER` is not
+  set by hand; only the wallet's public key is typed into Settings (see
+  [The Bitcoin wallet](#the-bitcoin-wallet)).
+- **Login.** Open plutos from its icon in umbrelOS. The site is behind the Umbrel login,
+  which is the login the site itself lacks.
+- **Data.** In the app's data folder on the Umbrel, `~/umbrel/app-data/olymp-plutos/data/`:
+  `app/` holds `secrets.json`, `backups/` and `listing_overrides.yaml`, `postgres/` the
+  database (see [Backups and restore](#backups-and-restore)).
+- **Updates** come through the app store: update plutos in umbrelOS.
+
+Everything from [Connections and keys](#connections-and-keys) on holds on the Umbrel
+too. The `docker compose` commands in this document are for the Docker setup.
+
+## First start with Docker
 
 The commands below use `docker-compose.prod.yml`; with a stack built from the working
 copy, use `docker-compose.dev.yml` instead.
-
-## First start
 
 ```bash
 PLUTOS_VERSION=main docker compose -f docker-compose.prod.yml up -d
@@ -45,7 +66,8 @@ things:
    worker (`host:port` or `tcp://host:port`, the server's plain TCP port inside your
    network). There is no default and no public server is ever asked; without the
    variable the wallet is never read. The Bitcoin node behind the server must be fully
-   synced and the server fully indexed.
+   synced and the server fully indexed. On an Umbrel, Electrs hands in the address and
+   the variable is not set by hand.
 2. **The wallet's public key** in Settings, for a wallet with one signer:
    - a `zpub` (addresses beginning with `bc1q`) or a `ypub` (`3…`), as the wallet's app
      shows it;
@@ -92,6 +114,9 @@ is never read.
 
 ## Updates
 
+With Docker, `PLUTOS_VERSION` is a released version such as `0.1.0`, `0.1` for the latest
+patch of it, `latest`, or `main` for the last state of the main branch:
+
 ```bash
 PLUTOS_VERSION=<tag> docker compose -f docker-compose.prod.yml up -d
 ```
@@ -101,7 +126,7 @@ The worker applies database migrations when it starts; the web service waits for
 ## Backups and restore
 
 The worker writes a backup of the database every day at 03:00 (`PLUTOS_BACKUP_TIME`).
-All data lives under `PLUTOS_DATA_ROOT`:
+All data lives under `PLUTOS_DATA_ROOT` (on an Umbrel, `~/umbrel/app-data/olymp-plutos/data/`):
 
 | Folder | Content |
 |---|---|
@@ -143,7 +168,7 @@ Logs: `docker compose -f docker-compose.prod.yml logs worker` (and `web`). The p
 | `This job is switched off in Settings.` | Switch the Claude job on under "Pipeline and budget" |
 | `The monthly cap for Claude … is reached` | Raise the cap in **Settings**, or wait for the next month |
 | A position shows "no price"; the price refresh says `no price for …` | Add the line to the listing overrides |
-| `The address of the Electrum server is not set (PLUTOS_ELECTRUM_SERVER).` | Set the variable for the worker and start it again |
+| `The address of the Electrum server is not set (PLUTOS_ELECTRUM_SERVER).` | Set the variable for the worker and start it again; on an Umbrel, check that Electrs is installed and running |
 | `The Electrum server could not be reached.` | Check host and port, and that the worker's container can reach the server |
 | `The Electrum server does not know a block of the wallet yet.` | The node or the server is still catching up; the next check reads the rest |
 | `An xpub alone does not say which kind of address the wallet uses.` | Type it inside `wpkh(…)`, `sh(wpkh(…))`, `tr(…)` or `pkh(…)` |
