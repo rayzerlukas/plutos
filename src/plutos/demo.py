@@ -1127,7 +1127,15 @@ def runs() -> tuple[Run, ...]:
         for quarter in range(1, 57):  # 08:15 to 22:00
             minutes = 480 + quarter * 15
             time = f"{minutes // 60:02d}:{minutes % 60:02d}"
-            add(back, time, "wallet_check", "bitcoin_node", 0.31, "No new coins", requests=1)
+            add(
+                back,
+                time,
+                "wallet_check",
+                "bitcoin_node",
+                0.31,
+                "No new coins · 38 in all",
+                requests=1,
+            )
             if back == 3 and time == "16:15":
                 add(back, time, "price_refresh", "eodhd", 30, "No answer after 3 tries",
                     status=fail, requests=3)  # fmt: skip

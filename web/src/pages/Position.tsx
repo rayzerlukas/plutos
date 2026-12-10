@@ -166,7 +166,7 @@ function Tiles({ data, brief }: { data: PositionData; brief: Brief | undefined }
       />
       <Tile
         label={data.kind === "bitcoin" ? "Amount held" : "Shares"}
-        value={data.kind === "bitcoin" ? coins(data.shares) : count(data.shares)}
+        value={data.kind === "bitcoin" ? coins(data.shares, 4) : count(data.shares)}
         sub={data.price === null ? undefined : `at ${price(data.price)}`}
       />
       <Tile
