@@ -3,7 +3,14 @@
 import json
 
 import httpx
-from conftest import EODHD_KEY, GOOD_KEY, Stack, wait_for
+from conftest import (
+    EODHD_KEY,
+    GOOD_KEY,
+    WALLET_FIRST_ADDRESS,
+    WALLET_KEY,
+    Stack,
+    wait_for,
+)
 
 BAD_KEY = "sk-e2e-made-up-key-that-is-wrong-9999"
 READ_PATHS = ["/api/secrets", "/api/system", "/api/meta", "/api/settings", "/api/net-worth", "/"]
@@ -42,6 +49,7 @@ def test_exactly_three_services_plus_the_fakes_are_running(stack: Stack):
     services = stack.compose("ps", "--services", "--status", "running").stdout.split()
     assert sorted(services) == [
         "fake-anthropic",
+        "fake-electrum",
         "fake-eodhd",
         "fake-statistics",
         "postgres",
@@ -418,8 +426,102 @@ def test_a_wrong_eodhd_key_fails_the_lookup_with_the_reason_and_without_the_key(
     assert web.put("/api/secrets/eodhd_api_key", json={"value": EODHD_KEY}).status_code == 200
 
 
+def collect(stack: Stack, collector: str) -> str:
+    """One collector once in the worker's container; what it printed."""
+    result = stack.compose(
+        "exec", "-T", "worker", "python", "-m", "plutos", "collect", collector, check=False
+    )
+    return result.stdout + result.stderr
+
+
+def test_the_wallet_is_read_from_the_electrum_server_and_a_typed_in_cost_survives_a_restart(
+    stack: Stack, web: httpx.Client, node: httpx.Client
+):
+    # without the wallet's public key the server is not asked
+    assert "The key for this source is not set in Settings." in collect(stack, "wallet")
+    assert node.get("/requests").json()["asked"] == {}
+    # the day's prices first, so that every arrival gets its estimate
+    assert "Price refresh: " in collect(stack, "prices")
+
+    # a key that is not a wallet's public key is refused when it is typed in
+    refused = web.put("/api/secrets/wallet_public_key", json={"value": "not a public key"})
+    assert refused.status_code == 422 and secrets(web)["wallet_public_key"]["is_set"] is False
+    assert web.put("/api/secrets/wallet_public_key", json={"value": WALLET_KEY}).status_code == 200
+    assert secrets(web)["wallet_public_key"]["ending"] == WALLET_KEY[-4:]
+
+    printed = collect(stack, "wallet")
+    assert "Wallet check: ok" in printed, printed
+    # the worker may have got there first: the check is due once the key is set
+    checks = [
+        r
+        for r in web.get("/api/system").json()["runs"]
+        if r["job"] == "wallet_check" and r["status"] == "ok"
+    ]
+    assert checks[-1]["result"] == "3 new arrivals, 1 sent out · 4 in all · 1 not in a block yet"
+    asked = node.get("/requests").json()["asked"]
+    assert asked["server.version"] >= 1 and asked["blockchain.transaction.get"] >= 4
+    # receive and change addresses up to twenty unused ones in a row
+    assert asked["blockchain.scripthash.get_history"] >= 40
+
+    def coins() -> dict:
+        return web.get("/api/positions/BTC", params={"range": "All"}).json()
+
+    def worth() -> dict:
+        return web.get("/api/net-worth", params={"range": "All"}).json()["summary"]
+
+    page = wait_for(lambda: coins() if coins().get("kind") == "bitcoin" else None, what="Bitcoin")
+    assert (page["name"], [line["where"] for line in page["lines"]]) == ("Bitcoin", ["Wallet"])
+    assert round(page["shares"], 8) == 0.00469  # 0.0025 + 0.0024 - 0.00101 + 0.0008
+    assert page["value"] is not None and page["buys_count"] == 3
+    # the newest arrival first; the oldest was sent on in part, first in first out
+    assert [(b["day"], round(b["shares"], 8)) for b in page["buys"]] == [
+        ("2026-12-04", 0.0008),
+        ("2026-12-01", 0.0024),
+        ("2026-11-23", 0.00149),
+    ]
+    assert all(b["cost"] and not b["typed_in"] for b in page["buys"])
+    assert round(worth()["net_worth"], 2) == round(page["value"], 2)
+    held = web.get("/api/positions").json()
+    assert [p["name"] for p in held["positions"]] == ["Bitcoin"]
+    assert round(held["paid"], 2) == round(page["paid"], 2)
+    assert "<title>plutos</title>" in web.get("/positions/BTC").text
+
+    # the owner types in what the newest arrival really cost: 7 euros more than estimated
+    newest = page["buys"][0]
+    before = worth()
+    typed = round(newest["cost"] + 7, 2)
+    saved = web.put(f"/api/bitcoin/arrivals/{newest['arrival']}", json={"cost": typed})
+    assert saved.status_code == 200, saved.text
+
+    def moved(now: dict, summary: dict) -> None:
+        assert (now["buys"][0]["cost"], now["buys"][0]["typed_in"]) == (typed, True)
+        assert round(now["paid"] - page["paid"], 2) == 7
+        assert round(now["gain"] - page["gain"], 2) == -7
+        assert round(summary["added"] - before["added"], 2) == 7
+        assert summary["performance_pct"] < before["performance_pct"]
+        assert round(summary["net_worth"], 2) == round(before["net_worth"], 2)  # worth stays
+
+    moved(coins(), worth())
+
+    # it survives stopping and starting the containers, and the next wallet check
+    assert stack.compose("down").returncode == 0  # containers gone, volumes kept
+    up = stack.up()
+    assert up.returncode == 0, up.stderr
+    moved(coins(), worth())
+    assert "No new coins · 4 in all · 1 not in a block yet" in collect(stack, "wallet")
+    moved(coins(), worth())
+
+    # the run is on the System page; key, addresses and amounts are nowhere
+    run = latest_run(web, "wallet_check")
+    assert run is not None and (run["status"], run["label"]) == ("ok", "Wallet check")
+    for text in (web.get("/api/system").text, web.get("/api/secrets").text, stack.logs()):
+        assert WALLET_KEY not in text
+        assert WALLET_FIRST_ADDRESS not in text
+
+
 def test_the_backup_restored_into_an_empty_database_is_the_same(stack: Stack, web: httpx.Client):
-    # the database holds runs, statistics, a watched listing and its prices by now
+    # the database holds runs, statistics, a watched listing, its prices and the wallet's
+    # arrivals by now
     result = stack.compose(
         "exec", "-T", "worker", "python", "-m", "plutos", "check-backup", check=False
     )
@@ -432,6 +534,7 @@ def test_the_backup_restored_into_an_empty_database_is_the_same(stack: Stack, we
     assert {"runs", "watchlist", "instruments", "prices", "alembic_version"} <= set(tables)
     assert all(row[-1] == "same" for row in tables.values())
     assert tables["watchlist"][1:3] == ["1", "rows"]
+    assert tables["bitcoin_moves"][1:3] == ["4", "rows"]
     assert int(tables["prices"][1]) > 20 and int(tables["runs"][1]) > 10
     assert f"all {len(tables)} tables the same" in lines[-1]
 
@@ -456,6 +559,12 @@ def test_a_watched_listing_is_removed_again_and_the_key_too(web: httpx.Client):
     assert secrets(web)["eodhd_api_key"]["is_set"] is False
 
 
+def test_removing_the_wallets_key_takes_bitcoin_out_again(web: httpx.Client):
+    assert web.delete("/api/secrets/wallet_public_key").status_code == 200
+    assert web.get("/api/positions").json()["available"] is False
+    assert web.get("/api/positions/BTC").status_code == 404
+
+
 def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: httpx.Client):
     up = stack.up(PLUTOS_DEMO="true")  # recreates worker and web with the switch set
     assert up.returncode == 0, up.stderr
@@ -463,11 +572,14 @@ def test_demo_mode_shows_sample_data_and_changes_nothing(stack: Stack, web: http
     assert web.get("/api/meta").json()["demo"] is True
     worth = web.get("/api/net-worth", params={"range": "1Y"}).json()
     assert worth["available"] is True and len(worth["points"]) > 100
-    assert round(worth["summary"]["net_worth"]) == 19100
+    assert round(worth["summary"]["net_worth"]) == 24000
     assert worth["summary"]["market_pct"] is not None
     held = web.get("/api/positions", params={"range": "1Y"}).json()
-    assert held["available"] is True and len(held["positions"]) == 10
-    assert round(sum(p["value"] for p in held["positions"])) == 19100
+    assert held["available"] is True and len(held["positions"]) == 11
+    assert round(sum(p["value"] for p in held["positions"])) == 24000
+    coins = web.get("/api/positions/BTC").json()
+    assert (coins["kind"], round(coins["value"]), len(coins["buys"])) == ("bitcoin", 4900, 38)
+    assert web.put("/api/bitcoin/arrivals/1", json={"cost": 50}).status_code == 409
     first = held["positions"][0]
     one = web.get(f"/api/positions/{first['isin']}", params={"range": "1Y"}).json()
     assert one["name"] == first["name"] and len(one["points"]) > 100 and one["buys"]
