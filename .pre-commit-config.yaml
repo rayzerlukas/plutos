@@ -13,9 +13,8 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
-        exclude: ^(design/mockup/|web/src/api/schema\.d\.ts$)
+        exclude: ^web/src/api/schema\.d\.ts$
       - id: trailing-whitespace
-        exclude: ^design/mockup/
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
