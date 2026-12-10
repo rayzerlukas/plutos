@@ -16,6 +16,8 @@ x-plutos: &plutos
     PLUTOS_DATABASE_URL: postgresql+asyncpg://plutos:plutos@postgres:5432/plutos
     PLUTOS_DATA_DIR: /data
     PLUTOS_LOG_JSON: "true"
+    # your own Electrum server for the wallet check (host:port); empty: it never runs
+    PLUTOS_ELECTRUM_SERVER: ${PLUTOS_ELECTRUM_SERVER:-}
   volumes:
     - ${PLUTOS_DATA_ROOT:-./data}/app:/data
   restart: unless-stopped

@@ -101,3 +101,12 @@ def test_the_web_service_waits_for_the_workers_migrations():
         web = services_of(file, PLUTOS_VERSION="1.2.3")["web"]
         assert web["depends_on"]["worker"]["condition"] == "service_healthy", file
         assert web["depends_on"]["postgres"]["condition"] == "service_healthy", file
+
+
+@pytest.mark.parametrize("file", ["docker-compose.dev.yml", "docker-compose.prod.yml"])
+def test_the_electrum_server_is_named_from_outside_and_by_nothing_else(file):
+    """No server is asked unless the owner names their own."""
+    services = services_of(file, PLUTOS_VERSION="1.2.3")
+    assert services["worker"]["environment"]["PLUTOS_ELECTRUM_SERVER"] == ""
+    named = services_of(file, PLUTOS_VERSION="1.2.3", PLUTOS_ELECTRUM_SERVER="node.test:50001")
+    assert named["worker"]["environment"]["PLUTOS_ELECTRUM_SERVER"] == "node.test:50001"
