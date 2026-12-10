@@ -18,15 +18,17 @@ def demo_system() -> system.SystemOut:
     )
 
 
-STOCKS = 19_100  # the mockup's 24,000 euros less Bitcoin, which joins in step 2
+STOCKS = 19_100
+COINS = 4_900
+WORTH = STOCKS + COINS  # the mockup's 24,000 euros
 
 
 @pytest.mark.parametrize("range_", RANGES)
 def test_every_range_ends_at_the_value_of_the_mockups_positions(range_):
     out = demo.net_worth(range_)
     assert out.available and out.summary is not None
-    assert out.points[-1].value == pytest.approx(STOCKS)
-    assert out.summary.net_worth == pytest.approx(STOCKS)
+    assert out.points[-1].value == pytest.approx(WORTH)
+    assert out.summary.net_worth == pytest.approx(WORTH)
     assert 2 <= len(out.points) <= 241
     times = [p.t for p in out.points]
     assert times == sorted(times) and len(set(times)) == len(times)
@@ -50,7 +52,7 @@ def test_longer_ranges_are_by_day_and_end_now():
     assert out.points[-1].t == demo.NOW  # today's value is from live prices
     assert out.points[-2].t.date() == dt.date(2026, 12, 5)
     # the sample data is fixed: the same numbers on every call and in every process
-    assert out.points[0].value == pytest.approx(10_573.43, abs=0.01)
+    assert out.points[0].value == pytest.approx(12_075.77, abs=0.01)
 
 
 def test_the_sample_history_starts_at_zero_the_day_before_the_first_buy():
@@ -61,14 +63,15 @@ def test_the_sample_history_starts_at_zero_the_day_before_the_first_buy():
     # everything it is worth is either money added or gain: the rules hold on the sample
     paid = demo.positions("All").paid
     assert paid is not None and out.summary.added == pytest.approx(paid)
-    assert out.summary.change == STOCKS
+    assert out.summary.change == pytest.approx(WORTH)
     assert 0 < out.summary.performance_pct < 100
     assert demo.net_worth("5Y").summary == out.summary  # the account is three years old
 
 
-def test_the_positions_are_the_mockups_without_bitcoin():
+def test_the_positions_are_the_mockups():
     out = demo.positions("6M")
     assert [(r.name, r.ticker, round(r.value or 0)) for r in out.positions] == [
+        ("Bitcoin", "BTC", 4900),
         ("Nvidia", "NVDA", 4200),
         ("Alphabet", "GOOGL", 3100),
         ("AMD", "AMD", 2600),
@@ -80,22 +83,59 @@ def test_the_positions_are_the_mockups_without_bitcoin():
         ("Anthropic", "ANT", 700),
         ("Interactive Brokers", "IBKR", 100),
     ]
-    assert out.net_worth == pytest.approx(STOCKS)
+    assert out.net_worth == pytest.approx(WORTH)
     assert out.no_price == []
     assert sum(r.share_pct or 0 for r in out.positions) == pytest.approx(100)
     assert all(len(r.spark) >= 2 and r.paid and r.moved is not None for r in out.positions)
     assert [(p.label, round(p.value)) for p in out.by_kind] == [
         ("Companies", 17_900),
+        ("Bitcoin", 4900),
         ("Funds", 1200),
     ]
-    # one line is held on Xetra in euros
+    # the coins are their own part, and one line is held on Xetra in euros
     assert [(p.label, round(p.share_pct), p.members) for p in out.by_currency][1:] == [
-        ("Euro", 11, ["CrowdStrike"])
+        ("Bitcoin", 20, ["Bitcoin"]),
+        ("Euro", 9, ["CrowdStrike"]),
     ]
     assert out.by_currency[0].label == "US dollar"
     assert out.concentration is not None
-    assert out.concentration.three_largest == ["Nvidia", "Alphabet", "AMD"]
-    assert out.concentration.equal_positions == pytest.approx(7.286, abs=0.001)
+    assert out.concentration.three_largest == ["Bitcoin", "Nvidia", "Alphabet"]
+    assert out.concentration.equal_positions == pytest.approx(7.775, abs=0.001)
+
+
+def test_the_sample_wallet_is_the_mockups_bitcoin_page():
+    out = demo.position("BTC", "6M")
+    assert out is not None
+    assert (out.name, out.ticker, out.kind) == ("Bitcoin", "BTC", "bitcoin")
+    assert out.value == pytest.approx(COINS)
+    assert out.price == pytest.approx(80_065)
+    assert out.shares == pytest.approx(0.0612, abs=0.00005)
+    assert [line.where for line in out.lines] == ["Wallet"]
+    # 38 weekly arrivals, the latest two days before the sample evening
+    assert out.buys_count == 38
+    assert out.buys[0].day == dt.date(2026, 12, 4)
+    assert out.buys[1].day == dt.date(2026, 11, 27)
+    assert out.buys[-1].day == dt.date(2026, 12, 4) - dt.timedelta(weeks=37)
+    # two of them carry a cost that was typed in, all the others the day's estimate
+    assert [(b.cost, b.typed_in) for b in out.buys[:4]] == [
+        (115.66, False),
+        (118.0, True),
+        (115.66, False),
+        (117.5, True),
+    ]
+    assert sum(b.typed_in for b in out.buys) == 2
+    assert out.paid == pytest.approx(36 * 115.66 + 118.0 + 117.5)
+    assert out.gain == pytest.approx(COINS - (out.paid or 0))
+    amount, money, average = out.stack
+    assert amount.value == pytest.approx(out.shares) and len(amount.trend) == 8
+    assert amount.trend == sorted(amount.trend)  # coins only ever arrived
+    assert money.value == pytest.approx(out.paid)
+    assert average.value == pytest.approx(out.average_buy_price)
+    assert (amount.change or 0) > 0 and (money.change or 0) > 0
+    day = demo.position("BTC", "1D")
+    assert day is not None and day.intraday and len(day.points) == 85
+    # the Market board's Bitcoin tile is the same price in dollars at the board's rate
+    assert out.priced_from == "BTC-USD.CC"
 
 
 def test_the_sample_buys_are_the_mockups():
@@ -129,7 +169,8 @@ def test_sample_positions_of_one_kind_move_together_as_in_the_mockup():
     assert (value["PLTR", "CRWD"] or 0) > 0.7
     assert 0.45 < (value["NVDA", "GOOGL"] or 0) < 0.7
     assert (value["GDX", "NVDA"] or 0) < 0.25  # the gold miners fund moves on its own
-    assert together.least == "Gold miners ETF"
+    assert abs(value["BTC", "NVDA"] or 0) < 0.25  # and so does Bitcoin, most of all
+    assert together.least == "Bitcoin"
     assert set(together.most) <= {"Nvidia", "AMD", "TSMC", "Palantir", "CrowdStrike", "Anthropic"}
 
 
@@ -368,12 +409,13 @@ def test_company_sizes_follow_the_sample_market_values():
     out = demo.positions("6M")
     assert [p.label for p in out.by_size] == [
         "Above $1tn",
+        "Not a company",
         "$200bn to $1tn",
         "Not available",
         "Below $200bn",
-        "Not a company",
     ]
-    assert out.by_size[2].members == ["TSMC", "Anthropic"]
+    assert out.by_size[1].members == ["Bitcoin", "Gold miners ETF"]
+    assert out.by_size[3].members == ["TSMC", "Anthropic"]
 
 
 def test_a_line_held_outside_the_us_has_its_size_from_the_main_listing_in_dollars():
@@ -415,15 +457,15 @@ def test_sectors_and_countries_come_from_the_codes_through_the_one_table():
     }
     out = demo.positions("6M")
     assert [(p.label, round(p.share_pct, 1)) for p in out.by_sector] == [
-        ("Technology", 88.5),
-        ("Not a company", 6.3),
-        ("Industrials", 4.7),
-        ("Financials", 0.5),
+        ("Technology", 70.4),
+        ("Not a company", 25.4),  # Bitcoin and the fund
+        ("Industrials", 3.8),
+        ("Financials", 0.4),
     ]
     assert [(p.label, round(p.share_pct, 1)) for p in out.by_country] == [
-        ("United States", 83.8),
-        ("Taiwan", 9.9),
-        ("Not a company", 6.3),
+        ("United States", 66.7),
+        ("Not a company", 25.4),
+        ("Taiwan", 7.9),
     ]
     assert out.largest_sector == out.by_sector[0]
     assert sum(p.share_pct for p in out.by_sector) == pytest.approx(100)
@@ -465,7 +507,8 @@ def test_coming_up_shows_the_sample_dates_by_week_with_the_heavy_positions_marke
         ("2026-12-17", "14:15", "Euro area: rate decision", "Big picture"),
         ("2027-01-14", None, "TSMC", "Earnings"),
     ]
-    assert [e.name for e in events if e.heavy] == ["Alphabet", "AMD", "Palantir", "Nvidia"]
+    # above a tenth of net worth, which Bitcoin is part of
+    assert [e.name for e in events if e.heavy] == ["Alphabet", "AMD", "Nvidia"]
     assert all(e.weight_pct is None for e in events if e.type == "Big picture")
     assert [(n.name, n.watched) for n in out.not_announced] == [
         ("Anthropic", False), ("SpaceX", False), ("Tesla", True),

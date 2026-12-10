@@ -439,7 +439,7 @@ async def test_demo_mode_shows_the_mockups_watchlist_and_changes_nothing(session
             }
         # what is watched is not a position and not in net worth
         held = (await api.get("/api/positions")).json()["positions"]
-        assert len(held) == 10 and "MSFT" not in [p["ticker"] for p in held]
+        assert len(held) == 11 and "MSFT" not in [p["ticker"] for p in held]
     async with sessions() as session:
         assert await session.scalar(select(Run.id)) is None
     assert set(demo.portfolio().watched) == {MICROSOFT, "USN070592100", "US88160R1014"}
