@@ -35,7 +35,7 @@ const VERDICT_TONE: Record<Verdict, string> = {
   none: "muted",
 };
 
-/** The time line of the lanes: from 55 days back to 98 days ahead, as in the mockup. */
+/** The time line of the lanes: from 55 days back to 98 days ahead. */
 const BACK = 55;
 const SPAN = 153;
 

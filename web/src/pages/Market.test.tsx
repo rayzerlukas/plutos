@@ -214,7 +214,7 @@ describe("Market", () => {
     );
   });
 
-  it("has the board and the five blocks of the plan, in the mockup's order", async () => {
+  it("has the board and the five blocks in their order", async () => {
     stubApi({
       ...routes(),
       "GET /api/market/calendar": CALENDAR,

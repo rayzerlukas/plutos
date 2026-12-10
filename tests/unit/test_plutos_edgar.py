@@ -818,7 +818,7 @@ async def test_one_company_that_cannot_be_asked_does_not_stop_the_others(
     )
 
 
-# --- step 5: a company's own sites and a filing's text ---
+# --- a company's own sites and a filing's text ---
 
 
 def test_a_companys_own_sites_come_from_its_list_of_filings():
@@ -844,7 +844,7 @@ async def test_the_sites_are_stored_with_the_company(held, tmp_path, fake_edgar)
     assert alphabet.website is None
 
 
-# --- step 7: the industry code and the code of the address ---
+# --- the industry code and the code of the address ---
 
 
 def test_the_industry_code_and_the_address_code_come_from_the_list_of_filings():

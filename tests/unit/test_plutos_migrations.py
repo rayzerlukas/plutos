@@ -21,14 +21,14 @@ async def test_migrations_match_models(migrated_db):
     assert changes == [], f"models and migrations differ, create a migration: {changes}"
 
 
-async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
-    """Tables of later steps are created by their own steps."""
+async def test_only_the_known_tables_exist(migrated_db):
+    """A new table is added here together with its migration."""
     engine = create_async_engine(migrated_db)
     async with engine.connect() as conn:
         tables = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
     await engine.dispose()
-    step_0 = {"runs", "settings", "alembic_version"}
-    step_1 = {
+    base = {"runs", "settings", "alembic_version"}
+    positions_and_prices = {
         "instruments",
         "listings",
         "trades",
@@ -39,13 +39,22 @@ async def test_only_the_tables_of_the_steps_built_so_far_exist(migrated_db):
         "exchange_rates",
         "net_worth_days",
     }
-    step_2 = {"bitcoin_moves"}  # built after step 7
-    step_3 = {"statistics"}
-    step_4 = {"company_figures", "filings"}
-    step_5 = {"dates", "news", "news_links", "reads", "filing_texts", "claude_batches"}
-    step_6 = {"watchlist"}
-    step_7 = {"price_moments"}
-    assert tables == step_0 | step_1 | step_2 | step_3 | step_4 | step_5 | step_6 | step_7
+    wallet = {"bitcoin_moves"}
+    statistics = {"statistics"}
+    company_figures = {"company_figures", "filings"}
+    claude_jobs = {"dates", "news", "news_links", "reads", "filing_texts", "claude_batches"}
+    watchlist = {"watchlist"}
+    course_of_a_day = {"price_moments"}
+    assert tables == (
+        base
+        | positions_and_prices
+        | wallet
+        | statistics
+        | company_figures
+        | claude_jobs
+        | watchlist
+        | course_of_a_day
+    )
 
 
 def test_cli_commands():

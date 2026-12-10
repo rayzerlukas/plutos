@@ -1,4 +1,4 @@
-"""Base settings for plutos' `Settings` (copied from athena).
+"""Base settings for plutos' `Settings`.
 
 Values come from environment variables, a local `.env` file and, on the
 server, an optional env file named by `<PREFIX>ENV_FILE` (e.g.

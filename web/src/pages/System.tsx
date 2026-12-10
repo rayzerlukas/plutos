@@ -1,4 +1,4 @@
-// The System page: the sources of the build plan and the runs. Everything on it comes
+// The System page: the sources and the runs. Everything on it comes
 // from the `runs` table (through `/api/system`), nothing else.
 import { useState } from "react";
 import type { CostDay, Run, Source, System as SystemData } from "../api/client";

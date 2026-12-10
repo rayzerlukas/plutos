@@ -4,7 +4,7 @@ A thin wrapper around the official `anthropic` package (Messages API, async clie
 Every call is made for a run and puts on its `RunHandle` what the answer reports: the
 model, the token counts and the cost at list prices. `plutos.runs.finish` stores them.
 
-Three kinds of request, as the jobs of `docs/build-plan.md` need them:
+Three kinds of request, as the jobs need them:
 
 - `ask`: text in, an answer in a fixed layout out. The layout is a pydantic model; its
   JSON schema goes to the API as `output_config.format` (structured outputs) and the

@@ -21,7 +21,7 @@ import {
 const KEY = "made-up-key-ABCDEFGH-0123456789-wxyz";
 
 describe("the shell", () => {
-  it("has the six pages of the mockup in its navigation", async () => {
+  it("has its six pages in the navigation", async () => {
     stubApi({ "GET /api/meta": META, "GET /api/net-worth": NOT_AVAILABLE });
     renderAt("/", <App />);
 

@@ -1,7 +1,7 @@
 """The dates job: the next report date of each company held and the economy calendar.
 
-For every date there are two requests on the cheapest model (docs/build-plan.md,
-"Which model for which job"):
+For every date there are two requests on the cheapest model (docs/how-it-works.md,
+"Claude jobs"):
 
 1. A search with the API's web search tool, restricted to the sites a date may come
    from. For a company that is the site SEC EDGAR names for it and the three release

@@ -390,7 +390,7 @@ async def test_the_brief_of_a_watched_listing_says_not_available_before_the_news
 # --- demo mode ---
 
 
-async def test_demo_mode_shows_the_mockups_watchlist_and_changes_nothing(sessions, tmp_path):
+async def test_demo_mode_shows_the_sample_watchlist_and_changes_nothing(sessions, tmp_path):
     secrets = SecretStore(tmp_path)
     secrets.set("eodhd_api_key", "a-real-looking-made-up-key-0001")
     settings = Settings(data_dir=tmp_path, web_dir=tmp_path / "no-frontend", demo=True)

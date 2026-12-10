@@ -65,7 +65,7 @@ def change(row: figures.FigureRow) -> tuple[str, float | None, str]:
 # --- the blocks ---
 
 
-def test_the_blocks_and_rows_are_the_mockups():
+def test_the_card_has_its_six_blocks_and_their_rows():
     out = figures.build(company())
     assert (out.available, out.quarter_end, out.currency, out.quarters) == (
         True,

@@ -1,4 +1,4 @@
-"""Demo mode serves the mockup's sample values."""
+"""Demo mode serves the sample values."""
 
 import datetime as dt
 
@@ -20,11 +20,11 @@ def demo_system() -> system.SystemOut:
 
 STOCKS = 19_100
 COINS = 4_900
-WORTH = STOCKS + COINS  # the mockup's 24,000 euros
+WORTH = STOCKS + COINS  # the sample 24,000 euros
 
 
 @pytest.mark.parametrize("range_", RANGES)
-def test_every_range_ends_at_the_value_of_the_mockups_positions(range_):
+def test_every_range_ends_at_the_value_of_the_sample_positions(range_):
     out = demo.net_worth(range_)
     assert out.available and out.summary is not None
     assert out.points[-1].value == pytest.approx(WORTH)
@@ -68,7 +68,7 @@ def test_the_sample_history_starts_at_zero_the_day_before_the_first_buy():
     assert demo.net_worth("5Y").summary == out.summary  # the account is three years old
 
 
-def test_the_positions_are_the_mockups():
+def test_the_positions_are_the_sample_ones():
     out = demo.positions("6M")
     assert [(r.name, r.ticker, round(r.value or 0)) for r in out.positions] == [
         ("Bitcoin", "BTC", 4900),
@@ -103,7 +103,7 @@ def test_the_positions_are_the_mockups():
     assert out.concentration.equal_positions == pytest.approx(7.775, abs=0.001)
 
 
-def test_the_sample_wallet_is_the_mockups_bitcoin_page():
+def test_the_sample_wallet_fills_the_bitcoin_page():
     out = demo.position("BTC", "6M")
     assert out is not None
     assert (out.name, out.ticker, out.kind) == ("Bitcoin", "BTC", "bitcoin")
@@ -138,7 +138,7 @@ def test_the_sample_wallet_is_the_mockups_bitcoin_page():
     assert out.priced_from == "BTC-USD.CC"
 
 
-def test_the_sample_buys_are_the_mockups():
+def test_the_sample_buys_are_the_ones_listed():
     out = demo.position("US67066G1040", "6M")
     assert out is not None
     assert (out.name, out.shares, out.buys_count, out.price) == ("Nvidia", 28, 4, 150)
@@ -156,7 +156,7 @@ def test_the_sample_buys_are_the_mockups():
     assert demo.position("US0000000000", "6M") is None
 
 
-def test_sample_positions_of_one_kind_move_together_as_in_the_mockup():
+def test_sample_positions_of_one_kind_move_together_in_the_sample_data():
     together = demo.positions("1Y").together
     assert together is not None
     value = {
@@ -182,7 +182,7 @@ def test_sample_runs_give_every_source_a_status():
     assert by_id["ibkr_flex"].used_today == "1 run · 1 call"
     assert by_id["bitcoin_node"].used_today == "56 runs · 56 calls"
     assert by_id["claude"].used_today.startswith("3 runs · $0.")
-    # the mockup's 14-day strips: EODHD slow on three days and failed on one, IBKR late once
+    # the sample 14-day strips: EODHD slow on three days and failed on one, IBKR late once
     strip = [d.status for d in by_id["eodhd"].days]
     assert [i for i, s in enumerate(strip) if s == "warning"] == [3, 6, 13]
     assert [i for i, s in enumerate(strip) if s == "failed"] == [10]
@@ -191,7 +191,7 @@ def test_sample_runs_give_every_source_a_status():
     assert not out.claude_test_available
 
 
-def test_sample_runs_read_like_the_mockups_list():
+def test_sample_runs_read_like_a_list_of_runs():
     out = demo_system()
     first = out.runs[0]
     assert (first.label, first.result, first.repeats) == ("Price refresh", "19 symbols priced", 55)
@@ -208,7 +208,7 @@ def test_sample_runs_read_like_the_mockups_list():
     assert all(r.at <= demo.NOW for r in out.runs)
 
 
-def test_sample_keys_are_set_and_show_the_mockups_endings():
+def test_sample_keys_are_set_and_show_their_endings():
     by_name = {s.field.name: s for s in demo.secrets()}
     assert all(s.is_set for s in by_name.values())
     assert by_name["eodhd_api_key"].ending == "3f9a"
@@ -216,10 +216,10 @@ def test_sample_keys_are_set_and_show_the_mockups_endings():
     assert by_name["wallet_public_key"].ending == "k9w2"
 
 
-# --- the market (Market.dc.html) ---
+# --- the market ---
 
 
-def test_the_board_shows_the_mockups_levels_with_the_moment_they_are_from():
+def test_the_board_shows_the_sample_levels_with_the_moment_they_are_from():
     out = demo.market("1M")
     assert [(t.name, t.value) for t in out.board] == [
         ("S&P 500", pytest.approx(6912)),
@@ -250,7 +250,7 @@ def test_the_board_shows_the_mockups_levels_with_the_moment_they_are_from():
     assert len(day["sp500"].spark) == 30 and len(day["gold"].spark) == 2
 
 
-def test_the_sectors_are_the_mockups_eleven_and_technology_moves_like_the_nasdaq():
+def test_the_sectors_are_the_eleven_and_technology_moves_like_the_nasdaq():
     out = demo.market("6M")
     assert len(out.sectors) == 11 and all(s.change_pct is not None for s in out.sectors)
     nasdaq = next(t for t in out.board if t.id == "nasdaq100")
@@ -259,11 +259,11 @@ def test_the_sectors_are_the_mockups_eleven_and_technology_moves_like_the_nasdaq
     assert out.sectors_as_of == dt.datetime(2026, 12, 4, 22, 0, tzinfo=demo.TZ)
 
 
-def test_rates_and_inflation_are_the_mockups_three_years():
+def test_rates_and_inflation_are_the_sample_three_years():
     us, euro = demo.market("1M").rates
     assert next(x.month for x in us.months) == dt.date(2024, 1, 1)
     assert [x.month for x in us.months][-1] == dt.date(2026, 12, 1)
-    # the mockup's steps: the month the rate changed in and the new rate
+    # the sample steps: the month the rate changed in and the new rate
     # for the United States the target range, a quarter point wide
     us_rate = [(x.rate_low, x.rate) for x in us.months]
     assert (us_rate[0], us_rate[8], us_rate[9], us_rate[12], us_rate[29], us_rate[35]) == (
@@ -274,7 +274,7 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert euro.rate_low is None and all(x.rate_low is None for x in euro.months)
     euro_rate = [x.rate for x in euro.months]
     assert (euro_rate[0], euro_rate[5], euro_rate[17], euro_rate[35]) == (4.0, 3.75, 2.0, 2.0)
-    # inflation ends where the mockup says: 2.6 % and 2.1 %; the US one is worked out
+    # inflation ends where the sample data says: 2.6 % and 2.1 %; the US one is worked out
     # from a price index, as with the real source
     assert us.inflation is not None and us.inflation.value == pytest.approx(2.6)
     assert euro.inflation is not None and euro.inflation.value == pytest.approx(2.1)
@@ -283,18 +283,18 @@ def test_rates_and_inflation_are_the_mockups_three_years():
     assert us.rate is not None and (us.rate.value, us.rate.day) == (3.75, dt.date(2026, 12, 4))
 
 
-def test_the_economy_rows_are_the_mockups():
+def test_the_economy_rows_are_the_sample_ones():
     (block,) = demo.market("1M").economy
     jobless, mood = block.rows
     assert jobless.latest is not None and jobless.latest.value == pytest.approx(4.4)
     assert mood.latest is not None and mood.latest.value == pytest.approx(71)
     assert len(jobless.spark) == len(mood.spark) == 36
-    assert jobless.spark[0] == pytest.approx(3.9, abs=0.08)  # 3.9 with the mockup's noise
+    assert jobless.spark[0] == pytest.approx(3.9, abs=0.08)  # 3.9 with the sample noise
     assert jobless.change_on_year == pytest.approx(jobless.spark[-1] - jobless.spark[-13])
     assert mood.change_on_year == pytest.approx(mood.spark[-1] - mood.spark[-13])
 
 
-# --- company figures (Position.dc.html) ---
+# --- company figures ---
 
 NVIDIA, ALPHABET, SPACEX, BROKER = "US67066G1040", "US02079K3059", "US84615Q1031", "US45841N1072"
 TSMC, ANTHROPIC, FUND = "US8740391003", "US03703U1079", "US92189F1066"
@@ -306,7 +306,7 @@ def figure_rows(isin: str) -> dict[str, figures.FigureRow]:
     return {row.id: row for block in out.blocks for row in block.rows}
 
 
-def test_the_key_figures_are_the_mockups():
+def test_the_key_figures_are_the_sample_ones():
     out = demo.figures(NVIDIA)
     assert out is not None
     assert (out.available, out.quarter_end, out.filed, out.quarters, out.currency) == (
@@ -317,7 +317,7 @@ def test_the_key_figures_are_the_mockups():
         "USD",
     )
     r = figure_rows(NVIDIA)
-    # the mockup's Nvidia: revenue $39.0bn (+58.0%), margins 72 / 61 / 52 / 53, research 9%,
+    # the sample Nvidia: revenue $39.0bn (+58.0%), margins 72 / 61 / 52 / 53, research 9%,
     # cash $60.0bn, debt $15.0bn, market value $3.60tn
     assert r["revenue_quarter"].value == pytest.approx(39e9)
     assert r["revenue_quarter"].change is not None
@@ -343,7 +343,7 @@ def test_the_key_figures_are_the_mockups():
     # and 7% more in the eighth quarter
     assert r["current_ratio"].value == pytest.approx((1.5 + 3 * 60 / 114) * 1.07)
     assert r["market_value"].value == pytest.approx(3600e9)
-    # 12 months are the sum of the mockup's last four quarters
+    # 12 months are the sum of the last four sample quarters
     assert r["revenue_12m"].value == pytest.approx(sum(r["revenue_quarter"].trend[4:]))
     assert r["ps"].value == pytest.approx(3600e9 / (r["revenue_12m"].value or 0))
     # six years of sample prices carry a 5-year average

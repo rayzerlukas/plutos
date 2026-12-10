@@ -1,4 +1,4 @@
-"""EODHD: prices, the latest quotes and exchange rates (`checks/eodhd_check.txt`).
+"""EODHD: prices, the latest quotes and exchange rates.
 
 What a run does:
 

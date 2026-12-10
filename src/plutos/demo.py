@@ -1,10 +1,9 @@
 """Demo mode: a fixed sample data set behind the same API.
 
-The values are the mockup's (`design/mockup/*.dc.html`): its invented positions, buys and
-prices (the same seeded random walks, ported from its JavaScript) and its sample runs,
-renamed to the jobs of the build plan. Positions, trades and prices are put into a
-`Portfolio`, so the pages are computed by the same rules as with real data. Everything is
-invented; the demo clock stands still at `NOW`.
+Invented positions, buys and prices (seeded random walks, so every start gives the same
+values) and sample runs under the names of the jobs. Positions, trades and prices are put
+into a `Portfolio`, so the pages are computed by the same rules as with real data.
+Everything is invented; the demo clock stands still at `NOW`.
 """
 
 import datetime as dt
@@ -41,11 +40,11 @@ def _js_round(x: float) -> int:
     return math.floor(x + 0.5)
 
 
-# --- positions, trades and prices (Main, Positions and Position .dc.html) ---
+# --- positions, trades and prices ---
 
 
 def _noise(seed: int) -> list[float]:
-    """The mockup's random numbers: `_DAYS` values between -0.5 and 0.5 from one seed."""
+    """The sample random numbers: `_DAYS` values between -0.5 and 0.5 from one seed."""
     out: list[float] = []
     for _ in range(_DAYS):
         seed = (seed * 16807) % _M
@@ -61,10 +60,10 @@ def _walk(
     last_move: float = 0.0,
     shared: tuple[tuple[float, int], ...] = (),
 ) -> list[float]:
-    """The mockup's seeded random walk: one value a day for `_DAYS` days, ending at `end`.
+    """A seeded random walk: one value a day for `_DAYS` days, ending at `end`.
 
     `shared` mixes in other walks' daily moves (weight and seed each), so that positions
-    of one kind move together as the mockup's "What moves together" says they do. The
+    of one kind move together and "What moves together" has something to show. The
     weights are shares of the variance; what is left is the walk's own move."""
     own = 1 - sum(weight for weight, _ in shared)
     parts = [(math.sqrt(own), _noise(seed)), *((math.sqrt(w), _noise(sd)) for w, sd in shared)]
@@ -116,8 +115,8 @@ class _Sample:
 
 
 _C, _F = Kind.COMPANY, Kind.FUND
-# what moves together, as in the mockup: everything a little with the market, technology
-# more with each other, and chip makers or software companies most with their own kind
+# what moves together: everything a little with the market, technology more with each
+# other, and chip makers or software companies most with their own kind
 _MARKET, _TECH, _CHIPS_ONLY, _SOFTWARE_ONLY = (0.4, 401), (0.2, 409), (0.2, 419), (0.2, 421)
 _CHIPS = (_MARKET, _TECH, _CHIPS_ONLY)
 _SOFTWARE = (_MARKET, _TECH, _SOFTWARE_ONLY)
@@ -147,17 +146,17 @@ _SAMPLES: tuple[_Sample, ...] = (
     _Sample("US45841N1072", "Interactive Brokers", "IBKR", "NASDAQ", _C, 100,
             (97, 0.015, 0.025, 0), _OTHER, ((75, 2),), ("6211", "CT")),
 )  # fmt: skip
-"""The mockup's positions at the broker. Bitcoin is the wallet's (`_COINS`)."""
+"""The sample positions at the broker. Bitcoin is the wallet's (`_COINS`)."""
 
 _COIN_WALK = (71, 0.03, 0.05)
-"""Seed, drift and volatility of the mockup's Bitcoin price."""
+"""Seed, drift and volatility of the sample Bitcoin price."""
 _COIN_PRICE = 80065.0
 """Euros for one bitcoin now."""
 _COIN_VALUE = 4900.0
-"""Euros of Bitcoin held now, as on the mockup's Positions page."""
+"""Euros of Bitcoin held now."""
 _COIN_WEEKS = 38
 _COIN_FIRST_BACK = 2
-"""The mockup's wallet: coins arrived every week for 38 weeks, the latest two days ago."""
+"""The sample wallet: coins arrived every week for 38 weeks, the latest two days ago."""
 _COIN_TYPED = {1: 118.0, 3: 117.5}
 """Arrivals (0 is the latest) whose cost the owner corrected, and the euros typed in.
 All the others are estimated from that day's price."""
@@ -167,12 +166,12 @@ _WATCHED: tuple[tuple[str, str, str, Kind, float, int], ...] = (
     ("USN070592100", "ASML Holding", "ASML", _C, 830.0, 14),
     ("US88160R1014", "Tesla", "TSLA", _C, 310.0, 6),
 )
-"""The mockup's watchlist: ISIN, name, ticker, kind, euros a share now and the days
+"""The sample watchlist: ISIN, name, ticker, kind, euros a share now and the days
 since it was added. All three are watched on their US listing."""
 
 
 def _watched_seed(ticker: str) -> int:
-    """The mockup's seed of a watched line: its id, letter by letter."""
+    """The seed of a watched line: its id, letter by letter."""
     return 200 + sum(ord(c) * (i + 1) for i, c in enumerate(f"{ticker}@Nasdaq"))
 
 
@@ -187,13 +186,13 @@ def _day(index: int) -> dt.date:
 @cache
 def portfolio() -> Portfolio:
     """The sample portfolio, in the shape the collectors would have stored it: every
-    position is one line, bought as the mockup says, with daily closes up to yesterday
+    position is one line, bought as `_SAMPLES` says, with daily closes up to yesterday
     and a quote from a quarter of an hour ago. All lines but one are held in dollars on
     their US exchange; that one is held in euros on Xetra, and like every company it
     has its main (US) listing for the chart and the company's size. The wallet's coins
     arrived week by week and are put in by `portfolio.hold_coins`, as from the database."""
     last = _DAYS - 1
-    # euros for one dollar, from the mockup's EUR / USD walk
+    # euros for one dollar, from the sample EUR / USD walk
     rate = [1 / (x * _DOLLARS_PER_EURO) for x in _walk(137, 0.012, 0.006, 1)]
     midnight = dt.datetime.combine(TODAY, dt.time(), tzinfo=TZ)
     minutes = [
@@ -236,7 +235,7 @@ def portfolio() -> Portfolio:
             paid = (-n * euros[index], 1.0) if sample.abroad else (-n * dollars[index], rate[index])
             out.trades.append(rules.Trade(line.key, _day(index), n, *paid))
         books = _BOOKS.get(sample.isin)
-        if books:  # as many shares as give the mockup's market value at today's price
+        if books:  # as many shares as give the sample market value at today's price
             out.shares_outstanding[sample.isin] = books.market_value * 1e9 / dollars[last]
         for i in range(_DAYS):
             held += sum(n for back, n in sample.buys if last - back == i)
@@ -259,7 +258,7 @@ def portfolio() -> Portfolio:
         )
         out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
     # the wallet: every week the same number of euros' worth of coins, as many as add up
-    # to the mockup's value at today's price
+    # to the sample value at today's price
     seed, drift, vol = _COIN_WALK
     euros = _walk(seed, drift, vol, _COIN_PRICE)
     dollars = [e / r for e, r in zip(euros, rate, strict=True)]
@@ -294,12 +293,12 @@ def portfolio() -> Portfolio:
     return out
 
 
-# --- company figures (the key figures of Position.dc.html) ---
+# --- company figures ---
 
 
 @dataclass(frozen=True)
 class _Books:
-    """The mockup's figures of one company: the latest quarter and how it got there.
+    """The sample figures of one company: the latest quarter and how it got there.
     Amounts in billions of dollars, shares and margins in percent of revenue."""
 
     revenue: float
@@ -325,7 +324,7 @@ class _Books:
     reported: int
     """Days since the latest report."""
     missing: tuple[str, ...] = ()
-    """Figures the company does not report (the known gaps of the build plan)."""
+    """Figures the company does not report."""
     only: tuple[int, ...] = tuple(range(8))
     """Which of the last eight quarters it has reported on."""
 
@@ -352,10 +351,10 @@ _BOOKS: dict[str, _Books] = {
     "US88160R1014": _Books(26, 4, 18, 6, 5, 5, 10, 2, 5, 37, 6, 1050, 20, 0, 1.0, 0,
                            0.8, 45),
 }  # fmt: skip
-"""The mockup's companies with figures. TSMC (quarterly figures are not available),
-Anthropic (no quarterly report yet) and the fund have none, as the build plan says;
-SpaceX has reported on four quarters. The last two are watched, not held; the third
-watched company has no quarterly figures, like TSMC."""
+"""The sample companies with figures. TSMC (quarterly figures are not available),
+Anthropic (no quarterly report yet) and the fund have none; SpaceX has reported on four
+quarters. The last two are watched, not held; the third watched company has no quarterly
+figures, like TSMC."""
 
 _ORDERS: dict[str, float] = {
     "US02079K3059": 1.6,
@@ -363,7 +362,7 @@ _ORDERS: dict[str, float] = {
     "US22788C1053": 5.5,
     "US84615Q1031": 4.0,
 }
-"""The mockup's signed orders, as a multiple of quarterly revenue."""
+"""The sample signed orders, as a multiple of quarterly revenue."""
 _HISTORY = 24
 """Quarters of history, so that the 5-year averages have their five years."""
 _PAYOUT_DAYS = (30, 120, 210, 300)
@@ -380,8 +379,8 @@ def _quarter(index: int) -> tuple[dt.date, dt.date]:
 @cache
 def company(isin: str) -> figure_rules.Company | None:
     """A sample company in the shape the EDGAR collector would have stored it: the
-    mockup's eight quarters (the same seeded numbers, ported from its JavaScript) as
-    single figures per quarter, and a plain history before them."""
+    latest eight quarters (seeded numbers around the figures in `_BOOKS`) as single
+    figures per quarter, and a plain history before them."""
     book = portfolio()
     paper = book.papers.get(isin) or book.watched.get(isin)
     if paper is None:
@@ -416,7 +415,7 @@ def company(isin: str) -> figure_rules.Company | None:
             for i in range(8)
         ]
 
-    # the mockup's order of random numbers, kept so that the figures are its figures
+    # the random numbers are drawn in a fixed order: changing it changes every figure
     revenue = grown(spec.revenue, spec.growth / 100, 0.03)
     gross = drifted(spec.gross, rand() * 3 - 1, 0.6)
     operating = drifted(spec.operating, rand() * 5 - 1.5, 1)
@@ -428,10 +427,10 @@ def company(isin: str) -> figure_rules.Company | None:
     equipment = [max(0.2, x) for x in drifted(spec.equipment, rand() * 2 - 0.5, 0.5)]
     stock_pay = [max(0.2, x) for x in drifted(spec.stock_pay, rand() - 0.6, 0.3)]
     grown(spec.market_value, spec.value_growth / 100, 0.08)  # here the price decides
-    grown(1.0, 0.0, 0.0)  # the mockup's share count: ours follows from the price
+    grown(1.0, 0.0, 0.0)  # the share count follows from the price
     cash = grown(spec.cash, 0.12, 0.06)
     debt = grown(spec.debt, 0.03, 0.04) if spec.debt else [0.0] * 8
-    grown(1.5 + rand() * 3, rand() * 0.2 - 0.1, 0.05)  # the current ratio: no source
+    grown(1.5 + rand() * 3, rand() * 0.2 - 0.1, 0.05)  # not used: see `liquidity`
     buybacks = grown(spec.buybacks, 0.1, 0.1) if spec.buybacks else [0.0] * 8
     dividend_yield = drifted(spec.dividend_yield, 0, spec.dividend_yield * 0.1)
 
@@ -460,7 +459,7 @@ def company(isin: str) -> figure_rules.Company | None:
             return revenue[i]
         if i >= -3:
             return revenue[0] / step**-i  # the year before the eight quarters
-        return worth_at(i) / sales_ratio / 4  # further back: valued as the mockup says
+        return worth_at(i) / sales_ratio / 4  # further back: valued by `past_valuation`
 
     rows: dict[str, list[figure_rules.Point]] = {}
     # current assets for one unit due within a year: the more cash, the more
@@ -491,8 +490,8 @@ def company(isin: str) -> figure_rules.Company | None:
         put("research", i, sales * before(research, i) / 100)
         put("stock_pay", i, sales * before(stock_pay, i) / 100)
         put("shares", i, shares_at(i), moment=True)
-        # the mockup's "cash and investments": the company's own total; two fifths of
-        # it are cash, and what is due within a year is three fifths of a quarter's sales
+        # "cash and investments" is the company's own total; two fifths of it are
+        # cash, and what is due within a year is three fifths of a quarter's sales
         holdings = before(cash, i, 0.12)
         put("cash_and_investments", i, holdings, moment=True)
         put("cash", i, holdings * 0.4, moment=True)
@@ -549,7 +548,7 @@ def position(isin: str, range_: Range) -> PositionOut | None:
     return portfolio_rules.position(portfolio(), isin, range_)
 
 
-# --- the market (Market.dc.html) ---
+# --- the market ---
 
 _FRIDAY = TODAY - dt.timedelta(days=2)
 """The demo clock stands on a Sunday: the exchanges closed on Friday evening."""
@@ -558,7 +557,7 @@ _BRENT_DAY = TODAY - dt.timedelta(days=5)
 """Brent's feed runs three trading days behind."""
 _DAY_POINTS = 30
 
-# tile id: seed, drift and volatility of the mockup's walk, and the level it ends at
+# tile id: seed, drift and volatility of the sample walk, and the level it ends at
 _BOARD: dict[str, tuple[int, float, float, float]] = {
     "sp500": (157, 0.012, 0.014, 6912),
     "nasdaq100": (163, 0.014, 0.018, 25480),
@@ -595,7 +594,7 @@ _MONTHS = 36
 
 
 def _month(index: int) -> dt.date:
-    """The first of a month; 0 is January 2024, as in the mockup."""
+    """The first of a month; 0 is January 2024."""
     return dt.date(2024 + index // 12, index % 12 + 1, 1)
 
 
@@ -604,7 +603,7 @@ def _steps(steps: tuple[tuple[int, float], ...]) -> list[float]:
 
 
 def _inflation(seed: int, start: float, end: float) -> list[float]:
-    """The mockup's inflation line: from `start` to `end` with a little noise."""
+    """A sample inflation line: from `start` to `end` with a little noise."""
     out: list[float] = []
     for i in range(_MONTHS):
         seed = (seed * 16807) % _M
@@ -624,7 +623,7 @@ def _price_index(inflation: list[float]) -> list[tuple[dt.date, float]]:
 
 @cache
 def _market() -> market_rules.Market:
-    """The mockup's Market page, in the shape the collectors would have stored it: daily
+    """The sample Market page, in the shape the collectors would have stored it: daily
     values up to the day before the latest quote, gold, silver and Brent without a
     quote, Bitcoin trading now and everything else closed since Friday."""
     out = market_rules.Market(now=NOW, tz=TZ)
@@ -667,7 +666,7 @@ def _market() -> market_rules.Market:
         stats.US_PRICES: _price_index(_inflation(311, 3.2, 2.6)),
         stats.EURO_INFLATION: list(zip(months, _inflation(313, 2.8, 2.1), strict=True)),
     }
-    # the economy rows share one stream of random numbers, in the mockup's order
+    # the economy rows share one stream of random numbers, in this order
     seed = 331
     for series, start, end, noise in (
         (stats.US_UNEMPLOYMENT, 3.9, 4.4, 0.15),
@@ -689,11 +688,11 @@ def market(range_: Range) -> market_rules.MarketOut:
     return market_rules.build(_market(), range_)
 
 
-# --- dates, news and reads (step 5) ---
+# --- dates, news and reads ---
 #
 # Demo mode runs no Claude job: what the three jobs would have stored is written here.
-# Dates and numbers are the mockup's; where the mockup has a placeholder in square
-# brackets for a sentence only a read could supply, the placeholder is kept.
+# Dates and numbers are invented; a sentence only a read could supply is a placeholder
+# in square brackets.
 
 _NEXT_REPORT: dict[str, int | None] = {
     "US67066G1040": 81,
@@ -709,7 +708,7 @@ _NEXT_REPORT: dict[str, int | None] = {
     "USN070592100": 44,
     "US88160R1014": None,
 }
-"""Days until the next report (Reports.dc.html); None: not announced. The last three
+"""Days until the next report; None: not announced. The last three
 are the watched companies."""
 
 _ECONOMY: dict[str, tuple[int, str, str]] = {
@@ -809,7 +808,7 @@ _GUIDES: dict[str, tuple[float, float]] = {
     "US5949181045": (1.4, 0.2),
 }
 """Companies that guide: the latest quarter's revenue against the guided midpoint in
-percent, and its gross margin against it in points (Reports.dc.html)."""
+percent, and its gross margin against it in points."""
 _CUSTOMERS: dict[str, tuple[float, float]] = {
     "US67066G1040": (13, 36),
     "US0079031078": (16, 38),
@@ -844,7 +843,7 @@ def _sample_read(
 ) -> read_job.ReadLayout:
     """The read of one sample quarter. `revenue` and `margin` are what the company then
     reported, by quarter index; the guidance it "gave" for the next quarter is set so
-    that the mockup's verdicts come out."""
+    that the sample verdicts come out."""
     state = seed * 104729 + index * 15485863
 
     def rand() -> float:
@@ -1024,7 +1023,7 @@ def reports_book() -> report_rules.Book:
     return out
 
 
-# --- runs (System.dc.html) ---
+# --- runs ---
 
 
 def _money(x: float) -> Decimal:
@@ -1033,7 +1032,7 @@ def _money(x: float) -> Decimal:
 
 @cache
 def _costs() -> dict[int, tuple[Decimal, Decimal, Decimal]]:
-    """Per day back from today: the mockup's cost of the morning run, the news scans and
+    """Per day back from today: the sample cost of the morning run, the news scans and
     an earnings read."""
     seed = 37
     reads = {25: 0.88, 23: 0.79, 16: 0.93, 3: 0.84}
@@ -1155,10 +1154,11 @@ DEMO_JOB_INFO: dict[str, jobs.JobInfo] = {
     "price_refresh": jobs.JobInfo("Price refresh", "eodhd"),
     "wallet_check": jobs.JobInfo("Wallet check", "bitcoin_node"),
 }
-"""The jobs of later steps, as far as the sample runs need their names."""
+"""Jobs that only the sample runs name, with the name and the source the System page
+shows for them."""
 
 
-# --- keys (Settings.dc.html) ---
+# --- keys ---
 
 _ENDINGS: dict[str, str | None] = {
     "eodhd_api_key": "3f9a",

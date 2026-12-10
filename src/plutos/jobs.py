@@ -1,29 +1,30 @@
 """The jobs the worker can run, by name. A run's `job` column holds the name.
 
-- Step 0: the Claude connection test (started from the System page) and the daily
-  database backup (started by the scheduler).
-- Step 1: the two collectors. `ibkr_flex_report` reads the broker's report once a day,
-  `price_refresh` fetches prices and exchange rates from EODHD as often as the refresh
-  setting says. Each runs only when its key is set (`needs`), from the scheduler
-  (`plutos.schedule`) or once by hand (`python -m plutos collect ...`).
-- Step 3: `price_refresh` also takes the Market board and the sectors, and five
-  collectors read the statistics offices (`STATISTICS`), one job each. They need no key.
-- Step 4: `filings_check` asks SEC EDGAR once a day for the filings and the tagged
-  figures of every company held or watched. It needs the contact address EDGAR asks for.
-- Step 5: `news_collect` fetches news from EODHD, and three jobs call Claude:
+- The Claude connection test (started from the System page) and the daily database
+  backup (started by the scheduler).
+- The two collectors for positions and prices. `ibkr_flex_report` reads the broker's
+  report once a day, `price_refresh` fetches prices and exchange rates from EODHD as
+  often as the refresh setting says, with the Market board and the sectors. Each runs
+  only when its key is set (`needs`), from the scheduler (`plutos.schedule`) or once by
+  hand (`python -m plutos collect ...`).
+- Five collectors read the statistics offices (`STATISTICS`), one job each. They need
+  no key.
+- `filings_check` asks SEC EDGAR once a day for the filings and the tagged figures of
+  every company held or watched. It needs the contact address EDGAR asks for.
+- `news_collect` fetches news from EODHD, and three jobs call Claude:
   `dates_lookup`, `news_link` and `report_reads` (`plutos.claude`). Each of the three
   has a switch in Settings that is off until the owner turns it on (`JobInfo.switch`).
   With its switch off a job is never scheduled, and started by hand it stops before it
   reads the key or builds a client: nothing is sent to Claude. Ahead of every request
   the monthly cap is checked (`plutos.claude.budget`). Demo mode runs none of them.
-- Step 6: `ticker_lookup` is not a job of the worker. It is the record of a lookup the
+- `ticker_lookup` is not a job of the worker. It is the record of a lookup the
   owner started on the Positions page to add something to the watchlist: the web process
   asks EODHD itself, because the answer goes straight back to the page
   (`plutos.watchlist`). `price_refresh` and `news_collect` take what is watched along.
-  `backup_check` is the record of `python -m plutos check-backup`, which restores
+- `backup_check` is the record of `python -m plutos check-backup`, which restores
   today's backup into an empty database and compares the two (`plutos.backup.check`).
-- Step 2 (built after step 7): `wallet_check` asks the owner's own Electrum server for
-  the transactions of the wallet whose public key is typed into Settings
+- `wallet_check` asks the owner's own Electrum server for the transactions of the
+  wallet whose public key is typed into Settings
   (`plutos.collectors.wallet`). It runs every hour once the key and the server's
   address (`PLUTOS_ELECTRUM_SERVER`) are set.
 """

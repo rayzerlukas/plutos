@@ -1,9 +1,8 @@
 """IBKR Flex query: positions, trades, dividends, exchange rates and the daily stock value.
 
-The report is asked for in two steps (see "Sources" in `docs/build-plan.md` and
-`checks/flex_check.py`): `SendRequest` answers with a reference code, `GetStatement`
-with that code answers with the report, or with an error code that means "still being
-written, ask again". IBKR allows one request a second and requires a User-Agent.
+The report is asked for in two steps: `SendRequest` answers with a reference code,
+`GetStatement` with that code answers with the report, or with an error code that means
+"still being written, ask again". IBKR allows one request a second and requires a User-Agent.
 
 The token travels in the request's address because IBKR's service takes it nowhere else.
 It is never logged (`plutos.common.logging` keeps the HTTP client quiet) and never put

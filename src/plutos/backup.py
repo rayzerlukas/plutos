@@ -1,4 +1,4 @@
-"""Daily database backup into the data directory (as athena does, but run by the worker).
+"""Daily database backup into the data directory, written by the worker.
 
 Backups: `<data_dir>/backups/plutos-YYYY-MM-DD.dump` (pg_dump custom format; a second run
 on the same day replaces that day's file). Kept: every backup of the last 7 days and the

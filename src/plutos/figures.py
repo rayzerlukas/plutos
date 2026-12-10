@@ -1,7 +1,7 @@
 """Key figures of a company, for its position page.
 
 `build` turns one `Company` of plain values into the blocks of the page. `load` fills the
-company from what the EDGAR collector stored, `plutos.demo` from the mockup's sample
+company from what the EDGAR collector stored, `plutos.demo` from the sample
 figures, so both go through the same code.
 
 Everything here is a rule. What EDGAR delivers is a handful of figures per quarter
@@ -213,7 +213,7 @@ def average(series: Quarters, today: dt.date, *, positive: bool) -> float | None
 
 
 def year_on_year(unit: Unit, now: float, was: float | None, *, neutral: bool) -> Change | None:
-    """The year-on-year column, worded as the mockup does."""
+    """The year-on-year column: a change in percent, in points, or the value a year before."""
     if was is None:
         return None
     if not now and not was:

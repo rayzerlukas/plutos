@@ -1,5 +1,5 @@
 // The layout of "Where the money sits": rectangles whose areas follow the values, kept
-// as close to squares as the space allows (the "squarified" treemap of the mockup).
+// as close to squares as the space allows (a "squarified" treemap).
 
 export type Tile<T> = { item: T; x: number; y: number; w: number; h: number };
 

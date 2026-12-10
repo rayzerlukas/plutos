@@ -1,4 +1,4 @@
-/* The look of plutos. Every value here is taken from the mockup in design/mockup/. */
+/* The look of plutos: colours and type as variables, then the styles of every page. */
 
 :root {
   --bg: #0e0d0b;
@@ -448,7 +448,7 @@ h3 {
   color: var(--grey);
 }
 
-/* --- tables (grids, as in the mockup) --- */
+/* --- tables (grids) --- */
 
 .scroll-x {
   overflow-x: auto;
