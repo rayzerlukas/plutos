@@ -2,7 +2,16 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
-import { figures, META, NO_FIGURES, position, renderAt, stubApi } from "../test/api";
+import {
+  BRIEF,
+  coinPosition,
+  figures,
+  META,
+  NO_FIGURES,
+  position,
+  renderAt,
+  stubApi,
+} from "../test/api";
 
 const PATH = "/positions/US0000000001";
 
@@ -19,7 +28,8 @@ const figureRow = (label: string) =>
     (row) => row.firstElementChild?.textContent === label,
   ) as HTMLElement;
 
-const tile = (label: string) => screen.getByText(label).closest(".tile") as HTMLElement;
+const tile = (label: string) =>
+  screen.getByText(label, { selector: ".tile .label" }).closest(".tile") as HTMLElement;
 
 beforeEach(() => {
   // jsdom lays nothing out: give the plot a width of 1000 px
@@ -286,5 +296,188 @@ describe("the key figures of a company", () => {
     renderAt(PATH, <App />);
     const pill = (await screen.findByText(/Company size:/)).closest(".pill") as HTMLElement;
     expect(pill).toHaveTextContent("Company size: Not available");
+  });
+});
+
+describe("Bitcoin", () => {
+  const COINS = "/positions/BTC";
+  // the answers of a wallet whose costs can be typed in: what is saved is in the next answer
+  const wallet = () => {
+    const typed: Record<number, number> = {};
+    return {
+      "GET /api/meta": META,
+      "GET /api/positions/{isin}": (_: unknown, url: URL) => ({
+        body: coinPosition(url.searchParams.get("range") as "6M", typed),
+      }),
+      "GET /api/positions/{isin}/brief": { ...BRIEF, read: null, next_report: null },
+      "PUT /api/bitcoin/arrivals/{arrival}": (body: unknown, url: URL) => {
+        const arrival = Number(url.pathname.split("/").pop());
+        const cost = (body as { cost: number | null }).cost;
+        if (cost === null) delete typed[arrival];
+        else typed[arrival] = cost;
+        return { body: { arrival, cost } };
+      },
+    };
+  };
+  const buys = async () => {
+    const heading = await screen.findByRole("heading", { level: 2, name: "Your buys" });
+    return heading.closest("section") as HTMLElement;
+  };
+  const rowsOf = (section: HTMLElement) => [...section.querySelectorAll(".table.buys .row")];
+
+  it("is a position like the others, counted in coins", async () => {
+    const sent = stubApi(wallet());
+    renderAt(COINS, <App />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Bitcoin" })).toBeInTheDocument();
+    expect(screen.getByText("BTC · Wallet")).toBeInTheDocument();
+    expect(tile("Your value")).toHaveTextContent("Your value€1,120");
+    expect(tile("Amount held")).toHaveTextContent("Amount held0.0140 BTCat €80,000");
+    expect(tile("Average buy price")).toHaveTextContent("Average buy price€64,3937 buys");
+    expect(screen.queryByText("Shares")).not.toBeInTheDocument();
+    expect(tile("Gain since buying")).toHaveTextContent("Gain since buying+€219+24.2%");
+    // nothing a company has: no labels, no key figures, no read, no report date
+    expect(screen.queryByText(/Company size:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Key figures" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Next earnings")).not.toBeInTheDocument();
+    expect(sent.map((s) => s.path)).not.toContain("/api/positions/BTC/figures");
+    expect(
+      await screen.findByRole("heading", { name: "News and drivers for Bitcoin" }),
+    ).toBeInTheDocument();
+  });
+
+  it("draws the Bitcoin price with the days coins arrived", async () => {
+    stubApi(wallet());
+    renderAt(COINS, <App />);
+    const plot = await screen.findByRole("button", { name: /^Bitcoin price over/ });
+    const section = plot.closest("section") as HTMLElement;
+    expect(
+      within(section).getByRole("heading", { level: 2, name: "Bitcoin price" }),
+    ).toBeInTheDocument();
+    expect(within(section).getAllByTestId("buy-dot")).toHaveLength(2);
+    expect(within(section).getByTestId("level")).toBeInTheDocument();
+  });
+
+  it("shows the stack: now, against three months ago and month by month", async () => {
+    stubApi(wallet());
+    renderAt(COINS, <App />);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Your stack" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(section.querySelector(".figure-head")).toHaveTextContent("LatestLast 3 months3 months");
+    expect(figureRow("Amount held")).toHaveTextContent("Amount held0.0140 BTC+0.0060 BTC");
+    expect(figureRow("Money put in")).toHaveTextContent("Money put in€901.50+€461.50");
+    expect(figureRow("Average buy price")).toHaveTextContent(
+      "Average buy price€64,393Not available",
+    );
+    expect(figureRow("Amount held").querySelector(".spark path")).toBeInTheDocument();
+  });
+
+  it("lists the arrivals with a cost that is estimated or typed in", async () => {
+    stubApi(wallet());
+    renderAt(COINS, <App />);
+    const section = await buys();
+    expect(section).toHaveTextContent(
+      "Latest 5 of 7 · read from your wallet · cost estimated from the day’s price until you adjust it",
+    );
+    expect(rowsOf(section)).toHaveLength(5);
+    expect(rowsOf(section)[0]).toHaveTextContent(
+      "5 Dec 20260.0020 BTC€80,000€160estimated€1600.0%Adjust",
+    );
+    expect(rowsOf(section)[3]).toHaveTextContent(
+      "24 Nov 20260.0020 BTC€60,750€121.50typed in€160+31.7%Adjust",
+    );
+    await userEvent.click(within(section).getByRole("button", { name: "Show all 7" }));
+    expect(rowsOf(section)).toHaveLength(7);
+    expect(section).toHaveTextContent("7 in total · read from your wallet");
+    await userEvent.click(within(section).getByRole("button", { name: "Show the latest 5" }));
+    expect(rowsOf(section)).toHaveLength(5);
+  });
+
+  it("takes the cost the owner types in and reads the figures again", async () => {
+    const sent = stubApi(wallet());
+    renderAt(COINS, <App />);
+    const section = await buys();
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Adjust the cost of the buy on 3 Dec 2026" }),
+    );
+    const field = within(section).getByRole("spinbutton", {
+      name: "Cost in euros of the buy on 3 Dec 2026",
+    });
+    expect(field).toHaveValue(150);
+    await userEvent.clear(field);
+    await userEvent.type(field, "141.25");
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Save the cost of the buy on 3 Dec 2026" }),
+    );
+    expect(await within(section).findByText("€141.25")).toBeInTheDocument();
+    expect(sent).toContainEqual({
+      method: "PUT",
+      path: "/api/bitcoin/arrivals/6",
+      body: { cost: 141.25 },
+    });
+    expect(rowsOf(section)[1]).toHaveTextContent("€141.25typed in");
+    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
+    // what was paid in all follows
+    expect(figureRow("Money put in")).toHaveTextContent("Money put in€892.75");
+
+    // an empty field takes it back to the day's price
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Adjust the cost of the buy on 3 Dec 2026" }),
+    );
+    await userEvent.clear(within(section).getByRole("spinbutton"));
+    await userEvent.keyboard("{Enter}");
+    expect(await within(section).findByText("€150")).toBeInTheDocument();
+    expect(sent).toContainEqual({
+      method: "PUT",
+      path: "/api/bitcoin/arrivals/6",
+      body: { cost: null },
+    });
+    expect(rowsOf(section)[1]).toHaveTextContent("€150estimated");
+  });
+
+  it("sends nothing when the cost is left as it was", async () => {
+    const sent = stubApi(wallet());
+    renderAt(COINS, <App />);
+    const section = await buys();
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Adjust the cost of the buy on 5 Dec 2026" }),
+    );
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Save the cost of the buy on 5 Dec 2026" }),
+    );
+    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(rowsOf(section)[0]).toHaveTextContent("€160estimated");
+    // nor for a figure that cannot be a cost
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Adjust the cost of the buy on 5 Dec 2026" }),
+    );
+    await userEvent.clear(within(section).getByRole("spinbutton"));
+    await userEvent.type(within(section).getByRole("spinbutton"), "0");
+    expect(
+      within(section).getByRole("button", { name: "Save the cost of the buy on 5 Dec 2026" }),
+    ).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(sent.filter((s) => s.method === "PUT")).toEqual([]);
+  });
+
+  it("shows the reason when a cost cannot be saved", async () => {
+    stubApi({
+      ...wallet(),
+      "PUT /api/bitcoin/arrivals/{arrival}": () => ({
+        status: 409,
+        body: { detail: "Demo mode shows sample data and cannot be changed." },
+      }),
+    });
+    renderAt(COINS, <App />);
+    const section = await buys();
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Adjust the cost of the buy on 5 Dec 2026" }),
+    );
+    await userEvent.type(within(section).getByRole("spinbutton"), "5");
+    await userEvent.keyboard("{Enter}");
+    expect(
+      await within(section).findByText("Demo mode shows sample data and cannot be changed."),
+    ).toHaveClass("error");
+    expect(within(section).getByRole("spinbutton")).toBeInTheDocument();
   });
 });

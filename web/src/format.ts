@@ -86,6 +86,19 @@ export function count(value: number): string {
   return value.toLocaleString("en-GB", { maximumFractionDigits: 4 });
 }
 
+/** An amount of bitcoin, down to the smallest unit where there is one: 0.0612 BTC. */
+export function coins(value: number): string {
+  const text = Math.abs(value).toLocaleString("en-GB", {
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 8,
+  });
+  return `${value < 0 ? MINUS : ""}${text} BTC`;
+}
+
+export function signedCoins(value: number): string {
+  return `${value >= 0 ? "+" : MINUS}${coins(Math.abs(value))}`;
+}
+
 /** An axis label in percent: +10%, −2.5%, 0%. */
 export function pctShort(value: number): string {
   const rounded = Math.round(value * 100) / 100;
