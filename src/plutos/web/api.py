@@ -8,6 +8,7 @@ written. The frontend's TypeScript types are generated from this module's OpenAP
 
 import datetime as dt
 import time
+from decimal import Decimal
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
@@ -35,7 +36,7 @@ from plutos import (
     system,
     watchlist,
 )
-from plutos.collectors import eodhd
+from plutos.collectors import eodhd, wallet
 from plutos.common.version import app_version
 from plutos.config import Settings
 from plutos.errors import JobError
@@ -48,6 +49,7 @@ PORTFOLIO_SECONDS = 15.0
 """How long the loaded portfolio is reused: a page asks for it several times at once,
 and prices change every quarter of an hour at most."""
 NOT_HELD = "Nothing is held under this ISIN."
+NO_ARRIVAL = "There is no such arrival in the wallet."
 NO_EODHD_KEY = "No EODHD API key is set."
 LOOKUP_TIMEOUT = 20.0
 
@@ -90,6 +92,18 @@ class PositionBriefOut(BaseModel):
     news: briefing.NewsOut
     read: reports.ReadOut | None
     """None for something that is not a company."""
+
+
+class ArrivalCostIn(BaseModel):
+    cost: float | None = Field(gt=0, le=1_000_000_000)
+    """Euros paid for the coins of the arrival. Null takes a correction back: the cost
+    is then estimated from that day's price again."""
+
+
+class ArrivalCostOut(BaseModel):
+    arrival: int
+    cost: float | None
+    """What is typed in now; null where the estimate counts."""
 
 
 class WatchIn(BaseModel):
@@ -177,6 +191,17 @@ def create_api(
         if found is None:
             raise HTTPException(status_code=404, detail=NOT_HELD)
         return found
+
+    @api.put("/bitcoin/arrivals/{arrival}")
+    async def set_arrival_cost(arrival: int, body: ArrivalCostIn) -> ArrivalCostOut:
+        """The owner's correction of what an arrival in the wallet cost."""
+        refuse_in_demo()
+        cost = Decimal(str(body.cost)) if body.cost is not None else None
+        async with sessions() as session:
+            if not await wallet.correct(session, arrival, cost):
+                raise HTTPException(status_code=404, detail=NO_ARRIVAL)
+        loaded.clear()  # paid and performance change with it: the pages load anew
+        return ArrivalCostOut(arrival=arrival, cost=round(body.cost, 2) if body.cost else None)
 
     @api.get("/positions/{isin}/figures")
     async def position_figures(isin: str) -> figures.FiguresOut:
@@ -423,9 +448,15 @@ def create_api(
     async def delete_secret(name: str) -> SecretOut:
         refuse_in_demo()
         try:
-            return _secret_out(secrets.delete(name))
+            removed = secrets.delete(name)
         except InvalidSecret as e:
             raise HTTPException(status_code=422, detail=str(e)) from None
+        if name == "wallet_public_key":
+            # without the key plutos knows of no wallet: its coins leave net worth
+            async with sessions() as session:
+                await wallet.forget(session)
+            loaded.clear()
+        return _secret_out(removed)
 
     @api.get("/settings")
     async def get_settings() -> settings_store.AppSettings:

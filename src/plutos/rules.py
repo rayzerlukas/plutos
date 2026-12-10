@@ -14,6 +14,11 @@ Pure functions over plain values, so each rule can be checked against a hand cal
 - **Added by you** is the euros spent on buys minus the euros received from sells.
 - **Paid** is the cost of the shares still held, first bought first sold, each buy at the
   exchange rate of its day and with its fees.
+- **Bitcoin** (step 2) goes by the same rules. Coins that arrive in the wallet are a
+  buy: at what the owner typed in as paid, and until then at what the coins were worth
+  at that day's Bitcoin price. Coins sent out are a sale at what they were worth that
+  day, and take the oldest coins first. Its value on a day is the coins held at the
+  end of that day times that day's price.
 - **The course of a day** (range "1D") is the close of the day before, then every price
   a fetch stored during the latest day that has any. Where the daily closes are newer
   than the stored prices, there is no course and "1D" is the last close against the one
@@ -121,6 +126,8 @@ class Trade:
     """What the trade moved in its currency, fees included: negative for a buy."""
     fx: float
     """Euros for one unit of the currency on the day of the trade."""
+    ref: int | None = None
+    """For coins that arrived in the wallet: the arrival, so its cost can be corrected."""
 
     @property
     def euros(self) -> float:
@@ -246,6 +253,8 @@ class Lot:
     shares: float
     cost: float
     """Euros paid for these shares, fees included, at the exchange rate of the buy."""
+    ref: int | None = None
+    """The trade's `ref`, where it has one."""
 
     @property
     def price(self) -> float:
@@ -257,7 +266,7 @@ def open_lots(trades: Iterable[Trade]) -> list[Lot]:
     lots: list[Lot] = []
     for trade in sorted(trades, key=lambda t: t.day):
         if trade.quantity > 0:
-            lots.append(Lot(trade.day, trade.quantity, trade.euros))
+            lots.append(Lot(trade.day, trade.quantity, trade.euros, trade.ref))
             continue
         to_sell = -trade.quantity
         while to_sell > EPSILON and lots:
@@ -267,7 +276,7 @@ def open_lots(trades: Iterable[Trade]) -> list[Lot]:
                 lots.pop(0)
             else:
                 keep = lot.shares - to_sell
-                lots[0] = Lot(lot.day, keep, lot.cost * keep / lot.shares)
+                lots[0] = Lot(lot.day, keep, lot.cost * keep / lot.shares, lot.ref)
                 to_sell = 0.0
     return lots
 
@@ -290,6 +299,85 @@ def moved(
     money put in or taken out left aside."""
     net = sum(t.euros for t in trades if start < t.day <= end)
     return value_end - value_start - net
+
+
+# --- Bitcoin ---
+
+
+@dataclass(frozen=True)
+class CoinMove:
+    """Coins that arrived in the wallet (`coins` above zero) or were sent out of it."""
+
+    ref: int
+    day: dt.date
+    coins: float
+    worth: float | None = None
+    """Euros the coins were worth at that day's price, as stored when the day was over."""
+    typed: float | None = None
+    """Euros the owner typed in as paid for an arrival."""
+
+
+def coin_worth(move: CoinMove, prices: Series) -> float | None:
+    """What the coins of a move were worth on its day: the stored figure, and until
+    there is one the latest price at or before the day. None without any price."""
+    if move.worth is not None:
+        return move.worth
+    price = at_or_before(prices, move.day)
+    return abs(move.coins) * price if price is not None else None
+
+
+def coin_trades(line: str, moves: Iterable[CoinMove], prices: Series) -> list[Trade]:
+    """The wallet's moves as trades in euros, so that paid, added by you and performance
+    are computed for Bitcoin as for a share. An arrival is a buy at what was typed in,
+    else at what the coins were worth that day; coins sent out are a sale at what they
+    were worth that day. `prices` is Bitcoin's price in euros by day. A move that has
+    no figure at all is left out: what was paid is then "Not available"."""
+    out: list[Trade] = []
+    for move in sorted(moves, key=lambda m: (m.day, m.ref)):
+        euros = coin_worth(move, prices)
+        if move.coins > 0 and move.typed is not None:
+            euros = move.typed
+        if euros is None:
+            continue
+        cash = -euros if move.coins > 0 else euros
+        out.append(Trade(line, move.day, move.coins, cash, 1.0, move.ref))
+    return out
+
+
+def coin_days(
+    moves: Iterable[CoinMove], prices: Series, today: dt.date
+) -> list[tuple[dt.date, float]]:
+    """Bitcoin's value by day, from the day of the first move: the coins held at the end
+    of the day times that day's price. `today` gets a value even before it has a price
+    of its own: the coins held now at the latest price."""
+    ordered = sorted(moves, key=lambda m: m.day)
+    if not ordered or not prices:
+        return []
+    out: list[tuple[dt.date, float]] = []
+    held, done = 0.0, 0
+    for day, price in prices:
+        if day < ordered[0].day:
+            continue
+        while done < len(ordered) and ordered[done].day <= day:
+            held += ordered[done].coins
+            done += 1
+        out.append((day, held * price))
+    if today >= ordered[0].day and (not out or out[-1][0] < today):
+        out.append((today, sum(move.coins for move in ordered) * prices[-1][1]))
+    return out
+
+
+def together_by_day(first: Series, second: Series) -> list[tuple[dt.date, float]]:
+    """Two values by day added up, on every day one of them has a value. A day one of
+    them has none for goes by its last value before (shares have no value at the
+    weekend, Bitcoin has one every day), and by zero before its first."""
+    if not first or not second:
+        return list(first or second)
+    days = sorted({day for day, _ in first} | {day for day, _ in second})
+    return [
+        (day, (at_or_before(first, day) or 0.0) + (at_or_before(second, day) or 0.0))
+        for day in days
+    ]
 
 
 # --- how positions relate ---

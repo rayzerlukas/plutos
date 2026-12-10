@@ -36,7 +36,7 @@ owner's own key or without one.
 | IBKR Flex query | Positions with cost basis, trades, dividends, daily stock value in euros, daily exchange rates | Live |
 | EODHD, EUR 19.99 plan | Prices (history and 15-20 min delayed), EUR / USD, Bitcoin price, indices, gold, silver, Brent, sector funds, news, ticker lookup by name and ISIN | Live |
 | SEC EDGAR | Quarterly figures with history, the reports, results announcements with time, insider filings | Live |
-| Bitcoin node on the Umbrel | Coins received by the BitBox02 wallet, read with its public key | Not yet: node not installed |
+| Bitcoin node on the Umbrel, asked through the Electrum server app next to it | Coins received by the BitBox02 wallet, read with its public key | Not yet: node not installed |
 | Official statistics | US rate (New York Fed), US prices and unemployment (labour statistics office), consumer mood (University of Michigan), euro rate (ECB), euro inflation (Eurostat) | Live |
 | Claude API | Reads reports, links news to positions, looks up dates | Not yet: see "Claude" below |
 
@@ -390,11 +390,21 @@ hand calculation from the report; all 11 lines show a price.
 
 ### Step 2: Bitcoin
 
-Built against a recorded sample of the node's answers; the real check needs the synced
-node and the wallet's public key.
+Built against sample answers written by hand in the Electrum server's format, because
+there is no node to record from yet; they are replaced by recorded ones once the node
+runs. The real check needs the synced node, the Electrum server app and the wallet's
+public key.
 
-- Collector for coins received. Cost estimated from the day's price, adjustable per buy.
+- Collector for coins received: the wallet's addresses are worked out from its public
+  key and asked at the owner's own Electrum server, nowhere else. The public key and the
+  addresses are treated like a key: never logged, never in an error or a run result.
+- Cost of an arrival: estimated from the day's price, adjustable per arrival. Network
+  fees are not tracked.
+- Coins sent out of the wallet lower the amount held and count like a sale at that day's
+  price, first in first out, as for shares.
 - Bitcoin page; Bitcoin in net worth, history and performance.
+- Not part of it: a Strike connection (Strike's API cannot list past buys), Lightning,
+  the mockup's "next weekly buy" line and its block of network figures.
 
 Done when: on sample data, an adjusted cost survives a restart and moves "paid" and
 performance.
@@ -493,6 +503,11 @@ Confirmed by the owner on 7 Dec 2026, after steps 0 to 6 were built on sample da
   listing overrides) lives in the app's data folder. The source checks and model tests
   in `checks/` stay on the development machine.
 - **Code**: pushed to GitHub, one pull request per step; the owner approves the merges.
+
+Confirmed by the owner on 7 Dec 2026 for step 2 (Bitcoin): built now on sample data and
+checked against the node later; the wallet only, read through the Electrum server on the
+Umbrel; no Strike connection and no Lightning; network fees are ignored; the cost of an
+arrival is the day's price until the owner types in what was paid.
 
 Kept as built: a buy counts from the start of its day and a sale to the end of its day,
 dividends after withholding tax; "versus market" from the US fund SPY with dividends

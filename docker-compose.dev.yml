@@ -18,6 +18,8 @@ x-plutos: &plutos
     PLUTOS_DATA_DIR: /data
     PLUTOS_DEMO: ${PLUTOS_DEMO:-false}
     PLUTOS_LOG_JSON: "true"
+    # your own Electrum server for the wallet check (host:port); empty: it never runs
+    PLUTOS_ELECTRUM_SERVER: ${PLUTOS_ELECTRUM_SERVER:-}
   volumes:
     - app-data:/data
   restart: unless-stopped

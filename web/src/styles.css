@@ -3098,3 +3098,61 @@ h2.read-name {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* --- Bitcoin on its position page --- */
+
+/* the coins that arrived in the wallet: the cost says where it is from and can be typed */
+.table.buys.coin {
+  min-width: 660px;
+}
+
+.table.buys.coin .row,
+.table.buys.coin .head {
+  grid-template-columns: 0.9fr 1.2fr 1fr 1fr 1fr 0.8fr 76px;
+}
+
+.table.buys.coin .row {
+  min-height: 52px;
+}
+
+.table.buys.coin .cost,
+.table.buys.coin .cost-mark {
+  display: block;
+}
+
+.table.buys.coin .cost-mark {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.table.buys.coin input {
+  width: 100%;
+  max-width: 96px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+}
+
+.table.buys.coin input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.table-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0 0;
+}
+
+.stack-rows {
+  margin-top: 12px;
+}
+
+.stack-rows .figure-row:last-child {
+  padding-bottom: 0;
+}

@@ -10,7 +10,7 @@ import { Connected, LatestRead, Outlook } from "../components/ReadCards";
 import { calendarDay, pct, price, priceShort, signedPrice } from "../format";
 import { RANGES, WORDS, whenOf } from "../ranges";
 
-const KINDS = { company: "Company", fund: "Fund" } as const;
+const KINDS = { company: "Company", fund: "Fund", bitcoin: "Bitcoin" } as const;
 const tone = (value: number) => (value >= 0 ? "up" : "down");
 
 /** The page of something watched: a position's page without what needs a purchase

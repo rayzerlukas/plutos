@@ -22,6 +22,10 @@
   (`plutos.watchlist`). `price_refresh` and `news_collect` take what is watched along.
   `backup_check` is the record of `python -m plutos check-backup`, which restores
   today's backup into an empty database and compares the two (`plutos.backup.check`).
+- Step 2 (built after step 7): `wallet_check` asks the owner's own Electrum server for
+  the transactions of the wallet whose public key is typed into Settings
+  (`plutos.collectors.wallet`). It runs every hour once the key and the server's
+  address (`PLUTOS_ELECTRUM_SERVER`) are set.
 """
 
 import asyncio
@@ -47,6 +51,7 @@ from plutos.collectors import (
     overrides,
     stats,
     umich,
+    wallet,
 )
 from plutos.config import Settings
 from plutos.errors import JobError
@@ -61,6 +66,7 @@ PRICE_REFRESH = "price_refresh"
 FILINGS_CHECK = "filings_check"
 NEWS_COLLECT = "news_collect"
 TICKER_LOOKUP = "ticker_lookup"
+WALLET_CHECK = "wallet_check"
 DATES_LOOKUP = "dates_lookup"
 NEWS_LINK = "news_link"
 REPORT_READS = reads.JOB
@@ -113,6 +119,7 @@ JOB_INFO: dict[str, JobInfo] = {
     REPORT_READS: JobInfo(
         "Report reads", "claude", ("anthropic_api_key", "sec_contact"), "reads_job"
     ),
+    WALLET_CHECK: JobInfo("Wallet check", wallet.SOURCE, ("wallet_public_key",)),
     NY_FED: JobInfo("US rate (New York Fed)", stats.SOURCE),
     BLS: JobInfo("US prices and unemployment (labour statistics office)", stats.SOURCE),
     UMICH: JobInfo("Consumer mood (University of Michigan)", stats.SOURCE),
@@ -134,6 +141,9 @@ class JobContext:
     """Builds the Claude client for an API key; tests pass a fake."""
     http: Callable[[], httpx.AsyncClient] = field(default=_http_client)
     """Builds the HTTP client of the collectors; tests pass one that answers from files."""
+    electrum: Callable[[str | None], Awaitable[wallet.Connection]] = field(default=wallet.connect)
+    """Opens the line to the Electrum server at the address of the deployment's setting;
+    tests pass one that answers from the samples."""
     pause: Callable[[float], Awaitable[None]] = field(default=asyncio.sleep)
     """Waits between requests to a source; tests do not wait."""
     clock: Callable[[], dt.datetime] = field(default=lambda: dt.datetime.now(dt.UTC))
@@ -238,6 +248,28 @@ async def news_collect(ctx: JobContext, run: RunHandle) -> None:
     run.result = eodhd.news_summary(outcome)
 
 
+async def wallet_check(ctx: JobContext, run: RunHandle) -> None:
+    (typed,) = ctx.need(WALLET_CHECK)
+    accounts = wallet.accounts(typed)
+    tz = ZoneInfo(ctx.settings.timezone)
+    try:
+        server = await ctx.electrum(ctx.settings.electrum_server)
+        try:
+            reading = await wallet.read(server, accounts)
+        finally:
+            await server.close()
+        run.count(requests=reading.requests)
+        async with ctx.sessions() as session:
+            stored = await wallet.store(session, reading, ctx.clock().astimezone(tz).date(), tz)
+    except JobError:
+        raise
+    except Exception as error:
+        # an error nobody worded could carry an address or a script hash in its text:
+        # only its kind is passed on
+        raise JobError(f"{wallet.UNEXPECTED} ({type(error).__name__}).") from None
+    run.result = wallet.summary(reading, stored)
+
+
 SWITCHED_OFF = "This job is switched off in Settings."
 NO_CLAUDE_IN_DEMO = "Demo mode runs no Claude jobs."
 
@@ -332,6 +364,7 @@ JOBS: dict[str, Job] = {
     PRICE_REFRESH: price_refresh,
     FILINGS_CHECK: filings_check,
     NEWS_COLLECT: news_collect,
+    WALLET_CHECK: wallet_check,
     DATES_LOOKUP: dates_lookup,
     NEWS_LINK: news_link,
     REPORT_READS: report_reads,

@@ -1,5 +1,5 @@
 """End-to-end test stack: the real image via docker compose, with a fake Anthropic API,
-a fake of the statistics offices and a fake EODHD.
+a fake of the statistics offices, a fake EODHD and a fake Electrum server.
 
 Run:  uv run pytest tests/e2e          (needs Docker; builds the image)
 Env:  E2E_NO_BUILD=1   use the existing image `plutos:dev`
@@ -7,9 +7,10 @@ Env:  E2E_NO_BUILD=1   use the existing image `plutos:dev`
                        `docker compose -p plutos-e2e down -v`)
 
 The stack runs as compose project `plutos-e2e` on ports 18090 (web), 18089 (fake
-Anthropic API), 18088 (fake statistics offices), 18087 (fake EODHD) and 15442
-(postgres), with its own volumes, so it never touches the development stack or its
-data. No real source is called and no real key is used.
+Anthropic API), 18088 (fake statistics offices), 18087 (fake EODHD), 18086 (what the
+fake Electrum server was asked) and 15442 (postgres), with its own volumes, so it never
+touches the development stack or its data. No real source is called and no real key is
+used.
 """
 
 import os
@@ -39,6 +40,14 @@ OFFICES_URL = "http://127.0.0.1:18088"
 GOOD_KEY = "sk-e2e-made-up-key-0001"  # the one key the fake API accepts
 EODHD_URL = "http://127.0.0.1:18087"
 EODHD_KEY = "eodhd-e2e-made-up-key-0002"  # the one key the fake EODHD accepts
+ELECTRUM_URL = "http://127.0.0.1:18086"
+# The public key of the published test wallet of BIP 84 ("abandon ... about"), whose
+# made-up history the fake Electrum server answers with. Nobody's wallet.
+WALLET_KEY = (
+    "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkg"
+    "DKf31mGDtKsAYz2oz2AGutZYs"
+)
+WALLET_FIRST_ADDRESS = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
 ENV = {
     "PLUTOS_WEB_PUBLISH_PORT": "18090",
     "PLUTOS_DB_PUBLISH_PORT": "15442",
@@ -47,6 +56,7 @@ ENV = {
     "FAKE_ANTHROPIC_KEY": GOOD_KEY,
     "FAKE_EODHD_PUBLISH_PORT": "18087",
     "FAKE_EODHD_KEY": EODHD_KEY,
+    "FAKE_ELECTRUM_PUBLISH_PORT": "18086",
 }
 
 
@@ -115,6 +125,13 @@ def offices(stack: Stack) -> Iterator[httpx.Client]:
 def prices(stack: Stack) -> Iterator[httpx.Client]:
     """The fake EODHD."""
     with httpx.Client(base_url=EODHD_URL, timeout=10) as client:
+        yield client
+
+
+@pytest.fixture
+def node(stack: Stack) -> Iterator[httpx.Client]:
+    """What the fake Electrum server was asked."""
+    with httpx.Client(base_url=ELECTRUM_URL, timeout=10) as client:
         yield client
 
 

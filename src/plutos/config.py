@@ -55,6 +55,12 @@ class Settings(BaseAppSettings):
     """Local time from which the statistics offices are asked, once a day: after the
     day's releases in Europe and the morning ones in the US."""
 
+    electrum_server: str | None = None
+    """The owner's own Electrum server, which the wallet check asks for the wallet's
+    transactions: `host:port` or `tcp://host:port`, a plain connection inside the home
+    network. Not set: the wallet check never runs. There is no default and no public
+    server is ever asked: the wallet's addresses must not leave the house."""
+
     anthropic_base_url: str | None = None
     """Claude API server. Only changed for tests (fake Anthropic API)."""
 

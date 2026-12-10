@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/bitcoin/arrivals/{arrival}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Arrival Cost
+         * @description The owner's correction of what an arrival in the wallet cost.
+         */
+        put: operations["set_arrival_cost_api_bitcoin_arrivals__arrival__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/coming-up": {
         parameters: {
             query?: never;
@@ -449,6 +469,18 @@ export interface components {
              */
             reads_job: boolean;
         };
+        /** ArrivalCostIn */
+        ArrivalCostIn: {
+            /** Cost */
+            cost: number | null;
+        };
+        /** ArrivalCostOut */
+        ArrivalCostOut: {
+            /** Arrival */
+            arrival: number;
+            /** Cost */
+            cost: number | null;
+        };
         /** BarOut */
         BarOut: {
             /**
@@ -461,6 +493,10 @@ export interface components {
         };
         /** Buy */
         Buy: {
+            /** Arrival */
+            arrival: number | null;
+            /** Arrival Cost */
+            arrival_cost: number | null;
             /** Cost */
             cost: number;
             /**
@@ -474,6 +510,8 @@ export interface components {
             price: number;
             /** Shares */
             shares: number;
+            /** Typed In */
+            typed_in: boolean;
             /** Worth */
             worth: number | null;
         };
@@ -787,7 +825,7 @@ export interface components {
          * @description What a position is. Code may branch on this, never on a ticker.
          * @enum {string}
          */
-        Kind: "company" | "fund";
+        Kind: "company" | "fund" | "bitcoin";
         /** LaneOut */
         LaneOut: {
             /** Has Read */
@@ -1062,6 +1100,8 @@ export interface components {
             shares: number;
             /** Size */
             size: string | null;
+            /** Stack */
+            stack: components["schemas"]["StackRow"][];
             /** Ticker */
             ticker: string;
             /** Value */
@@ -1493,6 +1533,25 @@ export interface components {
             /** Value */
             value: number;
         };
+        /**
+         * StackRow
+         * @description One line of the Bitcoin page's "Your stack".
+         */
+        StackRow: {
+            /** Change */
+            change: number | null;
+            /** Label */
+            label: string;
+            /** Trend */
+            trend: number[];
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "btc" | "eur";
+            /** Value */
+            value: number | null;
+        };
         /** Statement */
         Statement: {
             /** Quote */
@@ -1681,6 +1740,41 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    set_arrival_cost_api_bitcoin_arrivals__arrival__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                arrival: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrivalCostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArrivalCostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     coming_up_api_coming_up_get: {
         parameters: {
             query?: never;

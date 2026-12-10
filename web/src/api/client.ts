@@ -20,6 +20,7 @@ export type SplitPart = Schemas["SplitPart"];
 export type Together = Schemas["Together"];
 export type Position = Schemas["PositionOut"];
 export type Buy = Schemas["Buy"];
+export type StackRow = Schemas["StackRow"];
 export type Figures = Schemas["FiguresOut"];
 export type FigureBlock = Schemas["FigureBlock"];
 export type FigureRow = Schemas["FigureRow"];

@@ -51,6 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plutos.collectors.overrides import Overrides
 from plutos.db.models import (
+    BitcoinMove,
     ExchangeRate,
     Instrument,
     Listing,
@@ -664,7 +665,8 @@ class NewsOutcome:
 async def collect_news(sessions: async_sessionmaker[AsyncSession], client: Client) -> NewsOutcome:
     """Fetch the newest items for the main listing of everything held or watched and
     store the ones that are new. Something watched that has no main listing is asked
-    for under the listing the owner picked."""
+    for under the listing the owner picked. Bitcoin is asked for while the wallet
+    holds coins."""
     outcome = NewsOutcome()
     async with sessions() as session:
         rows = await session.scalars(
@@ -673,6 +675,9 @@ async def collect_news(sessions: async_sessionmaker[AsyncSession], client: Clien
             .join(Position, Position.listing_id == Listing.id)
         )
         wanted = {symbol for symbol in rows.all() if symbol}
+        sats = await session.scalar(select(func.sum(BitcoinMove.sats)).where(BitcoinMove.in_wallet))
+        if sats and sats > 0:
+            wanted.add(BOARD["bitcoin"])
         watched = await session.execute(
             select(Instrument.main_symbol, Watched.symbol).join(
                 Instrument, Instrument.isin == Watched.isin

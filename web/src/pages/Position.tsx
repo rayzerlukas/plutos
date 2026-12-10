@@ -1,15 +1,24 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ApiError, type Brief, type Position as PositionData, type Range } from "../api/client";
-import { useBrief, useMeta, usePosition } from "../api/hooks";
+import {
+  ApiError,
+  type Brief,
+  type Buy,
+  type Position as PositionData,
+  type Range,
+  type StackRow,
+} from "../api/client";
+import { useArrivalCost, useBrief, useMeta, usePosition } from "../api/hooks";
 import { indexOfDay, type Measure, PRICE_STEPS } from "../components/chart";
 import { KeyFigures } from "../components/KeyFigures";
 import { LineChart } from "../components/LineChart";
 import { NewsList } from "../components/NewsList";
 import { Connected, LatestRead, Outlook } from "../components/ReadCards";
+import { Sparkline } from "../components/Sparkline";
 import {
   calendarDay,
   cents,
+  coins,
   count,
   eur,
   isoDay,
@@ -17,6 +26,7 @@ import {
   price,
   priceShort,
   share,
+  signedCoins,
   signedEur,
   signedPrice,
 } from "../format";
@@ -90,8 +100,10 @@ export function Position() {
       </div>
       <Tiles data={data} brief={brief.data} />
       <PriceChart data={data} range={range} onRangeChange={setRange} timeZone={timeZone} />
-      <KeyFigures isin={data.isin} />
-      {brief.data?.read ? (
+      {data.kind === "bitcoin" ? <Stack rows={data.stack} /> : <KeyFigures isin={data.isin} />}
+      {data.kind === "bitcoin" ? (
+        <CoinBuys data={data} />
+      ) : brief.data?.read ? (
         <div className="columns">
           <div className="wide">
             <LatestRead read={brief.data.read} />
@@ -153,8 +165,8 @@ function Tiles({ data, brief }: { data: PositionData; brief: Brief | undefined }
         sub={`of ${eur(data.net_worth)}`}
       />
       <Tile
-        label="Shares"
-        value={count(data.shares)}
+        label={data.kind === "bitcoin" ? "Amount held" : "Shares"}
+        value={data.kind === "bitcoin" ? coins(data.shares, 4) : count(data.shares)}
         sub={data.price === null ? undefined : `at ${price(data.price)}`}
       />
       <Tile
@@ -202,9 +214,10 @@ function PriceChart({
         .filter((index): index is number => index !== null),
     ),
   ];
+  const title = data.kind === "bitcoin" ? "Bitcoin price" : "Share price";
   const headline = (
     <>
-      <h2>Share price</h2>
+      <h2>{title}</h2>
       <div className="chart-notes">
         {data.change_pct === null ? null : (
           <span>
@@ -238,7 +251,7 @@ function PriceChart({
         range={range}
         onRangeChange={onRangeChange}
         rangeLabel="Time range"
-        label="Share price"
+        label={title}
         headline={headline}
         seriesKey={`${data.isin} ${data.range}`}
         formatValue={price}
@@ -302,6 +315,184 @@ function Buys({ data }: { data: PositionData }) {
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+const STACK_CHANGE = "Last 3 months";
+
+/** What is in the wallet and what went into it: now, against three months ago, and
+ * month by month. */
+function Stack({ rows }: { rows: StackRow[] }) {
+  const months = Math.max(0, ...rows.map((row) => row.trend.length));
+  const text = (row: StackRow, value: number, signed: boolean) =>
+    row.unit === "btc"
+      ? (signed ? signedCoins : coins)(value)
+      : (signed ? signedPrice : price)(value);
+  return (
+    <section className="card">
+      <h2>Your stack</h2>
+      <div className="stack-rows">
+        <div className="figure-row figure-head">
+          <span />
+          <span>Latest</span>
+          <span>{STACK_CHANGE}</span>
+          <span>{months === 1 ? "1 month" : `${months} months`}</span>
+        </div>
+        {rows.map((row) => (
+          <div key={row.label} className="figure-row">
+            <span>{row.label}</span>
+            {row.value === null ? (
+              <span className="figure-none">Not available</span>
+            ) : (
+              <span className="figure-value">{text(row, row.value, false)}</span>
+            )}
+            {row.value === null ? (
+              <span />
+            ) : row.change === null ? (
+              <span className="figure-none">Not available</span>
+            ) : (
+              <span className="figure-change flat">{text(row, row.change, true)}</span>
+            )}
+            <Sparkline values={row.trend} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The coins that arrived in the wallet. What one of them cost is the day's price until
+ * the owner types in what was paid; an empty field goes back to the day's price. */
+function CoinBuys({ data }: { data: PositionData }) {
+  const [all, setAll] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const save = useArrivalCost();
+  const total = data.buys.length;
+  const shown = all ? data.buys : data.buys.slice(0, LATEST_BUYS);
+
+  const open = (buy: Buy) => {
+    save.reset();
+    setEditing(buy.arrival);
+    setDraft(buy.arrival_cost === null ? "" : String(buy.arrival_cost));
+  };
+  const typed = draft.trim() === "" ? null : Number(draft);
+  const valid = typed === null || (Number.isFinite(typed) && typed > 0);
+  const send = (buy: Buy) => {
+    if (buy.arrival === null || !valid) return;
+    // nothing typed, or the figure that was there: an estimate stays an estimate
+    const same = typed === null ? !buy.typed_in : typed === buy.arrival_cost;
+    if (same) {
+      setEditing(null);
+      return;
+    }
+    save.mutate({ arrival: buy.arrival, cost: typed }, { onSuccess: () => setEditing(null) });
+  };
+
+  return (
+    <section className="card table-card">
+      <div className="card-head baseline">
+        <h2>Your buys</h2>
+        {total ? (
+          <span className="small muted">
+            {!all && total > LATEST_BUYS
+              ? `Latest ${LATEST_BUYS} of ${total}`
+              : `${total} in total`}{" "}
+            · read from your wallet · cost estimated from the day’s price until you adjust it
+          </span>
+        ) : null}
+      </div>
+      {total === 0 ? (
+        <div className="empty-row">Not available</div>
+      ) : (
+        <div className="scroll-x">
+          <div className="table buys coin">
+            <div className="head">
+              <span>Date</span>
+              <span>Bought</span>
+              <span className="right">Price paid</span>
+              <span className="right">Cost</span>
+              <span className="right">Worth now</span>
+              <span className="right">Gain</span>
+              <span />
+            </div>
+            {shown.map((buy) => {
+              const day = calendarDay(buy.day);
+              const edited = buy.arrival !== null && editing === buy.arrival;
+              return (
+                <div key={buy.arrival ?? `${buy.day} ${buy.shares}`} className="row">
+                  <span className="muted">{day}</span>
+                  <span>{coins(buy.shares)}</span>
+                  <span className="right">{price(buy.price)}</span>
+                  <span className="right">
+                    {edited ? (
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        value={draft}
+                        aria-label={`Cost in euros of the buy on ${day}`}
+                        aria-invalid={!valid}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") send(buy);
+                          if (event.key === "Escape") setEditing(null);
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <span className="cost">{cents(buy.cost)}</span>
+                        <span className="cost-mark">{buy.typed_in ? "typed in" : "estimated"}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className={buy.worth === null ? "right muted" : "right"}>
+                    {buy.worth === null ? "no price" : eur(buy.worth)}
+                  </span>
+                  {buy.gain_pct === null ? (
+                    <span className="right muted">Not available</span>
+                  ) : (
+                    <span className={`right strong ${tone(buy.gain_pct)}`}>
+                      {pct(buy.gain_pct)}
+                    </span>
+                  )}
+                  <span className="right">
+                    {buy.arrival === null ? null : edited ? (
+                      <button
+                        type="button"
+                        className="btn primary tiny"
+                        aria-label={`Save the cost of the buy on ${day}`}
+                        disabled={!valid || save.isPending}
+                        onClick={() => send(buy)}
+                      >
+                        Save
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn tiny"
+                        aria-label={`Adjust the cost of the buy on ${day}`}
+                        onClick={() => open(buy)}
+                      >
+                        Adjust
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {save.isError ? <div className="error">{save.error.message}</div> : null}
+      {total > LATEST_BUYS ? (
+        <div className="table-foot">
+          <button type="button" className="btn tiny" onClick={() => setAll(!all)}>
+            {all ? `Show the latest ${LATEST_BUYS}` : `Show all ${total}`}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

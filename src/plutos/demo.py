@@ -24,7 +24,7 @@ from plutos.claude import dates as dates_job
 from plutos.claude import reads as read_job
 from plutos.collectors import eodhd, stats
 from plutos.collectors.eodhd import YARDSTICK
-from plutos.db.models import DateKind, Kind, NewsScope, Run, RunStatus
+from plutos.db.models import BITCOIN_ID, DateKind, Kind, NewsScope, Run, RunStatus
 from plutos.networth import NetWorthOut, Range
 from plutos.portfolio import Line, Paper, Portfolio, PositionOut, PositionsOut, Watch
 from plutos.secrets import FIELDS, SecretStatus
@@ -147,7 +147,20 @@ _SAMPLES: tuple[_Sample, ...] = (
     _Sample("US45841N1072", "Interactive Brokers", "IBKR", "NASDAQ", _C, 100,
             (97, 0.015, 0.025, 0), _OTHER, ((75, 2),), ("6211", "CT")),
 )  # fmt: skip
-"""The mockup's positions without Bitcoin, which joins in step 2."""
+"""The mockup's positions at the broker. Bitcoin is the wallet's (`_COINS`)."""
+
+_COIN_WALK = (71, 0.03, 0.05)
+"""Seed, drift and volatility of the mockup's Bitcoin price."""
+_COIN_PRICE = 80065.0
+"""Euros for one bitcoin now."""
+_COIN_VALUE = 4900.0
+"""Euros of Bitcoin held now, as on the mockup's Positions page."""
+_COIN_WEEKS = 38
+_COIN_FIRST_BACK = 2
+"""The mockup's wallet: coins arrived every week for 38 weeks, the latest two days ago."""
+_COIN_TYPED = {1: 118.0, 3: 117.5}
+"""Arrivals (0 is the latest) whose cost the owner corrected, and the euros typed in.
+All the others are estimated from that day's price."""
 
 _WATCHED: tuple[tuple[str, str, str, Kind, float, int], ...] = (
     ("US5949181045", "Microsoft", "MSFT", _C, 440.0, 21),
@@ -177,7 +190,8 @@ def portfolio() -> Portfolio:
     position is one line, bought as the mockup says, with daily closes up to yesterday
     and a quote from a quarter of an hour ago. All lines but one are held in dollars on
     their US exchange; that one is held in euros on Xetra, and like every company it
-    has its main (US) listing for the chart and the company's size."""
+    has its main (US) listing for the chart and the company's size. The wallet's coins
+    arrived week by week and are put in by `portfolio.hold_coins`, as from the database."""
     last = _DAYS - 1
     # euros for one dollar, from the mockup's EUR / USD walk
     rate = [1 / (x * _DOLLARS_PER_EURO) for x in _walk(137, 0.012, 0.006, 1)]
@@ -244,6 +258,32 @@ def portfolio() -> Portfolio:
             seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002
         )
         out.today[symbol] = [(t, e / rate[last]) for t, e in zip(times, path, strict=True)]
+    # the wallet: every week the same number of euros' worth of coins, as many as add up
+    # to the mockup's value at today's price
+    seed, drift, vol = _COIN_WALK
+    euros = _walk(seed, drift, vol, _COIN_PRICE)
+    dollars = [e / r for e, r in zip(euros, rate, strict=True)]
+    out.closes[portfolio_rules.COIN_PRICE] = [(_day(i), dollars[i]) for i in range(last)]
+    out.quotes[portfolio_rules.COIN_PRICE] = (NOW - dt.timedelta(minutes=15), dollars[last])
+    path = _bridge(seed + 3, _INTRADAY_POINTS, euros[last - 1], euros[last], euros[last] * 0.002)
+    out.today[portfolio_rules.COIN_PRICE] = [
+        (t, e / rate[last]) for t, e in zip(times, path, strict=True)
+    ]
+    arrived = [last - (_COIN_FIRST_BACK + 7 * week) for week in range(_COIN_WEEKS)]
+    each = _COIN_VALUE / _COIN_PRICE / sum(1 / euros[index] for index in arrived)
+    portfolio_rules.hold_coins(
+        out,
+        [
+            rules.CoinMove(
+                ref=_COIN_WEEKS - week,
+                day=_day(index),
+                coins=each / euros[index],
+                worth=round(each, 2),
+                typed=_COIN_TYPED.get(week),
+            )
+            for week, index in enumerate(arrived)
+        ],
+    )
     out.trades.sort(key=lambda t: t.day)
     # the broker's daily stock value: from the day before the first buy up to yesterday
     out.stock_days = [(_day(i), worth[i]) for i in range(first_buy - 1, last)]
@@ -708,6 +748,9 @@ _NEWS: tuple[tuple[int, str, str | None, tuple[str, ...], str, str], ...] = (
     (12, "positions", None, ("US67066G1040",),
      "[WHAT HAPPENED AT NVIDIA, IN ONE SENTENCE.]",
      "[WHY IT MATTERS FOR THE POSITION, IN ONE SENTENCE.]"),
+    (11, "positions", None, (BITCOIN_ID,),
+     "[NEWS ABOUT FUNDS OR LARGE HOLDERS OF BITCOIN, IN ONE SENTENCE.]",
+     "[ONE LINE ON WHY IT MATTERS FOR YOUR BITCOIN.]"),
 )  # fmt: skip
 """Days back, scope, topic, positions, what happened, why it matters."""
 
@@ -902,8 +945,9 @@ def reports_book() -> report_rules.Book:
     stored. TSMC, Anthropic and the watched ASML have none (no quarterly reports at SEC
     EDGAR), as with real data."""
     book = portfolio()
-    rows = portfolio_rules.positions(book, "1M").positions
     samples = {s.isin: s for s in _SAMPLES}
+    # the positions at the broker: Bitcoin files no reports and no read names it
+    rows = [r for r in portfolio_rules.positions(book, "1M").positions if r.isin in samples]
     out = report_rules.Book(
         today=TODAY,
         briefing=briefing(),
@@ -1083,7 +1127,15 @@ def runs() -> tuple[Run, ...]:
         for quarter in range(1, 57):  # 08:15 to 22:00
             minutes = 480 + quarter * 15
             time = f"{minutes // 60:02d}:{minutes % 60:02d}"
-            add(back, time, "wallet_check", "bitcoin_node", 0.31, "No new coins", requests=1)
+            add(
+                back,
+                time,
+                "wallet_check",
+                "bitcoin_node",
+                0.31,
+                "No new coins · 38 in all",
+                requests=1,
+            )
             if back == 3 and time == "16:15":
                 add(back, time, "price_refresh", "eodhd", 30, "No answer after 3 tries",
                     status=fail, requests=3)  # fmt: skip

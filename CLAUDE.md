@@ -73,6 +73,7 @@ messages and docs are in English.
   prices, quotes and exchange rates for the positions, plus the Market board and the
   sector funds, and as a run of its own the news filed under the tickers held or
   watched, and the search by ticker or name for the watchlist; `edgar`: SEC EDGAR, a company's tagged figures and its filings;
+  `wallet`: the Bitcoin wallet, read from the owner's own Electrum server;
   `nyfed`, `bls`, `umich`, `ecb`, `eurostat`: one statistics office each, on the
   shared parts in `stats`). Each has a parser for the source's format, a
   fetch and a store; `plutos.schedule` decides once a minute which collector is due
@@ -86,6 +87,19 @@ messages and docs are in English.
   `<data dir>/listing_overrides.yaml`, the owner's own list: the only way a line gets
   a price from another listing than ISIN plus held exchange gives. The repository
   ships an example of the layout (`config/listing_overrides.yaml`) that is never read.
+  `wallet` works the wallet's addresses out of the public key typed into Settings
+  (`accounts`: the accepted forms, every other one refused with a fixed sentence,
+  already when it is typed in; the key arithmetic is the library `embit`), walks the
+  receive and the change addresses up to 20 unused ones in a row and asks the server
+  named by `PLUTOS_ELECTRUM_SERVER` over a plain TCP line (`Electrum`, `read`). No
+  default and no public server; without the setting the check is never due. `store`
+  keeps one row per confirmed transaction in `bitcoin_moves` (coins that arrived or
+  were sent out, what they were worth at that day's price, and the cost the owner
+  typed in). Rows are never deleted: `in_wallet` marks what the server no longer
+  names, and a typed-in cost is never touched. Every error is one of the fixed
+  sentences in the module, never the server's or the library's text, and the run
+  result counts moves without an amount; `tests/unit/test_plutos_wallet.py` checks
+  that no key, address or script hash reaches a result, an error or a log.
 - `plutos.labels` – sector and country of a company: the two tables that turn EDGAR's
   industry code (SIC) and the code of its business address into one of the Market
   page's eleven sectors and into a country. Valid for all companies: a new code goes
@@ -94,12 +108,20 @@ messages and docs are in English.
 - `plutos.rules` – the "Definitions" of the plan as pure functions (performance chained
   day by day, added by you, paid first in first out, what moves together, a figure's
   single quarter out of sums since the start of the year, the course of a day for the
-  range "1D" out of the prices every fetch stored). Every rule
+  range "1D" out of the prices every fetch stored, and for Bitcoin an arrival as a buy
+  and coins sent out as a sale at the day's price, with the coins held day by day).
+  Every rule
   has a hand-calculated example in `tests/unit/test_plutos_rules.py`; change both
   together.
 - `plutos.portfolio` – builds every answer of the Overview, Positions and position
   pages from one `Portfolio` of plain values. `load` fills it from the database,
   `plutos.demo` from the mockup's sample data, so both go through the same code.
+  Bitcoin joins through `hold_coins`, from the stored moves or from the sample ones:
+  one more paper and one more line, by kind. Its value per day is worked out from the
+  moves and the prices each time and not stored a second time. The page of the
+  position Bitcoin has "Your stack" (`PositionOut.stack`) in place of the key figures,
+  and its buys carry the arrival they belong to, so that the owner can correct the
+  cost (`PUT /api/bitcoin/arrivals/{id}`, `wallet.correct`).
 - `plutos.watchlist` – what is watched without being owned: the lookup at EODHD (which
   listings can be added is decided by kind and exchange, with the reason shown for the
   rest), add, remove, and the watchlist rows and the page of one watched listing, built
@@ -162,12 +184,15 @@ messages and docs are in English.
   as variables.
 - `tests/unit/` – unit and database tests; `tests/unit/samples/` holds the sample
   answers of the sources: IBKR's, EODHD's and SEC EDGAR's written by hand in the real
-  formats with a made-up account and made-up figures, the statistics offices' recorded from their public addresses (its
+  formats with a made-up account and made-up figures, the Electrum server's made up for the published
+  test wallet of BIP 84 (`electrum/make_samples.py` writes them; to be replaced by
+  answers recorded for the same test wallet, never the owner's), the statistics offices' recorded from their public addresses (its
   README says which and when); `tests/scripts/` – compose files and scripts;
   `tests/e2e/` – the real image in Docker with a fake Anthropic API, a fake of the
-  statistics offices (`PLUTOS_STATISTICS_BASE_URL`) and a fake EODHD
-  (`PLUTOS_EODHD_BASE_URL`, answering from the unit samples), so the stack calls no
-  real source. Set no key there for a source without a fake.
+  statistics offices (`PLUTOS_STATISTICS_BASE_URL`), a fake EODHD
+  (`PLUTOS_EODHD_BASE_URL`, answering from the unit samples) and a fake Electrum
+  server (`PLUTOS_ELECTRUM_SERVER`, answering from the made-up wallet in
+  `tests/unit/samples/electrum`), so the stack calls no real source. Set no key there for a source without a fake.
   The Claude jobs are tested with a fake client and hand-written answers
   (`tests/unit/test_plutos_claude_jobs.py`, `test_plutos_dates.py`,
   `test_plutos_news.py`, `test_plutos_reads.py`); the e2e tests check that a fresh
@@ -187,6 +212,7 @@ uv run pytest tests/e2e       # needs Docker; for startup, compose, Dockerfile, 
 uv run python -m plutos collect ibkr-flex   # one collector once, with the keys from Settings
 uv run python -m plutos collect prices      # (only the owner runs these: they call the real source)
 uv run python -m plutos collect filings     # SEC EDGAR, with the contact address from Settings
+uv run python -m plutos collect wallet      # the owner's Electrum server (PLUTOS_ELECTRUM_SERVER)
 uv run python -m plutos collect us-rate     # also us-prices-and-unemployment, consumer-mood, euro-rate, euro-inflation
 uv run python -m plutos collect news        # EODHD news; and the Claude jobs: dates, news-links, reads
                                             # (each stops at once while its switch in Settings is off)

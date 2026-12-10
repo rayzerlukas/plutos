@@ -364,3 +364,118 @@ def test_the_price_at_a_moment_is_the_latest_one_stored_by_then():
     assert rules.at_moment(course, at(5, 16)) == 101.0
     assert rules.at_moment(course, at(5, 22)) == 102.0
     assert rules.at_moment(course, at(4, 22)) == 100.0  # before the first: the first
+
+
+# --- Bitcoin ---
+
+# The worked example. Bitcoin's price in euros and what the wallet did:
+#   day 1: 50,000   0.01 arrives, worth 500
+#   day 2: 52,000
+#   day 3: 60,000   0.02 arrives, worth 1,200; the owner types in 1,150 as paid
+#   day 4: no price
+#   day 5: 55,000   0.015 is sent out, worth 825
+COIN_PRICES = [(day(1), 50_000.0), (day(2), 52_000.0), (day(3), 60_000.0), (day(5), 55_000.0)]
+ARRIVAL = rules.CoinMove(ref=1, day=day(1), coins=0.01, worth=500.0)
+CORRECTED = rules.CoinMove(ref=2, day=day(3), coins=0.02, worth=1200.0, typed=1150.0)
+SENT = rules.CoinMove(ref=3, day=day(5), coins=-0.015, worth=825.0)
+COINS = [ARRIVAL, CORRECTED, SENT]
+
+
+def test_coins_that_arrive_are_a_buy_and_coins_sent_out_a_sale():
+    trades = rules.coin_trades("BTC", COINS, COIN_PRICES)
+    assert trades == [
+        Trade("BTC", day(1), 0.01, -500.0, 1.0, ref=1),  # at what they were worth that day
+        Trade("BTC", day(3), 0.02, -1150.0, 1.0, ref=2),  # at what the owner typed in
+        Trade("BTC", day(5), -0.015, 825.0, 1.0, ref=3),  # a sale at that day's price
+    ]
+    by_day = rules.flows(trades, [])
+    assert by_day == {
+        day(1): Flow(bought=500),
+        day(3): Flow(bought=1150),
+        day(5): Flow(sold=825),
+    }
+
+
+def test_coins_sent_out_take_the_oldest_coins_first():
+    lots = rules.open_lots(rules.coin_trades("BTC", COINS, COIN_PRICES))
+    # 0.015 sent: all 0.01 of the first arrival and 0.005 of the second.
+    # 0.015 of the second are left, at three quarters of its 1,150: 862.50
+    assert len(lots) == 1
+    assert (lots[0].day, lots[0].ref) == (day(3), 2)
+    assert lots[0].shares == pytest.approx(0.015)
+    assert lots[0].cost == pytest.approx(862.50)
+    assert lots[0].price == pytest.approx(57_500)
+
+
+def test_until_the_owner_types_in_a_cost_it_is_what_the_coins_were_worth_that_day():
+    estimated = rules.CoinMove(ref=2, day=day(3), coins=0.02, worth=1200.0)
+    trades = rules.coin_trades("BTC", [ARRIVAL, estimated, SENT], COIN_PRICES)
+    assert trades[1].euros == 1200.0
+    lots = rules.open_lots(trades)
+    assert lots[0].cost == pytest.approx(900.0)  # three quarters of 1,200
+
+
+def test_a_move_without_a_stored_figure_goes_by_the_latest_price_before_it():
+    # day 4 has no price: 0.01 at day 3's 60,000 is 600
+    fresh = rules.CoinMove(ref=4, day=day(4), coins=0.01)
+    assert rules.coin_worth(fresh, COIN_PRICES) == pytest.approx(600.0)
+    (trade,) = rules.coin_trades("BTC", [fresh], COIN_PRICES)
+    assert trade.euros == pytest.approx(600.0)
+    # a typed-in cost needs no price at all; a move with neither is left out
+    typed = rules.CoinMove(ref=5, day=day(4), coins=0.01, typed=590.0)
+    assert [t.euros for t in rules.coin_trades("BTC", [typed, fresh], [])] == [590.0]
+
+
+def test_bitcoins_value_on_a_day_is_the_coins_held_that_day_at_that_days_price():
+    values = rules.coin_days(COINS, COIN_PRICES, day(6))
+    assert [d for d, _ in values] == [day(1), day(2), day(3), day(5), day(6)]
+    assert [value for _, value in values] == pytest.approx(
+        [
+            500.0,  # 0.01 x 50,000
+            520.0,  # 0.01 x 52,000
+            1800.0,  # 0.03 x 60,000
+            825.0,  # 0.015 x 55,000
+            825.0,  # today has no price yet: the coins held now at the latest
+        ]
+    )
+    # a day that has its own price is not added a second time
+    assert len(rules.coin_days(COINS, COIN_PRICES, day(5))) == 4
+    # nothing without a price, and nothing without coins
+    assert rules.coin_days(COINS, [], day(6)) == []
+    assert rules.coin_days([], COIN_PRICES, day(6)) == []
+
+
+def test_bitcoins_performance_counts_an_arrival_as_money_added_at_its_cost():
+    trades = rules.coin_trades("BTC", COINS, COIN_PRICES)
+    by_day = rules.flows(trades, [])
+    values = rules.coin_days(COINS, COIN_PRICES, day(6))
+    history = rules.from_the_start(values, rules.on_value_days(by_day, [d for d, _ in values]))
+    #   day 1: 500 / (0 + 500)                 =  0 %
+    #   day 2: 520 / 500                       = +4 %
+    #   day 3: 1800 / (520 + 1150)             = +7.7844 %
+    #   day 5: (825 + 825) / 1800              = -8.3333 %
+    #   day 6: 825 / 825                       =  0 %
+    # Chained: 1.04 x (1800 / 1670) x (1650 / 1800) = 1.027545 -> +2.7545 %
+    assert rules.chain(history, by_day) == pytest.approx(
+        [0, 0, 4, 12.095808, 2.754491, 2.754491], abs=1e-5
+    )
+    assert rules.added(history, by_day) == pytest.approx(825.0)  # 500 + 1150 - 825
+    # with the estimate of 1,200 in place of the typed-in 1,150, day 3 is 1800 / 1720:
+    # 1.04 x (1800 / 1720) x (1650 / 1800) = 0.997674 -> -0.2326 %
+    estimated = rules.CoinMove(ref=2, day=day(3), coins=0.02, worth=1200.0)
+    by_day = rules.flows(rules.coin_trades("BTC", [ARRIVAL, estimated, SENT], COIN_PRICES), [])
+    assert rules.chain(history, by_day)[-1] == pytest.approx(-0.232558, abs=1e-5)
+
+
+def test_stocks_and_coins_are_added_up_on_every_day_either_has_a_value():
+    stocks = [(day(1), 100.0), (day(2), 110.0), (day(5), 120.0)]  # no value at the weekend
+    coins = [(day(2), 10.0), (day(3), 12.0), (day(4), 13.0), (day(5), 11.0)]
+    assert rules.together_by_day(stocks, coins) == [
+        (day(1), 100.0),  # no coins yet
+        (day(2), 120.0),
+        (day(3), 122.0),  # the stocks at their last value
+        (day(4), 123.0),
+        (day(5), 131.0),
+    ]
+    assert rules.together_by_day(stocks, []) == stocks
+    assert rules.together_by_day([], coins) == coins

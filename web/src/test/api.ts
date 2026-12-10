@@ -272,8 +272,78 @@ export function position(range: Position["range"]): Position {
         cost: 400 + i * 40 + (i === 6 ? 0.5 : 0),
         worth: 857,
         gain_pct: 114.3 - i * 10,
+        arrival: null,
+        typed_in: false,
+        arrival_cost: null,
       }))
       .reverse(),
+    stack: [],
+  };
+}
+
+// Seven arrivals in a made-up wallet, 0.002 BTC each; the owner typed in what the one of
+// 24 November cost, the others are estimated from that day's price
+export function coinPosition(
+  range: Position["range"],
+  typed: Record<number, number> = {},
+): Position {
+  const days = ["11-03", "11-10", "11-17", "11-24", "12-01", "12-03", "12-05"];
+  const costs = days.map((_, i) => typed[i + 1] ?? (i === 3 ? 121.5 : 100 + i * 10));
+  const paid = costs.reduce((sum, cost) => sum + cost, 0);
+  return {
+    ...position(range),
+    isin: "BTC",
+    name: "Bitcoin",
+    ticker: "BTC",
+    kind: "bitcoin",
+    size: null,
+    sector: null,
+    country: null,
+    lines: [{ symbol: "BTC", where: "Wallet", currency: "USD", shares: 0.014, value: 1_120 }],
+    value: 1_120,
+    share_pct: 11.2,
+    shares: 0.014,
+    price: 80_000,
+    paid,
+    average_buy_price: paid / 0.014,
+    gain: 1_120 - paid,
+    gain_pct: (1_120 / paid - 1) * 100,
+    priced_from: "BTC-USD.CC",
+    points: [60_000, 62_000, 61_000, 70_000, 80_000].map((value, i) => ({
+      t: `2026-12-0${i + 2}T00:00:00+01:00`,
+      value,
+    })),
+    change_pct: 33.3,
+    buys: days
+      .map((day, i) => ({
+        day: `2026-${day}`,
+        shares: 0.002,
+        price: (costs[i] ?? 0) / 0.002,
+        cost: costs[i] ?? 0,
+        worth: 160,
+        gain_pct: (160 / (costs[i] ?? 1) - 1) * 100,
+        arrival: i + 1,
+        typed_in: i === 3 || i + 1 in typed,
+        arrival_cost: costs[i] ?? 0,
+      }))
+      .reverse(),
+    stack: [
+      {
+        label: "Amount held",
+        unit: "btc",
+        value: 0.014,
+        change: 0.006,
+        trend: [0.002, 0.008, 0.014],
+      },
+      { label: "Money put in", unit: "eur", value: paid, change: 461.5, trend: [100, 451.5, paid] },
+      {
+        label: "Average buy price",
+        unit: "eur",
+        value: paid / 0.014,
+        change: null,
+        trend: [50_000, 56_437.5, paid / 0.014],
+      },
+    ],
   };
 }
 

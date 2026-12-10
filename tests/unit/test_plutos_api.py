@@ -312,9 +312,18 @@ async def test_demo_mode_serves_sample_data_without_any_key(demo_api):
     assert meta["demo"] is True and meta["now"].startswith("2026-12-06T22:06")
     worth = (await demo_api.get("/api/net-worth")).json()
     assert worth["range"] == "6M" and worth["available"] and len(worth["points"]) == 181
-    assert round(worth["summary"]["net_worth"]) == 19100
+    assert round(worth["summary"]["net_worth"]) == 24000
     held = (await demo_api.get("/api/positions")).json()
-    assert len(held["positions"]) == 10 and held["positions"][0]["name"] == "Nvidia"
+    assert len(held["positions"]) == 11
+    assert [p["name"] for p in held["positions"][:2]] == ["Bitcoin", "Nvidia"]
+    coins = (await demo_api.get("/api/positions/BTC")).json()
+    assert (coins["kind"], round(coins["value"]), len(coins["buys"])) == ("bitcoin", 4900, 38)
+    assert [row["label"] for row in coins["stack"]] == [
+        "Amount held", "Money put in", "Average buy price",
+    ]  # fmt: skip
+    brief = (await demo_api.get("/api/positions/BTC/brief")).json()
+    assert [n["tag"] for n in brief["news"]["items"]] == ["Bitcoin"]
+    assert brief["read"] is None
     page = (await demo_api.get("/api/positions/US67066G1040", params={"range": "1Y"})).json()
     assert (page["name"], page["shares"], page["range"]) == ("Nvidia", 28, "1Y")
     assert (await demo_api.get("/api/positions/US0000000000")).status_code == 404

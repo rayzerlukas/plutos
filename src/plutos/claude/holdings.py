@@ -1,13 +1,22 @@
-"""What is held, as the Claude jobs need it: one row per position with an open line.
+"""What is held, as the Claude jobs need it: one row per position with an open line,
+and Bitcoin while the wallet holds coins.
 `followed` adds what is on the watchlist: the jobs treat a watched company like one
 held. Only the other positions a read may name as connected are the ones held."""
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from plutos.db.models import Instrument, Kind, Listing, Position, Watched
+from plutos.db.models import (
+    BITCOIN_ID,
+    BitcoinMove,
+    Instrument,
+    Kind,
+    Listing,
+    Position,
+    Watched,
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +36,12 @@ class Holding:
         return self.symbol.rsplit(".", 1)[0].upper() if self.symbol else None
 
 
+async def coins_held(session: AsyncSession) -> bool:
+    """True while the wallet holds coins: Bitcoin is then a position like the others."""
+    sats = await session.scalar(select(func.sum(BitcoinMove.sats)).where(BitcoinMove.in_wallet))
+    return bool(sats and sats > 0)
+
+
 async def held(session: AsyncSession) -> list[Holding]:
     rows = await session.execute(
         select(Instrument)
@@ -35,6 +50,11 @@ async def held(session: AsyncSession) -> list[Holding]:
         .distinct()
         .order_by(Instrument.isin)
     )
+    found = list(rows.scalars().all())
+    if await coins_held(session):
+        bitcoin = await session.get(Instrument, BITCOIN_ID)
+        if bitcoin is not None:
+            found.append(bitcoin)
     return [
         Holding(
             isin=i.isin,
@@ -44,7 +64,7 @@ async def held(session: AsyncSession) -> list[Holding]:
             cik=i.cik,
             sites=tuple(s for s in (i.website or "").split(",") if s),
         )
-        for i in rows.scalars().all()
+        for i in found
     ]
 
 

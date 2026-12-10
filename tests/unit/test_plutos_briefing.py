@@ -1,5 +1,5 @@
 """The blocks that show stored dates and news, on values written by hand. The positions
-are the sample portfolio's (Nvidia 22.0% of net worth, Interactive Brokers 0.5%)."""
+are the sample portfolio's (Nvidia 17.5% of net worth, Interactive Brokers 0.4%)."""
 
 import datetime as dt
 from zoneinfo import ZoneInfo
@@ -59,9 +59,9 @@ def test_coming_up_is_twelve_weeks_from_this_weeks_monday():
     }
     nvidia = out.weeks[0].events[0]
     assert (nvidia.type, nvidia.isin, nvidia.source_url) == ("Earnings", NVIDIA, PAGE)
-    assert round(nvidia.weight_pct or 0, 1) == 22.0 and nvidia.heavy
+    assert round(nvidia.weight_pct or 0, 1) == 17.5 and nvidia.heavy
     small = out.weeks[11].events[0]
-    assert round(small.weight_pct or 0, 1) == 0.5 and not small.heavy
+    assert round(small.weight_pct or 0, 1) == 0.4 and not small.heavy
     decision = out.weeks[1].events[0]
     # two in the afternoon in Washington is eight in the evening here
     assert (decision.day, decision.time) == (day("2026-12-16"), "20:00")

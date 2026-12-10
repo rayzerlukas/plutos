@@ -35,6 +35,27 @@ export function usePosition(isin: string, range: Range) {
   });
 }
 
+/** What the owner paid for coins that arrived in the wallet; null takes it back to the
+ * estimate from that day's price. Every figure built on "paid" is read again. */
+export function useArrivalCost() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ arrival, cost }: { arrival: number; cost: number | null }) =>
+      unwrap(
+        api.PUT("/api/bitcoin/arrivals/{arrival}", {
+          params: { path: { arrival } },
+          body: { cost },
+        }),
+      ),
+    onSuccess: () =>
+      Promise.all(
+        ["position", "positions", "net-worth"].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  });
+}
+
 /** The key figures of a company: of a position, or of something watched. */
 export function useFigures(isin: string, watched = false) {
   return useQuery({

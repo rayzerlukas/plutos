@@ -20,6 +20,9 @@ due while it is off: news from EODHD three times a day and, ten minutes later, t
 job; the reads job once a day after the filings check, and every hour while requests
 are waiting at the Batch API; the dates job on Mondays, and again once a company has
 published results since its last run.
+
+The wallet check is due every full hour, once the wallet's public key is typed into
+Settings and the deployment names the owner's Electrum server (`PLUTOS_ELECTRUM_SERVER`).
 """
 
 import datetime as dt
@@ -109,6 +112,8 @@ async def due(
         jobs.REPORT_READS: last_daily(now, settings.reads_time),
         jobs.DATES_LOOKUP: last_weekly(now, DATES_WEEKDAY, settings.dates_time),
     }
+    if settings.electrum_server:  # no server named: the wallet check is never due
+        moments[jobs.WALLET_CHECK] = now.replace(minute=0, second=0, microsecond=0)
     out: list[str] = []
     for job, moment in moments.items():
         switch = jobs.JOB_INFO[job].switch
