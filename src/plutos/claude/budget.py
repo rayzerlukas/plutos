@@ -21,7 +21,7 @@ from plutos.errors import JobError
 from plutos.runs import RunHandle
 
 MONTHLY_BUDGET_USD = Decimal(200)
-"""The owner's budget (docs/build-plan.md, "Claude"); the cap cannot be set above it."""
+"""The monthly budget for Claude in US dollars; the cap cannot be set above it."""
 
 
 class CapReached(JobError):

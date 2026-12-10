@@ -1,8 +1,9 @@
 """Net worth over time: the shape of the data behind the Overview chart.
 
-`plutos.portfolio.net_worth` fills it by the rules ("Definitions" in
-docs/build-plan.md): IBKR's daily stock value, then today's value from live prices.
-Bitcoin joins in step 2. With nothing collected yet the answer is "not available".
+`plutos.portfolio.net_worth` fills it by the rules ("Figures" in
+docs/how-it-works.md): IBKR's daily stock value, then today's value from live prices,
+and with it the coins in the wallet at each day's Bitcoin price. With nothing collected
+yet the answer is "not available".
 """
 
 import datetime as dt

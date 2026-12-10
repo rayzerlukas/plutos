@@ -12,13 +12,13 @@ holds more: the split by business, the largest customers, the risks). Which quar
 announcement without a report is about is read from its own text by a rule
 (`quarter_end`); where the rule finds no single date, the read waits for the report.
 
-What "proof by quote" means here (docs/build-plan.md, "Claude"): every statement and
-every number of a read carries the exact words it came from and the document they stand
-in. `check` looks each quote up in that document and rejects the read if one is not
-there. An item the documents do not state has the status "not reported"; it carries no
-quote and nothing is put in its place. Two more checks need no judgement and so are done
-in code as well: the read's headline numbers must equal the figures the company tagged
-at EDGAR for that quarter, and a connection may only name a position that is held.
+What "proof by quote" means here (docs/how-it-works.md, "Claude jobs"): every statement
+and every number of a read carries the exact words it came from and the document they
+stand in. `check` looks each quote up in that document and rejects the read if one is
+not there. An item the documents do not state has the status "not reported"; it carries
+no quote and nothing is put in its place. Two more checks need no judgement and so are
+done in code as well: the read's headline numbers must equal the figures the company
+tagged at EDGAR for that quarter, and a connection may only name a position that is held.
 
 A read that fails a check is not stored. The row then only records the try and the
 reason, so the same quarter is not paid for again and again (`MAX_ATTEMPTS`).

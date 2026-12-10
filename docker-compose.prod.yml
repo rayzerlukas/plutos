@@ -1,9 +1,8 @@
-# plutos on a server, from the released image (never built here):
-#   PLUTOS_VERSION=0.1.0 docker compose -f docker-compose.prod.yml up -d
-# On the Umbrel the olymp store's app definition does the same with its own paths; this
-# file is the reference for it and for running plutos on any Linux machine with Docker.
+# plutos on a server, from a published image (never built here):
+#   PLUTOS_VERSION=main docker compose -f docker-compose.prod.yml up -d
+# For any Linux machine with Docker.
 # Services: postgres, worker (queued and scheduled jobs, migrations, daily backup),
-# web (API + frontend on 127.0.0.1:8090; reached through the Umbrel login / the tailnet).
+# web (API + frontend on 127.0.0.1:8090; no login of its own, keep it behind one).
 # Data, all under PLUTOS_DATA_ROOT (default ./data, owned by uid 1000):
 #   app/       secrets.json (written by the Settings page) and backups/
 #   postgres/  the database

@@ -1,5 +1,5 @@
-// How figures and times are written, the same on every page. The words and layouts are
-// the mockup's (`design/mockup/`): en-GB, the euro sign in front, a real minus sign.
+// How figures and times are written, the same on every page: en-GB, the euro sign in
+// front, a real minus sign.
 
 const MINUS = "−";
 
@@ -181,7 +181,7 @@ function parts(at: Date, timeZone: string, options: Intl.DateTimeFormatOptions) 
   for (const part of new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).formatToParts(at)) {
     out[part.type] = part.value;
   }
-  // en-GB shortens September to four letters; every month here has three, as in the mockup
+  // en-GB shortens September to four letters; every month here has three
   if (out.month === "Sept") out.month = "Sep";
   return out;
 }

@@ -1,4 +1,4 @@
-"""The sources plutos reads from: the sources table of `docs/build-plan.md`.
+"""The sources plutos reads from (`docs/reference.md`, "Sources").
 
 Fixed data, by kind of source. The System page lists them and joins the runs of each.
 """

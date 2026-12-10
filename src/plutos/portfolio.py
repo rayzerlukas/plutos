@@ -3,7 +3,7 @@
 A `Portfolio` is everything the collectors stored, as plain values: the open lines, the
 trades, prices, exchange rates and IBKR's daily stock value. The functions here apply the
 rules (`plutos.rules`) to it and return the answers of the API. Real mode loads the
-portfolio from the database (`load`); demo mode builds one from the mockup's invented
+portfolio from the database (`load`); demo mode builds one from invented sample
 data (`plutos.demo`). Both go through the same functions.
 
 Net worth is the value of the open positions and of the coins in the wallet. Bitcoin is
@@ -65,7 +65,7 @@ SATS = 100_000_000
 """Hundred-millionths in one bitcoin: the unit the wallet's moves are stored in."""
 SIZE_CURRENCY = "USD"
 SIZES = ((1e12, "Above $1tn"), (2e11, "$200bn to $1tn"), (0.0, "Below $200bn"))
-"""Company sizes by market value in dollars, as the mockup names them."""
+"""Company sizes by market value in dollars, and their names on the page."""
 NOT_A_COMPANY = "Not a company"
 NOT_AVAILABLE = "Not available"
 

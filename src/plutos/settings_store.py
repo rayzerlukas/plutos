@@ -4,8 +4,7 @@ Each setting is one row; a missing row means the default.
 
 - How often prices are fetched.
 - One switch per Claude job, off by default: a job that is off never calls Claude,
-  whatever keys are set. The owner switches a job on after its part of the model test
-  has passed (docs/build-plan.md, "Claude").
+  whatever keys are set (docs/how-it-works.md, "Claude jobs").
 - The monthly cap for Claude in US dollars, below the budget set in the Claude Console.
 """
 

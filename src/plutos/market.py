@@ -3,7 +3,7 @@
 A `Market` is what the collectors stored for the page, as plain values: daily values and
 the latest quotes of the board's symbols and the sector funds (EODHD), and the series of
 the statistics offices. `build` turns it into the answer of the API. Real mode loads it
-from the database (`load`), demo mode builds one from the mockup's invented values
+from the database (`load`), demo mode builds one from invented sample values
 (`plutos.demo`). Both go through the same function.
 
 Every value carries the moment it is from. A symbol or series nothing was stored for has

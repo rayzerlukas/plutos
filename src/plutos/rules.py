@@ -1,4 +1,4 @@
-"""The rules behind every figure of step 1: "Definitions" in `docs/build-plan.md`.
+"""The rules behind every figure: "Figures" in `docs/how-it-works.md`.
 
 Pure functions over plain values, so each rule can be checked against a hand calculation
 (`tests/unit/test_plutos_rules.py`). All money is in euros unless a name says otherwise.
@@ -14,7 +14,7 @@ Pure functions over plain values, so each rule can be checked against a hand cal
 - **Added by you** is the euros spent on buys minus the euros received from sells.
 - **Paid** is the cost of the shares still held, first bought first sold, each buy at the
   exchange rate of its day and with its fees.
-- **Bitcoin** (step 2) goes by the same rules. Coins that arrive in the wallet are a
+- **Bitcoin** goes by the same rules. Coins that arrive in the wallet are a
   buy: at what the owner typed in as paid, and until then at what the coins were worth
   at that day's Bitcoin price. Coins sent out are a sale at what they were worth that
   day, and take the oldest coins first. Its value on a day is the coins held at the
@@ -23,9 +23,9 @@ Pure functions over plain values, so each rule can be checked against a hand cal
   a fetch stored during the latest day that has any. Where the daily closes are newer
   than the stored prices, there is no course and "1D" is the last close against the one
   before it.
-- **Inflation** (step 3), where an office publishes the price index only, is the index
+- **Inflation**, where an office publishes the price index only, is the index
   against the same month a year before. A month without one of the two has none.
-- **A figure's quarter** (step 4). Companies report some figures as a sum since the
+- **A figure's quarter**. Companies report some figures as a sum since the
   start of their year (cash flows always, and the fourth quarter of everything, which
   only appears inside the full year). The single quarter is that sum less the sum up
   to the quarter before, both as the company reported them. A figure that is no sum
@@ -417,7 +417,7 @@ def together(a: Series, b: Series) -> float | None:
     return cov / math.sqrt(var_x * var_y)
 
 
-# --- step 4: a figure's quarter ---
+# --- a figure's quarter ---
 
 QUARTER_DAYS = (80, 100)
 """How long a quarter is, in days: thirteen weeks or three months, and a fourteenth week

@@ -15,8 +15,8 @@ week (at the weekend the runs after the day's first only fetch what trades then,
 the server was off, and a failed run waits for the next moment instead of asking again
 every minute.
 
-Step 5 adds four jobs that have a switch in Settings (`JobInfo.switch`) and are never
-due while it is off: news from EODHD three times a day and, ten minutes later, the news
+Four jobs have a switch in Settings (`JobInfo.switch`) and are never due while it is
+off: news from EODHD three times a day and, ten minutes later, the news
 job; the reads job once a day after the filings check, and every hour while requests
 are waiting at the Batch API; the dates job on Mondays, and again once a company has
 published results since its last run.

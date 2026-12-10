@@ -1,24 +1,25 @@
 """Database models.
 
-- Step 0: `runs` (every collector and pipeline run; also the job queue) and `settings`
+- `runs` (every collector and pipeline run; also the job queue) and `settings`
   (non-secret settings chosen on the Settings page).
-- Step 1: what the IBKR Flex report and EODHD deliver. `instruments` (one row per ISIN)
+- What the IBKR Flex report and EODHD deliver: `instruments` (one row per ISIN)
   with their `listings`, `trades`, `dividends` and `positions` as IBKR reports them,
-  `prices` (daily closes), `quotes` (the latest quote), `exchange_rates` and
-  `net_worth_days` (IBKR's own daily stock value in euros).
-- Step 3: `statistics` (the rate, price, unemployment and mood series of the statistics
+  `prices` (daily closes), `quotes` (the latest quote), `price_moments` (the prices
+  during a day), `exchange_rates` and `net_worth_days` (IBKR's own daily stock value
+  in euros).
+- `statistics` (the rate, price, unemployment and mood series of the statistics
   offices). The Market board and the sectors are more symbols in `prices` and `quotes`.
-- Step 5: what the Claude jobs work on and deliver. `dates` (the next report date of a
+- What the Claude jobs work on and deliver: `dates` (the next report date of a
   company and the next date of an economy event, with where it was found), `news` (the
   items as EODHD delivered them, with what the news job decided) and `news_links` (the
   positions an item is really about), `reads` (one fixed-layout read per company and
   quarter), `filing_texts` (the documents a read was written from) and `claude_batches`
   (requests waiting at the Batch API). `instruments` holds the company's own site.
-- Step 4: what SEC EDGAR delivers. `company_figures` (one value per company, figure and
+- What SEC EDGAR delivers: `company_figures` (one value per company, figure and
   quarter, with the tag and the filing it came from) and `filings` (results
   announcements, reports and insider filings). `instruments` holds the EDGAR number.
-- Step 6: `watchlist` (what the owner watches without holding it).
-- Step 2 (built after step 7): `bitcoin_moves` (what the wallet check read from the
+- `watchlist` (what the owner watches without holding it).
+- `bitcoin_moves` (what the wallet check read from the
   owner's Electrum server: coins that arrived and coins that were sent out, with what
   they were worth that day and, for an arrival, the cost the owner typed in). Bitcoin
   itself is one row in `instruments` (`BITCOIN_ID`), so news can be filed under it.
@@ -146,7 +147,7 @@ class Setting(Base):
     )
 
 
-# --- step 1: positions and prices ---
+# --- positions and prices ---
 
 Amount = Numeric(20, 6)
 """Shares, prices and money in a listing's currency."""
@@ -375,7 +376,7 @@ class Statistic(Base):
     value: Mapped[Decimal] = mapped_column(Amount)
 
 
-# --- step 4: company figures ---
+# --- company figures ---
 
 
 class CompanyFigure(Base):
@@ -430,7 +431,7 @@ class Filing(Base):
     """For a results announcement: the file name of the announcement itself (exhibit 99)."""
 
 
-# --- step 5: the Claude jobs ---
+# --- the Claude jobs ---
 
 
 class DateKind(StrEnum):

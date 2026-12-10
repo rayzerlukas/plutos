@@ -1,4 +1,4 @@
-"""The rules of step 1 against hand calculations ("Definitions" in docs/build-plan.md)."""
+"""The rules against hand calculations ("Figures" in docs/how-it-works.md)."""
 
 import datetime as dt
 from decimal import Decimal
@@ -223,7 +223,7 @@ def test_inflation_is_the_index_against_the_same_month_a_year_before():
     assert rules.change_on_a_year([]) == []
 
 
-# --- step 4: a figure's quarter ---
+# --- a figure's quarter ---
 
 
 def reported(start: str, end: str, value: int, filed: str = "2026-11-01") -> Reported:

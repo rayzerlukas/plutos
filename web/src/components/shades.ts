@@ -1,4 +1,4 @@
-// The two colour scales of the Positions page, as in the mockup.
+// The two colour scales of the Positions page.
 
 /** From "fell" to "rose". */
 export const FILLS = ["#8f2f30", "#5c2a2a", "#383838", "#1f5a2a", "#2a7a34"] as const;

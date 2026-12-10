@@ -1,5 +1,5 @@
 // The geometry of the "Rates and inflation" plots: a step line for the policy rate and a
-// line for inflation over the same months, in a 590 x 200 box as in the mockup.
+// line for inflation over the same months, in a 590 x 200 box.
 
 export const WIDTH = 590;
 export const HEIGHT = 200;

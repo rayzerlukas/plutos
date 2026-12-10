@@ -1,4 +1,4 @@
-"""SEC EDGAR: company figures and filings (`checks/edgar_check.txt`).
+"""SEC EDGAR: company figures and filings.
 
 What a run does, for every company held or watched:
 
@@ -14,7 +14,7 @@ What a run does, for every company held or watched:
 How a figure is found, the same way for every company:
 
 - **One list of accepted tags per figure** (`FIGURES`), in the order they are tried. It
-  holds the tags the source check found in use. A figure a company reports under another
+  holds the tags companies were seen to use. A figure a company reports under another
   tag is not there: "Not available", never a guess.
 - **The guard.** A tag whose latest period ended before the company's latest report is
   not accepted: the company stopped using it. The next tag of the list is tried.
@@ -189,14 +189,13 @@ FIGURES: dict[str, tuple[Tag, ...]] = {
     "orders_signed": _tags(Shape.BALANCE, "us-gaap:RevenueRemainingPerformanceObligation"),
 }
 """The accepted tags of every figure, valid for all companies, in the order they are
-tried. Built from the tags the source check found in use (`checks/edgar_check.txt`, kept
-on the development machine); a tag the check tried and found with nobody is not here.
-Where a company uses two of a figure's tags, the first is the wider one (all revenue
-before revenue from contracts with customers;
-all debt in one line before long-term debt with and then without the part due within a
-year). The balance sheet tags added in step 7 (cash with short-term investments, all
-debt in one line, current assets and liabilities) are not from that check: they are the
-standard names of these lines, and a company that does not use them has no such figure."""
+tried. A tag is in the list because a company was seen to use it; a tag nobody uses
+is not here. Where a company uses two of a figure's tags, the first is the wider one
+(all revenue before revenue from contracts with customers; all debt in one line before
+long-term debt with and then without the part due within a year). The tags for cash
+with short-term investments, for all debt in one line and for current assets and
+liabilities are the standard names of these lines; a company that does not use them has
+no such figure."""
 
 PER_SHARE = ("eps",)
 COUNTS = ("shares",)
