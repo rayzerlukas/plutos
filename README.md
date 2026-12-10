@@ -10,8 +10,9 @@ recommends.
   design it was built from and is not updated
 - Rules for working in this repository: [CLAUDE.md](CLAUDE.md)
 
-Built so far: steps 0, 1, 3, 4 and 5 and two parts of step 6 (step 2, Bitcoin, waits
-for the node).
+Built so far: steps 0 to 5, two parts of step 6 and step 7. Step 2, Bitcoin, is built
+on made-up answers of an Electrum server; the check against the owner's own node is
+still to come.
 
 - Step 0, the foundations: the shell with its navigation, the line chart, the Settings
   page (keys of the sources), the System page (sources and runs) and the plumbing for
@@ -22,6 +23,11 @@ for the node).
   splits), Positions (where the money sits, how it is spread, what moved net worth,
   paid and worth now, what moves together) and the page of one position (price with
   the owner's buys).
+- Step 2, Bitcoin: the wallet check, which works the wallet's addresses out of its
+  public key and asks the owner's own Electrum server for their transactions; Bitcoin
+  as a position in net worth, its history, "paid" and performance; and the page of the
+  position Bitcoin, with the coins that arrived and a field to type in what each
+  arrival really cost. See "Bitcoin" below.
 - Step 3, Market: the board (S&P 500, Nasdaq 100, a world fund, Europe, EUR / USD,
   gold, silver, Brent and Bitcoin in dollars, each with the date its value is from),
   the eleven sectors, rates and inflation for the US and the euro area, and US
@@ -100,6 +106,11 @@ SEC EDGAR needs no key, but it refuses requests that do not name a contact addre
 The address is typed into Settings ("SEC EDGAR", "Contact address") and kept like a
 key; plutos sends it to EDGAR with every request and to nobody else.
 
+The Bitcoin wallet's public key is typed into Settings too ("Bitcoin node", "Wallet
+public key") and kept like a key. So is everything worked out from it: no address of
+the wallet is ever shown, logged, stored or put into an error or a run result. They go
+to the owner's own Electrum server and to nobody else. A private key is refused.
+
 ## Collectors
 
 The worker fetches by itself once the keys of a source are set in Settings; without
@@ -112,6 +123,7 @@ no key, so their collectors run from the first start.
 | Price refresh (closes, latest prices and exchange rates for the positions and for what is watched; the Market board and the sector funds) | `prices` | EODHD API key | every day by the interval chosen in Settings: every 15 or 60 minutes between 8:00 and 22:15, or once a day at 22:30. On Saturdays and Sundays the first run of the day is a whole one and the later ones fetch only what trades at the weekend (Bitcoin) |
 | Filings check (SEC EDGAR: for every company held or watched, its tagged figures, results announcements, reports and insider filings) | `filings` | SEC contact address | once a day from 05:40 (`PLUTOS_EDGAR_TIME`), with a pause of a quarter of a second after every request |
 | News collection (EODHD: the newest items filed under every ticker held or watched) | `news` | EODHD API key, and the news switch in Settings | at 7:00, 13:00 and 19:00 |
+| Wallet check (the owner's own Electrum server: the transactions of the wallet's addresses) | `wallet` | Wallet public key, and the server's address in `PLUTOS_ELECTRUM_SERVER` | every full hour |
 | US rate (New York Fed: the Federal Reserve's target range for the federal funds rate, as stated with each day of its rate table) | `us-rate` | nothing | once a day from 16:30 (`PLUTOS_STATISTICS_TIME`) |
 | US prices and unemployment (labour statistics office: the consumer price index, from which inflation is calculated, and the unemployment rate) | `us-prices-and-unemployment` | nothing | the same |
 | Consumer mood (University of Michigan: the final monthly index) | `consumer-mood` | nothing | the same |
@@ -131,6 +143,10 @@ docker compose -f docker-compose.dev.yml exec worker python -m plutos collect pr
 
 ```bash
 docker compose -f docker-compose.dev.yml exec worker python -m plutos collect filings
+```
+
+```bash
+docker compose -f docker-compose.dev.yml exec worker python -m plutos collect wallet
 ```
 
 ```bash
@@ -194,6 +210,53 @@ not know says "Not available" and is named in the result of the filings run ("no
 for: industry code 9995"), so that it can be added to the table. Both show as labels on
 the page of a position, the sector also in "Paid and worth now", and the Positions page
 can be spread by sector and by country.
+
+## Bitcoin
+
+plutos reads the wallet, never anything that can spend from it. It takes the wallet's
+public key, works out the addresses the wallet uses (the ones to receive on and the
+ones for change, each up to twenty unused ones in a row) and asks one server for their
+transactions: the owner's own Electrum server, whose address is the setting
+`PLUTOS_ELECTRUM_SERVER` (`host:port`, a plain connection inside the home network).
+There is no default and no public server is ever asked; without the setting the wallet
+check never runs.
+
+Settings takes the public key of a wallet with one signer in these forms, and says why
+when it refuses another:
+
+- a `zpub` (addresses that begin with `bc1q`) or a `ypub` (`3…`), as the wallet's app
+  shows it;
+- an `xpub` inside the brackets that say which kind of address it stands for:
+  `wpkh(xpub…)` for `bc1q…`, `sh(wpkh(xpub…))` for `3…`, `tr(xpub…)` for `bc1p…` or
+  `pkh(xpub…)` for `1…`. An `xpub` alone does not say, so it is refused, never guessed;
+- several of these, separated by spaces, for a wallet that keeps each kind of address
+  in an account of its own.
+
+Private keys, keys of the test network, wallets with several signers and other paths
+are refused. The key arithmetic and the reading of transactions are done by
+[embit](https://github.com/diybitcoinhardware/embit).
+
+What the wallet check stores is one row per transaction that is in a block: coins that
+arrived from outside, or coins sent out (the wallet's own change is neither). Each row
+gets what its coins were worth that day, from the day's Bitcoin price in euros, once
+the day is over. From there Bitcoin is a position like the others:
+
+- net worth and its history count the coins held on a day at that day's price;
+- an arrival counts like a buy at the day's price, coins sent out like a sale at the
+  day's price, first in first out, as for shares. Network fees are not tracked: a fee
+  leaves the wallet with the coins it was paid for;
+- on the page of the position, "Your buys" lists the arrivals still held with their
+  cost marked "estimated". "Adjust" takes what an arrival really cost; it is stored,
+  marked "typed in" and counts in "paid" and performance from then on. An empty field
+  goes back to the day's price.
+
+Removing the public key in Settings takes Bitcoin out of net worth; the stored rows and
+the typed-in costs stay and count again when the key is back. plutos does not read a
+Lightning balance and has no connection to an exchange.
+
+The sample answers the wallet check is tested on are made up, for the published test
+wallet of the address standards; they are to be replaced by answers recorded from a
+real server for the same test wallet once the node runs.
 
 ## Watchlist
 
@@ -309,7 +372,7 @@ export PLUTOS_TEST_DATABASE_URL=postgresql+asyncpg://plutos:plutos@localhost:544
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
-uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API, fake statistics offices and a fake EODHD
+uv run pytest tests/e2e    # the real image in Docker, with a fake Claude API, fake statistics offices, a fake EODHD and a fake Electrum server
 ```
 
 ```bash
@@ -333,13 +396,14 @@ uv run python scripts/export_openapi.py && (cd web && npm run gen:api)
 
 Tests never call a real source and need no key and no network: the collectors are
 tested against sample answers ([tests/unit/samples/](tests/unit/samples/)). Those of
-IBKR, EODHD and SEC EDGAR are written by hand in the sources' formats, with a made-up
-account and numbers; those of the statistics offices are their real public answers,
+IBKR, EODHD, SEC EDGAR and the Electrum server are written by hand in the sources'
+formats, with a made-up account, a published test wallet and made-up numbers; those of the statistics offices are their real public answers,
 recorded once. The Claude jobs are tested with a fake client that returns
 hand-written answers, and the Docker tests check that a fresh start and a start with
 every switch off send nothing to the Claude API. The Docker tests also watch a
-listing against a fake EODHD that answers from the same samples, and run the backup
-check on the database they filled.
+listing against a fake EODHD that answers from the same samples, read the test wallet
+from a fake Electrum server, type in a cost and stop and start the containers, and run
+the backup check on the database they filled.
 Settings of the processes are listed in [.env.example](.env.example).
 
 ## Layout
