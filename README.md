@@ -19,10 +19,21 @@ recommends.
 - **System and Settings:** every source and every run with its result and cost; keys,
   switches and the cost cap.
 
-## Run it
+## Install
 
-plutos runs with Docker: three services, `postgres`, `worker` and `web`. The site has no
-login of its own and is published on the machine it runs on only.
+plutos runs as an [Umbrel](https://umbrel.com) app from the community app store
+[rayzerlukas/olymp](https://github.com/rayzerlukas/olymp):
+
+1. In umbrelOS, open **App Store → ⋯ → Community App Stores** and add
+   `https://github.com/rayzerlukas/olymp`.
+2. Open the store and install **plutos**. The Bitcoin node and Electrs are installed
+   with it, as plutos depends on them.
+3. Continue with [docs/setup.md](docs/setup.md).
+
+## Run it with Docker
+
+Anywhere else, plutos runs with Docker: three services, `postgres`, `worker` and `web`.
+The site has no login of its own and is published on the machine it runs on only.
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d --build
