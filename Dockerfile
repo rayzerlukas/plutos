@@ -2,7 +2,7 @@
 # One image for both services: `python -m plutos run` (worker) and `python -m plutos web`.
 
 # 1) The frontend: static files, served later by the Python process
-FROM node:24-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
